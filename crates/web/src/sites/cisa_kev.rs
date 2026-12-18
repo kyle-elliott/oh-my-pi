@@ -17,14 +17,15 @@ const KEV_FEED: &str =
 	"https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
 fn open(url: &Url, _: &Context) -> Option<Action> {
-	if !url.host_str()?.to_lowercase().ends_with("cisa.gov") {
+	let host = url.host_str()?.as_bytes();
+	if !host
+		.len()
+		.checked_sub(8)
+		.is_some_and(|start| host[start..].eq_ignore_ascii_case(b"cisa.gov"))
+	{
 		return None;
 	}
-	if !url
-		.path()
-		.to_lowercase()
-		.contains("known-exploited-vulnerabilities")
-	{
+	if !crate::contains_ignore_ascii_case(url.path(), "known-exploited-vulnerabilities") {
 		return None;
 	}
 	let cve_id = find_cve(url.path()).or_else(|| find_cve(url.query().unwrap_or_default()))?;
