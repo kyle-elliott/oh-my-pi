@@ -137,19 +137,19 @@ pub(crate) struct RunOptions {
 /// whole-worktree status on a large repo polled by every open session is far
 /// cheaper with both. Writes pin both off so a transient subprocess never
 /// mutates fsmonitor/untracked-cache state in the index.
-fn hardened_args(args: &[String], read_only: bool) -> Vec<String> {
+fn hardened_args(args: &[String], read_only: bool) -> Vec<&str> {
 	let mut out = Vec::with_capacity(args.len() + 4);
 	if read_only {
 		if !args.iter().any(|arg| arg == "--no-optional-locks") {
-			out.push("--no-optional-locks".to_owned());
+			out.push("--no-optional-locks");
 		}
 	} else {
 		for pin in ["core.fsmonitor=false", "core.untrackedCache=false"] {
-			out.push("-c".to_owned());
-			out.push(pin.to_owned());
+			out.push("-c");
+			out.push(pin);
 		}
 	}
-	out.extend(args.iter().cloned());
+	out.extend(args.iter().map(String::as_str));
 	out
 }
 
@@ -481,7 +481,7 @@ fn run_sync_impl(
 
 /// Deadline loop and output collection for [`run_sync_impl`].
 fn wait_sync(
-	argv: &[String],
+	argv: &[&str],
 	mut child: std::process::Child,
 	stdout: Option<SyncReader>,
 	stderr: Option<SyncReader>,
@@ -858,8 +858,14 @@ mod tests {
 			let stderr = spawn_sync_reader("git-cli-stderr", child.stderr.take(), OUTPUT_LIMIT_BYTES)
 				.expect("stderr reader");
 			captures.extend([Arc::clone(&stdout.output), Arc::clone(&stderr.output)]);
-			let out = wait_sync(&args, child, Some(stdout), Some(stderr), SYNC_TIMEOUT)
-				.expect("wait for alias");
+			let out = wait_sync(
+				&args.each_ref().map(String::as_str),
+				child,
+				Some(stdout),
+				Some(stderr),
+				SYNC_TIMEOUT,
+			)
+			.expect("wait for alias");
 			assert_eq!(out.exit_code, 0, "alias failed: {out:?}");
 			assert_eq!(out.stdout, "out\n");
 			assert_eq!(out.stderr, "err\n");
