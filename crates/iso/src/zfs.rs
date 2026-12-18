@@ -64,6 +64,7 @@ impl IsolationBackend for ZfsBackend {
 #[cfg(unix)]
 mod imp {
 	use std::{
+		borrow::Cow,
 		fs, io,
 		path::Path,
 		process::{Command, Output},
@@ -304,8 +305,8 @@ mod imp {
 	}
 
 	fn dataset_suffix(path: &Path) -> String {
-		let normalized =
-			normalize_path(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+		let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+		let normalized = normalize_path(&absolute);
 		let bytes = normalized.as_bytes();
 		let a = fnv1a64(bytes, 0xcbf29ce484222325);
 		let b = fnv1a64(bytes, 0x84222325cbf29ce4 ^ bytes.len() as u64);
@@ -342,8 +343,14 @@ mod imp {
 		is_own_name(name) && is_own_snapshot(origin)
 	}
 
-	fn normalize_path(path: &Path) -> String {
-		path.to_string_lossy().trim_end_matches('/').to_owned()
+	fn normalize_path(path: &Path) -> Cow<'_, str> {
+		match path.to_string_lossy() {
+			Cow::Borrowed(text) => Cow::Borrowed(text.trim_end_matches('/')),
+			Cow::Owned(mut text) => {
+				text.truncate(text.trim_end_matches('/').len());
+				Cow::Owned(text)
+			},
+		}
 	}
 
 	fn trim_stdout(output: &Output) -> &str {
