@@ -642,8 +642,9 @@ impl Run<'_> {
 		} else {
 			UEncoding::Ascii
 		};
-		let escape =
-			|text: &[u8]| os_bytes_lossy(&escape_name(&os_string(text), style, encoding)).into_owned();
+		let escape = |line: &mut Vec<u8>, text: &[u8]| {
+			line.extend_from_slice(&os_bytes_lossy(&escape_name(&os_string(text), style, encoding)));
+		};
 		let mut out = self.host.stdout_writer();
 		let mut written = Ok(());
 		for entry in env {
@@ -655,12 +656,12 @@ impl Run<'_> {
 					Some(eq) => (&entry[..eq], Some(&entry[eq + 1..])),
 					None => (entry.as_slice(), None),
 				};
-				line.extend(escape(name));
+				escape(&mut line, name);
 				if let Some(value) = value {
 					line.push(b'=');
 					// "VAR=" rather than "VAR=''".
 					if !value.is_empty() {
-						line.extend(escape(value));
+						escape(&mut line, value);
 					}
 				}
 			}
