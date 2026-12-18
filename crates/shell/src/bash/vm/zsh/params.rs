@@ -1735,8 +1735,7 @@ fn window_elem(ex: &mut Expander<'_, '_>, v: &mut Value) -> X<()> {
 	if !single {
 		return v.pm.materialize(ex);
 	}
-	let name = v.pm.name.clone();
-	let elem = match read_var(ex, &name)?.0.map(|var| &var.value) {
+	let elem = match read_var(ex, &v.pm.name)?.0.map(|var| &var.value) {
 		Some(VarValue::Indexed(items)) if dense_from_zero(items) => {
 			let len = i64::try_from(items.len()).unwrap_or(i64::MAX);
 			let at = if v.start < 0 { v.start + len } else { v.start };
