@@ -576,6 +576,7 @@ pub(crate) struct Strong {
 
 impl Strong {
 	/// Strong sum of one block; full `digest_len`, callers truncate to s2length.
+	#[cfg(test)]
 	pub(crate) fn block(&self, data: &[u8]) -> Vec<u8> {
 		let mut out = [0u8; MAX_CSUM_LEN];
 		let len = self.block_into(data, &mut out);

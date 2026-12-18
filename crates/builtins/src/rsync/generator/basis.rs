@@ -13,7 +13,7 @@ use super::{
 };
 use crate::rsync::{
 	backup,
-	checksum::{SumHead, Strong, checksum1},
+	checksum::{MAX_CSUM_LEN, SumHead, Strong, checksum1},
 	consts::{
 		COMPARE_DEST, COPY_DEST, FLAG_HLINKED, ITEM_LOCAL_CHANGE, ITEM_MATCHED,
 		ITEM_XNAME_FOLLOWS, LINK_DEST, mode_is_device, mode_is_lnk, mode_is_special,
@@ -466,7 +466,8 @@ impl Gen<'_> {
 				}
 			}
 			let sum1 = checksum1(block);
-			let sum2 = strong.block(block);
+			let mut sum2 = [0u8; MAX_CSUM_LEN];
+			let sum2_len = strong.block_into(block, &mut sum2);
 			if self.debug(DebugFlag::Deltasum) >= 3 {
 				let text = format!(
 					"chunk[{}] offset={} len={} sum1={:08x}\n",
@@ -477,7 +478,7 @@ impl Gen<'_> {
 				);
 				self.say(LogCode::Info, text.as_bytes());
 			}
-			let s2 = (sum.s2length as usize).min(sum2.len());
+			let s2 = (sum.s2length as usize).min(sum2_len);
 			self.out.write_int(sum1 as i32).map_err(RsyncError::from_stream)?;
 			self.out.write_all(&sum2[..s2]).map_err(RsyncError::from_stream)?;
 		}
