@@ -1572,9 +1572,10 @@ struct Member {
 
 impl Member {
 	fn new(name: &OsStr) -> Self {
-		let name = path_bytes(name);
+		let mut name = path_bytes(name);
 		let len = trim_trailing_slashes(&name).len().max(1).min(name.len());
-		Self { name: name[..len].to_vec(), found: false }
+		name.truncate(len);
+		Self { name, found: false }
 	}
 
 	/// Whether the member `name` is this one or lies inside it.
