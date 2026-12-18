@@ -2,7 +2,7 @@
 //! metadata for Helm charts, OLM operators, Falco rules and the rest, from the
 //! Artifact Hub API in one request.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -163,7 +163,7 @@ fn summary(package: &Value, repository: &Value, kind_label: &str) -> String {
 }
 
 /// Human label for a package kind slug.
-fn kind_label(kind: &str) -> String {
+fn kind_label(kind: &str) -> Cow<'static, str> {
 	let known = match kind {
 		"helm" => Some("Helm Chart"),
 		"helm-plugin" => Some("Helm Plugin"),
@@ -196,11 +196,11 @@ fn kind_label(kind: &str) -> String {
 	known.map_or_else(
 		|| {
 			let mut chars = kind.chars();
-			chars.next().map_or_else(String::new, |first| {
+			Cow::Owned(chars.next().map_or_else(String::new, |first| {
 				first.to_uppercase().collect::<String>() + chars.as_str()
-			})
+			}))
 		},
-		str::to_owned,
+		Cow::Borrowed,
 	)
 }
 
