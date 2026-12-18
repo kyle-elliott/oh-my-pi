@@ -921,9 +921,9 @@ impl<'h> Copier<'h> {
 
 	/// Opens `if=` and `of=` (GNU `main` before the copy).
 	fn open_files(&mut self) -> Result<(), i32> {
-		match self.s.input_file.clone() {
+		match &self.s.input_file {
 			Some(path) => {
-				let resolved = self.host.resolve(&path);
+				let resolved = self.host.resolve(path);
 				let mut options = OpenOptions::new();
 				options.read(true).custom_flags(open_flags(self.s.input_flags, true));
 				match self.host.fs().open_with(&resolved, &options) {
@@ -946,17 +946,18 @@ impl<'h> Copier<'h> {
 			Err(error) => self.input_seek_error = Some(error),
 		}
 
-		let Some(path) = self.s.output_file.clone() else {
+		let Some(path) = &self.s.output_file else {
 			return self.check_stream_flags(true);
 		};
 		let conversions = self.s.conversions;
 		let size = (self.s.seek_records as i128) * (self.s.output_blocksize as i128)
 			+ self.s.seek_bytes as i128;
 		if size > i64::MAX as i128 && conversions & C_NOTRUNC == 0 {
-			self.diagnose(format!(
-				"offset too large: cannot truncate to a length of seek={} ({}-byte) blocks",
+			let _ = writeln!(
+				self.host.stderr,
+				"dd: offset too large: cannot truncate to a length of seek={} ({}-byte) blocks",
 				self.s.seek_records, self.s.output_blocksize
-			));
+			);
 			return Err(1);
 		}
 
@@ -976,7 +977,7 @@ impl<'h> Copier<'h> {
 				.custom_flags(open_flags(self.s.output_flags, false));
 			options
 		};
-		let resolved = self.host.resolve(&path);
+		let resolved = self.host.resolve(path);
 		let mut opened = Err(io::Error::from(io::ErrorKind::Other));
 		if self.s.seek_records != 0 {
 			opened = self.host.fs().open_with(&resolved, &open(true));
