@@ -597,10 +597,15 @@ impl Interp<'_> {
 						Ok(defined)
 					} else {
 						let tied = this.scalar_tie(&cell).is_some();
-						let stored = this.store_sv(&cell, value.clone())?;
-						let assigned = if tied { this.read_sv(&cell)? } else { stored.unwrap_or(value) };
-						let defined = !assigned.is_undef();
-						if this.pending.is_none() && matches!(assigned, Value::Ref(Ref::Regexp(_))) { this.track_ret(&Ret::One(assigned)); }
+						let was_defined = !value.is_undef();
+						let regexp = matches!(value, Value::Ref(Ref::Regexp(_))).then(|| value.clone());
+						let stored = this.store_sv(&cell, value)?;
+						let assigned = if tied { Some(this.read_sv(&cell)?) } else { stored };
+						let (defined, regexp) = match assigned {
+							Some(assigned) => (!assigned.is_undef(), matches!(assigned, Value::Ref(Ref::Regexp(_))).then_some(assigned)),
+							None => (was_defined, regexp),
+						};
+						if this.pending.is_none() && let Some(assigned) = regexp { this.track_ret(&Ret::One(assigned)); }
 						Ok(defined)
 					}
 				}).await
