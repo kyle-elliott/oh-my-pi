@@ -669,8 +669,17 @@ impl Model {
 		let mut tail = std::mem::take(&mut self.scratch.tail);
 		case_tail_into(surface, &mut tail);
 		let word = self.vocab.word(w);
-		if tail != word && tail.chars().count() == word.chars().count() && tail.to_lowercase() == word
-		{
+		let lowercase_is_word = || {
+			if tail.is_ascii() {
+				tail
+					.bytes()
+					.map(|byte| byte.to_ascii_lowercase())
+					.eq(word.bytes())
+			} else {
+				tail.to_lowercase() == word
+			}
+		};
+		if tail != word && tail.chars().count() == word.chars().count() && lowercase_is_word() {
 			let tails = self.tails.entry(w).or_default();
 			if let Some(entry) = tails.iter_mut().find(|(form, _)| **form == *tail) {
 				entry.1 += weight;
