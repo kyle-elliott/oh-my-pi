@@ -449,8 +449,11 @@ fn primary(
 			st(float_cmp(op, a.to_float(), b.to_float()))
 		},
 		C::StrEq | C::StrDeq | C::StrNeq => {
-			let pat = if fromtest { tok::metafy(r) } else { r.to_vec() };
-			pattern_match(ctx, fromtest, op, l, &pat)
+			if fromtest {
+				pattern_match(ctx, fromtest, op, l, &tok::metafy(r))
+			} else {
+				pattern_match(ctx, fromtest, op, l, r)
+			}
 		},
 		C::StrLt => st(l < r),
 		C::StrGt => st(l > r),
@@ -518,12 +521,9 @@ fn primary(
 					}
 					st(doaccess(ctx, l, 4)?)
 				},
-				b'v' => {
-					let name = l.to_vec();
-					match with_ex(ctx, |ex| subscript::issetvar(ex, &name))? {
-						Ok(b) => st(b),
-						Err(d) => Ok(Res::Zerr(d)),
-					}
+				b'v' => match with_ex(ctx, |ex| subscript::issetvar(ex, l))? {
+					Ok(b) => st(b),
+					Err(d) => Ok(Res::Zerr(d)),
 				},
 				b't' => {
 					let text = tok::metafy(l);
