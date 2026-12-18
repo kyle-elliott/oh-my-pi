@@ -66,11 +66,11 @@ fn format_artists(artists: &[Value]) -> String {
 			let _ = write!(out, " {join} ");
 		}
 	}
-	let mut text = out.trim_end().to_owned();
-	if text.ends_with(',') || text.ends_with('&') {
-		text.pop();
+	out.truncate(out.trim_end().len());
+	if out.ends_with(',') || out.ends_with('&') {
+		out.pop();
 	}
-	text.trim().to_owned()
+	crate::trimmed(out)
 }
 
 fn format_track(track: &Value) -> String {

@@ -17,6 +17,14 @@ pub mod strategy;
 pub mod wall;
 pub mod write;
 
+/// `text.trim().to_owned()` in `text`'s own buffer.
+pub(crate) fn trimmed(mut text: String) -> String {
+	text.truncate(text.trim_end().len());
+	let start = text.len() - text.trim_start().len();
+	text.drain(..start);
+	text
+}
+
 /// Whether `haystack` contains `needle` ignoring ASCII case:
 /// `haystack.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())`
 /// without the copies.
