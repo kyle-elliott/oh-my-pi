@@ -1113,7 +1113,6 @@ impl<'e, 'c> Expander<'e, 'c> {
 				let ParamRef::Var(prefix) = &p.param else {
 					return Err(Stop::Fail(Diag::BadSubst { text: BString::from("${!}") }));
 				};
-				let prefix = prefix.clone();
 				let names = self.read_atom(|ex| {
 					let vars =
 						state::scan(&ex.k.root, ex.cx.store, ex.vp, crate::bash::store::Table::Var)?;
@@ -1169,8 +1168,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 				let v = match (&key, &p.param) {
 					(Some(_), ParamRef::Var(_)) if whole => self.value(unit, p)?,
 					(Some(k), ParamRef::Var(n)) => {
-						let (n, k) = (n.clone(), k.clone());
-						self.read_atom(|ex| ex.var_value(&n, Some(k.as_slice()), false))?
+						self.read_atom(|ex| ex.var_value(n, Some(k.as_slice()), false))?
 					},
 					_ => self.value(unit, p)?,
 				};
@@ -1310,7 +1308,11 @@ impl<'e, 'c> Expander<'e, 'c> {
 							_ => Some(off),
 						};
 						match off.and_then(|off| slice_bounds(all.len(), off, len)) {
-							Some((start, end)) => Val::List { items: all[start..end].to_vec(), star },
+							Some((start, end)) => {
+								all.truncate(end);
+								all.drain(..start);
+								Val::List { items: all, star }
+							},
 							None => Val::List { items: Vec::new(), star },
 						}
 					},
