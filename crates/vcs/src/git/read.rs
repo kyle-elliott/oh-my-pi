@@ -604,10 +604,10 @@ impl GitRepo {
 			let Ok(pointer) = std::fs::read_to_string(dir.join("gitdir")) else {
 				continue;
 			};
-			let dotgit = PathBuf::from(pointer.trim());
-			let Some(root) = dotgit.parent().map(Path::to_owned) else {
+			let mut root = PathBuf::from(pointer.trim());
+			if !root.pop() {
 				continue;
-			};
+			}
 			let head = parse_head_with_refs(&dir.join("HEAD"), &self.info().common_dir)?;
 			out.push(entry_from_head(root, &head));
 		}
