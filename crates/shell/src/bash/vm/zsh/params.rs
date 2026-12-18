@@ -2657,7 +2657,7 @@ fn assign_elem_in_place(
 		} else {
 			// The table grows: zsh re-adds every entry.
 			let mut h = ZHash::from_stored(items, var.attrs);
-			h.insert(edit_key.clone(), BString::from(value.clone()));
+			h.insert(edit_key, BString::from(value));
 			let (items, attrs) = h.into_stored(var.attrs);
 			state::VarEdit::Replace(Var { value: VarValue::Assoc(items.into()), attrs })
 		}
