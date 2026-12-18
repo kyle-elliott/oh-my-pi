@@ -35,7 +35,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 use crate::rsync::flists::lock;
-use crate::rsync::checksum::{FileDigest, Strong};
+use crate::rsync::checksum::{FileDigest, Strong, SumBuf};
 use crate::rsync::consts::{
 	CF_AVOID_XATTR_OPTIM, CF_INPLACE_PARTIAL_DIR, FLAG_FILE_SENT, FLAG_SKIP_GROUP, FNAMECMP_FNAME,
 	MAX_WIRE_DEL_STAT,
@@ -224,7 +224,7 @@ pub(crate) fn run_with(
 		first_live: 0,
 		cur_seg: None,
 		old_total: 0,
-		last_sum: vec![0; ctx.xfer_sum.digest_len()],
+		last_sum: SumBuf::from_elem(0, ctx.xfer_sum.digest_len()),
 		totals: MatchStats::default(),
 		debug_send: ctx.logger.levels().debug(DebugFlag::Send),
 		debug_delta: ctx.logger.levels().debug(DebugFlag::Deltasum),
@@ -262,7 +262,7 @@ struct Sender<'a> {
 	/// Upstream file_old_total.
 	old_total: usize,
 	/// Upstream sender_file_sum (shown by `%C`; stale for items not sent).
-	last_sum: Vec<u8>,
+	last_sum: SumBuf,
 	totals: MatchStats,
 	debug_send: u8,
 	debug_delta: u8,

@@ -1111,10 +1111,10 @@ impl Scanner {
 				.and_then(|f| {
 					checksum::file_checksum(self.ctx.file_sum, self.ctx.seed, self.ctx.proto, &mut f.take(st.size))
 				})
-				.unwrap_or_else(|_| vec![0; len]);
+				.unwrap_or_else(|_| checksum::SumBuf::from_elem(0, len));
 			let mut sum = sum;
 			sum.resize(len, 0);
-			e.sum = Some(sum.into());
+			e.sum = Some(sum[..].into());
 		}
 		if mode_is_device(st.mode) {
 			e.rdev = Some(dev_split(st.rdev));

@@ -31,7 +31,7 @@
 use std::io::{self, Read};
 
 use crate::rsync::flists::lock;
-use crate::rsync::checksum::{self, FileDigest, MAX_CSUM_LEN, Rolling, Strong, SumHead};
+use crate::rsync::checksum::{self, FileDigest, MAX_CSUM_LEN, Rolling, Strong, SumBuf, SumHead};
 use crate::rsync::consts::{CHUNK_SIZE, MAX_MAP_SIZE};
 use crate::rsync::exit::{self, RsyncError};
 use crate::rsync::log::{Debug as DebugFlag, Info, LogCode, Logger, Role, big_num};
@@ -276,7 +276,7 @@ pub(crate) fn match_file(
 /// The whole-file checksum the sender transmits after the token stream
 /// (`xfer_sum_len` bytes). After a read error upstream sends a checksum that cannot
 /// match: all zero bits, or (if the real one was all zeros) a final 1.
-pub(crate) fn file_sum_trailer(digest: FileDigest, xfer_sum_len: usize, read_failed: bool) -> Vec<u8> {
+pub(crate) fn file_sum_trailer(digest: FileDigest, xfer_sum_len: usize, read_failed: bool) -> SumBuf {
 	let mut sum = digest.finish();
 	sum.resize(xfer_sum_len.max(sum.len()), 0);
 	sum.truncate(xfer_sum_len);

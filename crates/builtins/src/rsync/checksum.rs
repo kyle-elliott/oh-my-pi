@@ -9,6 +9,7 @@ use std::io::{self, Read, Write};
 
 use md5::{Digest, Md5};
 use sha1::Sha1;
+use smallvec::SmallVec;
 use xxhash_rust::{
 	xxh3::{Xxh3Default, xxh3_64_with_seed, xxh3_128_with_seed},
 	xxh64::{Xxh64, xxh64},
@@ -27,6 +28,9 @@ const BLOCKSUM_BIAS: i32 = 10;
 
 /// The longest digest any [`CsumType`] produces.
 pub(crate) const MAX_CSUM_LEN: usize = 20;
+
+/// A digest kept inline: every [`CsumType`] fits in [`MAX_CSUM_LEN`] bytes.
+pub(crate) type SumBuf = SmallVec<[u8; MAX_CSUM_LEN]>;
 
 /// Strong-checksum algorithms (upstream CSUM_* + names used in negotiation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -687,17 +691,17 @@ impl FileDigest {
 	}
 
 	/// The digest (sum_end), `kind.digest_len()` bytes.
-	pub(crate) fn finish(self) -> Vec<u8> {
+	pub(crate) fn finish(self) -> SumBuf {
 		match self.state {
-			DigestState::None => vec![0],
-			DigestState::Md4(md) => md.finish(legacy_md4_tail(self.kind)).to_vec(),
-			DigestState::Md5(md) => md.finalize().to_vec(),
-			DigestState::Sha1(sha) => sha.finalize().to_vec(),
-			DigestState::Xxh64(xxh) => xxh.digest().to_le_bytes().to_vec(),
+			DigestState::None => SumBuf::from_slice(&[0]),
+			DigestState::Md4(md) => SumBuf::from_slice(&md.finish(legacy_md4_tail(self.kind))),
+			DigestState::Md5(md) => SumBuf::from_slice(&md.finalize()),
+			DigestState::Sha1(sha) => SumBuf::from_slice(&sha.finalize()),
+			DigestState::Xxh64(xxh) => SumBuf::from_slice(&xxh.digest().to_le_bytes()),
 			DigestState::Xxh3(xxh) if self.kind == CsumType::Xxh128 => {
-				xxh.digest128().to_le_bytes().to_vec()
+				SumBuf::from_slice(&xxh.digest128().to_le_bytes())
 			},
-			DigestState::Xxh3(xxh) => xxh.digest().to_le_bytes().to_vec(),
+			DigestState::Xxh3(xxh) => SumBuf::from_slice(&xxh.digest().to_le_bytes()),
 		}
 	}
 }
@@ -711,7 +715,7 @@ pub(crate) fn file_checksum(
 	_seed: i32,
 	proto: Proto,
 	reader: &mut dyn Read,
-) -> io::Result<Vec<u8>> {
+) -> io::Result<SumBuf> {
 	let mut digest = FileDigest::new(kind, proto);
 	let mut buf = [0u8; 32 * 1024];
 	loop {

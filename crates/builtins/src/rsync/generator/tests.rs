@@ -407,7 +407,7 @@ fn quick_check_run(tweak: impl FnOnce(&mut Options), sums: bool) -> Vec<String> 
 	let log = Buf::default();
 	let ctx = make_ctx(opts, dest, &log);
 	let digest = |data: &[u8]| -> Box<[u8]> {
-		crate::rsync::checksum::file_checksum(CsumType::Md5, 0, proto(), &mut &data[..]).unwrap().into()
+		crate::rsync::checksum::file_checksum(CsumType::Md5, 0, proto(), &mut &data[..]).unwrap()[..].into()
 	};
 	let mut entries = vec![
 		entry("same", 0o100644, 4, T),
