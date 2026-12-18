@@ -316,8 +316,10 @@ impl Session {
 			.preview(&snapshot, streaming, &mut self.files, &self.store);
 		if streaming {
 			for file in &mut files {
-				if let Some(diff) = file.diff.take() {
-					file.diff = Some(strip_trailing_unbalanced_removal(&diff).into_owned());
+				if let Some(diff) = &mut file.diff {
+					// The stripped diff is always a prefix of the diff.
+					let keep = strip_trailing_unbalanced_removal(diff).len();
+					diff.truncate(keep);
 				}
 			}
 		} else {
