@@ -308,13 +308,45 @@ impl Br {
 /// Insert brace string `s` at `at`, leaving the cursor `bl` after where
 /// it was (`ocs = zlemetacs; zlemetacs = at; inststrlen(…); zlemetacs =
 /// ocs + bl;`): `bl`.
-fn put_br(c: &mut Comp, at: i32, s: &[u8]) -> i32 {
-	let ocs = cs(c);
+fn put_br(line: &mut super::MetaLine, at: i32, s: &[u8]) -> i32 {
+	let ocs = i32::try_from(line.cs).unwrap_or(i32::MAX);
 	let bl = slen(s);
-	set_cs(c, at);
-	ins(c, s, true);
-	set_cs(c, ocs + bl);
+	line.cs = usize::try_from(at).unwrap_or(0);
+	line.inststrlen(s, true);
+	line.cs = usize::try_from(ocs + bl).unwrap_or(0);
 	bl
+}
+
+/// The plain fields of a cline: [`cline_str`] reads its strings through
+/// the arena as it inserts them.
+#[derive(Clone, Copy)]
+struct ClHead {
+	next:   Option<Cl>,
+	flags:  u32,
+	llen:   i32,
+	wlen:   i32,
+	olen:   i32,
+	prefix: Option<Cl>,
+	suffix: Option<Cl>,
+	min:    i32,
+	max:    i32,
+}
+
+impl ClHead {
+	fn of(c: &Comp, l: Cl) -> Self {
+		let n = c.clines.get(l);
+		Self {
+			next:   n.next,
+			flags:  n.flags,
+			llen:   n.llen,
+			wlen:   n.wlen,
+			olen:   n.olen,
+			prefix: n.prefix,
+			suffix: n.suffix,
+			min:    n.min,
+			max:    n.max,
+		}
+	}
 }
 
 /// zsh `cline_str(l, ins, csp, posl)`: build the unambiguous string. With
@@ -375,8 +407,7 @@ pub fn cline_str(
 		while let Some(i) = br.brp
 			&& c.tricky.brbeg[i].curpos == 0
 		{
-			let s = c.tricky.brbeg[i].str.clone();
-			ins(c, &s, true);
+			c.line.inststrlen(&c.tricky.brbeg[i].str, true);
 			br.next_brp(c);
 		}
 		while let Some(i) = br.brs
@@ -385,28 +416,29 @@ pub fn cline_str(
 			if cbr < 0 {
 				cbr = cs(c);
 			}
-			let s = c.tricky.brend[i].str.clone();
-			ins(c, &s, true);
+			c.line.inststrlen(&c.tricky.brend[i].str, true);
 			br.prev_brs();
 		}
 	}
 	// Walk the top-level cline list.
 	while let Some(li_) = l {
-		let n = c.clines.get(li_).clone();
+		let n = ClHead::of(c, li_);
 		// The original string if there is no prefix, else the prefix.
 		if n.olen != 0 && n.flags & clf::SUF == 0 && n.prefix.is_none() {
 			pcs = cs(c) + n.olen;
-			ins(c, &clstr(n.orig.as_ref(), n.olen), true);
+			let t = clstr(c.clines.get(li_).orig.as_ref(), n.olen);
+			ins(c, &t, true);
 		} else {
 			let mut s = n.prefix;
 			while let Some(si) = s {
-				let sn = c.clines.get(si).clone();
+				let sn = ClHead::of(c, si);
 				pcs = cs(c) + sn.llen;
-				if sn.flags & clf::LINE != 0 {
-					ins(c, &clstr(sn.line.as_ref(), sn.llen), true);
+				let t = if sn.flags & clf::LINE != 0 {
+					clstr(c.clines.get(si).line.as_ref(), sn.llen)
 				} else {
-					ins(c, &clstr(sn.word.as_ref(), sn.wlen), true);
-				}
+					clstr(c.clines.get(si).word.as_ref(), sn.wlen)
+				};
+				ins(c, &t, true);
 				scs = cs(c);
 				if sn.flags & clf::DIFF != 0 && (dm == 0 || sn.flags & clf::MATCHED != 0) {
 					d = cs(c);
@@ -421,8 +453,7 @@ pub fn cline_str(
 			while let Some(cp) = br.brp_curpos(c)
 				&& li >= cp
 			{
-				let s = c.tricky.brbeg[br.brp.unwrap_or(0)].str.clone();
-				let bl = put_br(c, pcs - (li - cp), &s);
+				let bl = put_br(&mut c.line, pcs - (li - cp), &c.tricky.brbeg[br.brp.unwrap_or(0)].str);
 				pcs += bl;
 				scs += bl;
 				br.next_brp(c);
@@ -450,27 +481,30 @@ pub fn cline_str(
 				if cbr < 0 {
 					cbr = at;
 				}
-				let s = c.tricky.brend[br.brs.unwrap_or(0)].str.clone();
 				// zsh's `pcs += bl` here is overwritten right after.
-				put_br(c, at, &s);
+				put_br(&mut c.line, at, &c.tricky.brend[br.brs.unwrap_or(0)].str);
 				br.prev_brs();
 			}
 		}
 		pcs = cs(c);
 		// The anchor.
-		if n.flags & clf::LINE != 0 {
-			ins(c, &clstr(n.line.as_ref(), n.llen), true);
+		let t = if n.flags & clf::LINE != 0 {
+			clstr(c.clines.get(li_).line.as_ref(), n.llen)
 		} else {
-			ins(c, &clstr(n.word.as_ref(), n.wlen), true);
-		}
+			clstr(c.clines.get(li_).word.as_ref(), n.wlen)
+		};
+		ins(c, &t, true);
 		scs = cs(c);
 		if insm != 0 {
 			li += n.llen;
 			while let Some(cp) = br.brp_curpos(c)
 				&& li >= cp
 			{
-				let s = c.tricky.brbeg[br.brp.unwrap_or(0)].str.clone();
-				let bl = put_br(c, pcs + n.llen - (li - cp), &s);
+				let bl = put_br(
+					&mut c.line,
+					pcs + n.llen - (li - cp),
+					&c.tricky.brbeg[br.brp.unwrap_or(0)].str,
+				);
 				pcs += bl;
 				scs += bl;
 				br.next_brp(c);
@@ -502,8 +536,7 @@ pub fn cline_str(
 				if cbr < 0 {
 					cbr = at;
 				}
-				let s = c.tricky.brend[br.brs.unwrap_or(0)].str.clone();
-				let bl = put_br(c, at, &s);
+				let bl = put_br(&mut c.line, at, &c.tricky.brend[br.brs.unwrap_or(0)].str);
 				pcs += bl;
 				br.prev_brs();
 			}
@@ -511,14 +544,18 @@ pub fn cline_str(
 		// The suffix or the original string.
 		if n.olen != 0 && n.flags & clf::SUF != 0 && n.suffix.is_none() {
 			pcs = cs(c);
-			ins(c, &clstr(n.orig.as_ref(), n.olen), true);
+			let t = clstr(c.clines.get(li_).orig.as_ref(), n.olen);
+			ins(c, &t, true);
 			if insm != 0 {
 				li += n.olen;
 				while let Some(cp) = br.brp_curpos(c)
 					&& li >= cp
 				{
-					let s = c.tricky.brbeg[br.brp.unwrap_or(0)].str.clone();
-					let bl = put_br(c, pcs + n.olen - (li - cp), &s);
+					let bl = put_br(
+						&mut c.line,
+						pcs + n.olen - (li - cp),
+						&c.tricky.brbeg[br.brp.unwrap_or(0)].str,
+					);
 					pcs += bl;
 					br.next_brp(c);
 				}
@@ -529,8 +566,7 @@ pub fn cline_str(
 					if cbr < 0 {
 						cbr = at;
 					}
-					let s = c.tricky.brend[br.brs.unwrap_or(0)].str.clone();
-					let bl = put_br(c, at, &s);
+					let bl = put_br(&mut c.line, at, &c.tricky.brend[br.brs.unwrap_or(0)].str);
 					pcs += bl;
 					br.prev_brs();
 				}
@@ -540,18 +576,20 @@ pub fn cline_str(
 			let mut js_flags = 0u32;
 			let mut s = n.suffix;
 			while let Some(si) = s {
-				let sn = c.clines.get(si).clone();
+				let sn = ClHead::of(c, si);
 				if j < 0 && sn.flags & clf::DIFF != 0 {
 					j = i;
 					js_flags = sn.flags;
 				}
 				pcs = cs(c);
 				if sn.flags & clf::LINE != 0 {
-					ins(c, &clstr(sn.line.as_ref(), sn.llen), false);
+					let t = clstr(c.clines.get(si).line.as_ref(), sn.llen);
+					ins(c, &t, false);
 					i += sn.llen;
 					scs = cs(c) + sn.llen;
 				} else {
-					ins(c, &clstr(sn.word.as_ref(), sn.wlen), false);
+					let t = clstr(c.clines.get(si).word.as_ref(), sn.wlen);
+					ins(c, &t, false);
 					i += sn.wlen;
 					scs = cs(c) + sn.wlen;
 				}
@@ -560,8 +598,8 @@ pub fn cline_str(
 					while let Some(cp) = br.brp_curpos(c)
 						&& li >= cp
 					{
-						let s = c.tricky.brbeg[br.brp.unwrap_or(0)].str.clone();
-						let bl = put_br(c, pcs + (li - cp), &s);
+						let bl =
+							put_br(&mut c.line, pcs + (li - cp), &c.tricky.brbeg[br.brp.unwrap_or(0)].str);
 						pcs += bl;
 						scs += bl;
 						br.next_brp(c);
@@ -573,8 +611,7 @@ pub fn cline_str(
 						if cbr < 0 {
 							cbr = at;
 						}
-						let s = c.tricky.brend[br.brs.unwrap_or(0)].str.clone();
-						let bl = put_br(c, at, &s);
+						let bl = put_br(&mut c.line, at, &c.tricky.brend[br.brs.unwrap_or(0)].str);
 						pcs += bl;
 						br.prev_brs();
 					}
@@ -595,16 +632,14 @@ pub fn cline_str(
 	if insm != 0 {
 		let ocs = cs(c);
 		while let Some(i) = br.brp {
-			let s = c.tricky.brbeg[i].str.clone();
-			ins(c, &s, true);
+			c.line.inststrlen(&c.tricky.brbeg[i].str, true);
 			br.next_brp(c);
 		}
 		while let Some(i) = br.brs {
 			if cbr < 0 {
 				cbr = cs(c);
 			}
-			let s = c.tricky.brend[i].str.clone();
-			ins(c, &s, true);
+			c.line.inststrlen(&c.tricky.brend[i].str, true);
 			br.prev_brs();
 		}
 		let add = cs(c) - ocs;
@@ -727,8 +762,7 @@ fn instmatch(c: &mut Comp, m: &Cmatch, scsp: Option<&mut i32>) -> i32 {
 		} else {
 			0
 		};
-		let p = ipre[skip..].to_vec();
-		r += ins(c, &p, true);
+		r += ins(c, &ipre[skip..], true);
 	}
 	for s in [&m.pre, &m.ppre].into_iter().flatten() {
 		r += ins(c, s, true);
@@ -744,11 +778,10 @@ fn instmatch(c: &mut Comp, m: &Cmatch, scsp: Option<&mut i32>) -> i32 {
 			for (i, &pos) in brpl.iter().enumerate().take(n) {
 				set_cs(c, a + pos + bradd);
 				pcs = cs(c);
-				let s = c.tricky.brbeg[i].str.clone();
-				let l = slen(&s);
+				let l = slen(&c.tricky.brbeg[i].str);
 				bradd += l;
 				c.core.brpcs = cs(c);
-				ins(c, &s, true);
+				c.line.inststrlen(&c.tricky.brbeg[i].str, true);
 				r += l;
 				ocs += l;
 			}
@@ -773,10 +806,9 @@ fn instmatch(c: &mut Comp, m: &Cmatch, scsp: Option<&mut i32>) -> i32 {
 			set_cs(c, a - pos);
 			ocs = cs(c);
 			c.core.brscs = ocs;
-			let s = c.tricky.brend[i].str.clone();
-			let l = slen(&s);
+			let l = slen(&c.tricky.brend[i].str);
 			bradd += l;
-			ins(c, &s, true);
+			c.line.inststrlen(&c.tricky.brend[i].str, true);
 			brb = cs(c);
 			r += l;
 		}
@@ -1191,21 +1223,20 @@ pub fn do_single(zw: &mut Zw<'_, '_>, m: Cmatch, k: K<()>) -> WResult {
 	set_cs(c, c.core.minfo.pos + c.core.minfo.len);
 
 	let mut st = Single { m, havesuff: false, scs, partest, sr: false };
-	if let Some(suf) = st.m.suf.clone() {
+	if let Some(suf) = st.m.suf.as_deref() {
 		st.havesuff = true;
-		c.core.minfo.insc = slen(&suf);
+		c.core.minfo.insc = slen(suf);
 		c.core.minfo.len -= c.core.minfo.insc;
 		if c.core.minfo.we {
 			c.core.minfo.end += c.core.minfo.insc;
 			if st.m.flags & cmf::REMOVE != 0 {
 				// Character counts, not bytes.
-				let wsuf = crate::bash::vm::zle::to_line(&tok::unmetafy(&suf));
+				let wsuf = crate::bash::vm::zle::to_line(&tok::unmetafy(suf));
 				let len = i32::try_from(wsuf.len()).unwrap_or(i32::MAX);
-				let (remf, rems) = (st.m.remf.clone(), st.m.rems.clone());
 				suffix::makesuffixstr(
 					zw,
-					remf.as_ref().map(|s| s.as_slice()),
-					rems.as_ref().map(|s| s.as_slice()),
+					st.m.remf.as_deref().map(|s| s.as_slice()),
+					st.m.rems.as_deref().map(|s| s.as_slice()),
 					len,
 				);
 				if len == 1 {
@@ -1243,15 +1274,15 @@ pub fn do_single(zw: &mut Zw<'_, '_>, m: Cmatch, k: K<()>) -> WResult {
 		if st.m.ipre.as_ref().is_some_and(|p| p.as_slice() == b"~") {
 			return single_slash(zw, st, true, k);
 		}
-		let str_ = st.m.orig.clone().unwrap_or_default();
-		let psuf = st.m.psuf.clone().unwrap_or_default();
+		let str_ = st.m.orig.as_deref().map_or(&[][..], |s| s.as_slice());
+		let psuf = st.m.psuf.as_deref().map_or(&[][..], |s| s.as_slice());
 		let p = if partest && psuf.is_empty() && st.m.flags & cmf::PARNEST == 0 {
 			let mut p: Vec<u8> = if st.m.flags & cmf::ISPAR != 0 {
 				c.core.parpre.clone().unwrap_or_default().into()
 			} else {
 				st.m.ripre.clone().unwrap_or_default().into()
 			};
-			p.extend_from_slice(&str_);
+			p.extend_from_slice(str_);
 			if st.m.flags & cmf::PARBR != 0 {
 				p.push(b'}');
 			}
@@ -1263,8 +1294,8 @@ pub fn do_single(zw: &mut Zw<'_, '_>, m: Cmatch, k: K<()>) -> WResult {
 			} else {
 				prpre.into()
 			};
-			p.extend_from_slice(&str_);
-			p.extend_from_slice(&psuf);
+			p.extend_from_slice(str_);
+			p.extend_from_slice(psuf);
 			p
 		};
 		return ztat(zw, &p, false, move |zw, sb| {
@@ -1281,16 +1312,13 @@ pub fn do_single(zw: &mut Zw<'_, '_>, m: Cmatch, k: K<()>) -> WResult {
 fn param_path(ex: &mut Expander<'_, '_>, p: Vec<u8>) -> Vec<u8> {
 	let mut tryit = true;
 	if p.first() == Some(&b'$') {
-		let n: Vec<u8> = if p.get(1) == Some(&b'{') {
-			let mut n = p[2..].to_vec();
-			if n.last() == Some(&b'}') {
-				n.pop();
-			}
-			n
+		let n: &[u8] = if p.get(1) == Some(&b'{') {
+			let n = &p[2..];
+			n.strip_suffix(b"}").unwrap_or(n)
 		} else {
-			p[1..].to_vec()
+			&p[1..]
 		};
-		if let Ok(Some(pm)) = params::getparam(ex, &n)
+		if let Ok(Some(pm)) = params::getparam(ex, n)
 			&& pm.flags.type_bits() != params::PmFlags::SCALAR
 		{
 			tryit = false;
@@ -1323,11 +1351,10 @@ fn single_slash(zw: &mut Zw<'_, '_>, mut st: Single, t: bool, k: K<()>) -> WResu
 		}
 		if c.tricky.menucmp == 0 || c.core.minfo.we {
 			if st.m.remf.is_some() || st.m.rems.is_some() {
-				let (remf, rems) = (st.m.remf.clone(), st.m.rems.clone());
 				suffix::makesuffixstr(
 					zw,
-					remf.as_ref().map(|s| s.as_slice()),
-					rems.as_ref().map(|s| s.as_slice()),
+					st.m.remf.as_deref().map(|s| s.as_slice()),
+					st.m.rems.as_deref().map(|s| s.as_slice()),
 					1,
 				);
 			} else if autoremoveslash {
@@ -1389,11 +1416,10 @@ fn single_rest(zw: &mut Zw<'_, '_>, mut st: Single, k: K<()>) -> WResult {
 			ins(c, b" ", true);
 			c.core.minfo.insc += 1;
 			if c.core.minfo.we {
-				let (remf, rems) = (m.remf.clone(), m.rems.clone());
 				suffix::makesuffixstr(
 					zw,
-					remf.as_ref().map(|s| s.as_slice()),
-					rems.as_ref().map(|s| s.as_slice()),
+					m.remf.as_deref().map(|s| s.as_slice()),
+					m.rems.as_deref().map(|s| s.as_slice()),
 					1,
 				);
 			}
@@ -1493,19 +1519,21 @@ pub fn do_menucmp(zw: &mut Zw<'_, '_>, lst: i32, k: K<()>) -> WResult {
 			}
 			c.core.minfo.group = Some(g);
 			c.core.minfo.cur = Some(cur);
-			let Some(m) = c.groups.mat(cur).cloned() else {
+			let Some((flags, nostr)) = c.groups.mat(cur).map(|m| (m.flags, m.str.is_empty())) else {
 				break;
 			};
-			let (prebr, postbr) = (c.core.minfo.prebr.clone(), c.core.minfo.postbr.clone());
 			let skip = (c.core.menuacc != 0
-				&& !hasbrpsfx(
-					c,
-					&m,
-					prebr.as_ref().map(|s| s.as_slice()),
-					postbr.as_ref().map(|s| s.as_slice()),
-				))
-				|| m.flags & cmf::DUMMY != 0
-				|| (m.flags & (cmf::NOLIST | cmf::MULT) != 0 && m.str.is_empty());
+				&& c.groups.mat(cur).cloned().is_some_and(|m| {
+					let (prebr, postbr) = (c.core.minfo.prebr.clone(), c.core.minfo.postbr.clone());
+					!hasbrpsfx(
+						c,
+						&m,
+						prebr.as_ref().map(|s| s.as_slice()),
+						postbr.as_ref().map(|s| s.as_slice()),
+					)
+				}))
+				|| flags & cmf::DUMMY != 0
+				|| (flags & (cmf::NOLIST | cmf::MULT) != 0 && nostr);
 			if !skip {
 				break;
 			}
@@ -1545,18 +1573,22 @@ pub fn accept_last(zw: &mut Zw<'_, '_>, k: K<i32>) -> WResult {
 		if listshown != 0 && (c.tricky.lastprebr.is_some() || c.tricky.lastpostbr.is_some()) {
 			let (pre, post) = (c.core.minfo.prebr.clone(), c.core.minfo.postbr.clone());
 			let gs: Vec<GId> = c.groups.list(c.core.amatches).collect();
-			'groups: for g in gs {
-				for i in 0..c.groups.get(g).matches.len() {
-					let m = c.groups.get(g).matches[i].clone();
-					if !hasbrpsfx(
+			for g in gs {
+				// hasbrpsfx() inserts each match into the line and restores
+				// it; it never reads the groups, so they lend their matches.
+				let ms = std::mem::take(&mut c.groups.get_mut(g).matches);
+				let all = ms.iter().all(|m| {
+					hasbrpsfx(
 						c,
-						&m,
+						m,
 						pre.as_ref().map(|s| s.as_slice()),
 						post.as_ref().map(|s| s.as_slice()),
-					) {
-						zw.zle.display.showinglist = -2;
-						break 'groups;
-					}
+					)
+				});
+				c.groups.get_mut(g).matches = ms;
+				if !all {
+					zw.zle.display.showinglist = -2;
+					break;
 				}
 			}
 		}
