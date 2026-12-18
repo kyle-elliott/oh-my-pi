@@ -1679,13 +1679,12 @@ impl<'e, 'c> Expander<'e, 'c> {
 				})
 			},
 			ParamRef::Var(name) => {
-				let name = name.clone();
 				// A nameref to an element (`declare -n r='a[$i]'`, `r='a[@]'`):
 				// bash expands the subscript each time the reference is used.
 				if p.index.is_none()
-					&& !is_dynamic(&name)
+					&& !is_dynamic(name)
 					&& let state::Deref::To { name: target, index: Some(sub) } =
-						state::deref(&self.k.root, self.cx.store, self.vp, &name)?
+						state::deref(&self.k.root, self.cx.store, self.vp, name)?
 				{
 					if let b"@" | b"*" = sub.as_slice() {
 						let star = sub.as_slice() == b"*";
@@ -1698,7 +1697,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					let key = self.element_key(&target, &sub)?;
 					return self.read_atom(|ex| ex.var_value(&target, Some(key.as_slice()), false));
 				}
-				let is_assoc = self.is_assoc(&name)?;
+				let is_assoc = self.is_assoc(name)?;
 				let index = match &p.index {
 					Some(SubIr::Expr(w)) => Some(self.subscript(unit, *w, is_assoc)?),
 					_ => None,
@@ -1734,8 +1733,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 					// A scalar has only `[0]`; an unset or empty array reads as
 					// 0 without the warning `${e[-1]}` gives.
 					let (before, empty) =
-						match state::lookup(&self.k.root, self.cx.store, self.vp, &name)? {
-							None => (false, !is_dynamic(&name)),
+						match state::lookup(&self.k.root, self.cx.store, self.vp, name)? {
+							None => (false, !is_dynamic(name)),
 							Some(v) => match &v.value {
 								VarValue::Str(_) => (true, false),
 								_ => (v.next_index() > 0 && v.next_index() + n < 0, v.next_index() == 0),
@@ -1755,7 +1754,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					_ => None,
 				};
 				let v = self.read_atom(|ex| {
-					ex.var_value(&name, index.as_ref().map(|i| i.as_slice()), list.is_some())
+					ex.var_value(name, index.as_ref().map(|i| i.as_slice()), list.is_some())
 				})?;
 				Ok(match (v, list) {
 					(Val::List { items, .. }, Some(star)) => Val::List { items, star },
@@ -2250,8 +2249,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 		let (ParamRef::Var(n), None) = (&p.param, &p.index) else {
 			return Ok(None);
 		};
-		let n = n.clone();
-		let Val::Str(target) = self.read_atom(|ex| ex.var_value(&n, None, false))? else {
+		let Val::Str(target) = self.read_atom(|ex| ex.var_value(n, None, false))? else {
 			return Ok(None);
 		};
 		if !super::is_ident(&target) {
@@ -2287,10 +2285,9 @@ impl<'e, 'c> Expander<'e, 'c> {
 		if is_dynamic(name) {
 			return Ok(None);
 		}
-		let name = name.clone();
 		// Through the replay log as decimal text, like any other read.
 		let v = self.read_atom(|ex| {
-			Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, &name)?.map(|v| &v.value) {
+			Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, name)?.map(|v| &v.value) {
 				Some(VarValue::Indexed(items)) => Val::List {
 					items: items
 						.iter()
@@ -2553,9 +2550,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 			&& state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 				.is_some_and(|v| v.attrs.contains(Attrs::NAMEREF))
 		{
-			let name = name.clone();
 			return self.read_atom(|ex| {
-				Ok(state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, &name)?
+				Ok(state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, name)?
 					.and_then(Var::as_scalar)
 					.map_or(Val::Unset, |s| Val::Str(BString::from(s))))
 			});
@@ -2565,14 +2561,13 @@ impl<'e, 'c> Expander<'e, 'c> {
 		if let (ParamRef::Var(name), Some(SubIr::At | SubIr::Star), false) =
 			(&p.param, &p.index, p.indirect)
 		{
-			let name = name.clone();
 			let star = matches!(p.index, Some(SubIr::Star));
 			let v = self.read_atom(|ex| {
-				if let Some(table) = dynamic_table(&name) {
+				if let Some(table) = dynamic_table(name) {
 					let items = ex.hash_table(table)?.into_iter().map(|(k, _)| k).collect();
 					return Ok(Val::List { items, star });
 				}
-				Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, &name)? {
+				Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, name)? {
 					Some(var) => Val::List { items: var.keys(), star },
 					None => Val::List { items: Vec::new(), star },
 				})
