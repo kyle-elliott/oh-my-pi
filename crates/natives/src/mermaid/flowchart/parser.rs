@@ -818,11 +818,10 @@ fn merge_style_map<K: PartialEq + Clone>(
 }
 
 fn register_state_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], node: MermaidNode) {
-	let id = node.id.clone();
-	if graph.node(&id).is_none() {
+	track_in_subgraph(stack, &node.id);
+	if graph.node(&node.id).is_none() {
 		graph.nodes.push(node);
 	}
-	track_in_subgraph(stack, &id);
 }
 
 fn ensure_state_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], id: &str) {
@@ -929,11 +928,10 @@ fn consume_node<'a>(
 }
 
 fn register_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], node: MermaidNode) {
-	let id = node.id.clone();
-	if graph.node(&id).is_none() {
+	track_in_subgraph(stack, &node.id);
+	if graph.node(&node.id).is_none() {
 		graph.nodes.push(node);
 	}
-	track_in_subgraph(stack, &id);
 }
 
 fn track_in_subgraph(stack: &mut [MermaidSubgraph], id: &str) {
