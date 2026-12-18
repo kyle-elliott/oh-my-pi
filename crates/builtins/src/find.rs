@@ -1774,8 +1774,17 @@ pub mod matchers {
 		}
 
 		/// Unknown numeric fields print as `?`, never as a fabricated value.
-		fn known<T: ToString>(value: Option<T>) -> String {
-			value.map_or_else(|| "?".to_string(), |value| value.to_string())
+		fn known<T: std::fmt::Display>(value: Option<T>) -> impl std::fmt::Display {
+			struct Known<T>(Option<T>);
+			impl<T: std::fmt::Display> std::fmt::Display for Known<T> {
+				fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+					match &self.0 {
+						Some(value) => value.fmt(f),
+						None => f.pad("?"),
+					}
+				}
+			}
+			Known(value)
 		}
 
 		#[cfg(unix)]
