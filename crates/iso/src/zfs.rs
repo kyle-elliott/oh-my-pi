@@ -284,16 +284,16 @@ mod imp {
 	}
 
 	fn stderr_is_unavailable(stderr: &str) -> bool {
-		let stderr = stderr.to_ascii_lowercase();
-		stderr.contains("dataset does not exist")
-			|| stderr.contains("no datasets available")
-			|| stderr.contains("not a zfs filesystem")
-			|| stderr.contains("not a zfs file system")
-			|| stderr.contains("operation not supported")
-			|| stderr.contains("not supported")
-			|| stderr.contains("no such pool")
-			|| stderr.contains("modules are not loaded")
-			|| stderr.contains("failed to initialize libzfs")
+		let has = |needle| xutf::find_ignore_ascii_case_str(stderr, needle).is_some();
+		has("dataset does not exist")
+			|| has("no datasets available")
+			|| has("not a zfs filesystem")
+			|| has("not a zfs file system")
+			|| has("operation not supported")
+			|| has("not supported")
+			|| has("no such pool")
+			|| has("modules are not loaded")
+			|| has("failed to initialize libzfs")
 	}
 
 	fn sibling_dataset(source: &str, child: &str) -> String {
