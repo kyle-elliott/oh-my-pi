@@ -342,7 +342,7 @@ mod tests {
 			to,
 			text: String::new(),
 			path: Vec::new(),
-			label_line: Vec::new(),
+			label_line: None,
 			start_dir: Dir::default(),
 			end_dir: Dir::default(),
 			style: EdgeStyle::Solid,

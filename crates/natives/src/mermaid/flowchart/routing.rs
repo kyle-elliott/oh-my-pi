@@ -389,7 +389,7 @@ pub fn determine_label_line(graph: &mut AsciiGraph, edge: EdgeId) {
 		.and_modify(|width| *width = (*width).max(required_width))
 		.or_insert(required_width);
 	if let Some(edge) = graph.edges.get_mut(edge) {
-		edge.label_line = largest_line.to_vec();
+		edge.label_line = Some(largest_line);
 	}
 }
 

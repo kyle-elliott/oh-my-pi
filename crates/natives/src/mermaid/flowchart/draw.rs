@@ -641,7 +641,7 @@ fn edge_label(
 	if edge.text.is_empty() || edge.path.is_empty() {
 		return None;
 	}
-	let line = if let [a, b] = edge.label_line.as_slice() {
+	let line = if let Some(label_line @ [a, b]) = &edge.label_line {
 		edge
 			.path
 			.array_windows()
@@ -649,9 +649,9 @@ fn edge_label(
 			.find_map(|(i, [from, to])| {
 				(from == a && to == b).then(|| vec![drawing_path[i], drawing_path[i + 1]])
 			})
-			.unwrap_or_else(|| line_to_drawing(graph, &edge.label_line))
+			.unwrap_or_else(|| line_to_drawing(graph, label_line))
 	} else {
-		line_to_drawing(graph, &edge.label_line)
+		Vec::new()
 	};
 	let upward = match (edge.path.first(), edge.path.last()) {
 		(Some(start), Some(end)) if edge.path.len() >= 2 && end.y < start.y => Some(true),
