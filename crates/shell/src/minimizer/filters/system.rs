@@ -145,22 +145,23 @@ fn render_env_value(key: &str, value: &str) -> String {
 }
 
 fn is_sensitive_key(key: &str) -> bool {
-	let lower = key.to_ascii_lowercase();
-	[
-		"token",
-		"secret",
-		"password",
-		"passwd",
-		"credential",
-		"apikey",
-		"api_key",
-		"access_key",
-		"private_key",
-		"jwt",
-		"auth",
-	]
-	.iter()
-	.any(|needle| lower.contains(needle))
+	primitives::with_ascii_lowercase(key, |lower| {
+		[
+			"token",
+			"secret",
+			"password",
+			"passwd",
+			"credential",
+			"apikey",
+			"api_key",
+			"access_key",
+			"private_key",
+			"jwt",
+			"auth",
+		]
+		.iter()
+		.any(|needle| lower.contains(needle))
+	})
 }
 
 fn mask_env_value(value: &str) -> String {
