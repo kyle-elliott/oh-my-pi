@@ -51,19 +51,20 @@ impl IsolationBackend for RcopyBackend {
 
 	fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()> {
 		let lower = tree::canonical_existing_dir(lower, "rcopy source", IsoError::other)?;
-		let merged = std::path::absolute(merged).unwrap_or_else(|_| merged.to_path_buf());
-		tree::prepare_destination(&merged, "rcopy", tree::remove_existing)?;
+		let absolute = std::path::absolute(merged);
+		let merged = absolute.as_deref().unwrap_or(merged);
+		tree::prepare_destination(merged, "rcopy", tree::remove_existing)?;
 		if is_git_worktree(&lower) {
-			git_worktree_add(&lower, &merged)?;
+			git_worktree_add(&lower, merged)?;
 			// `worktree add --detach HEAD` lands on a clean checkout. omp
 			// (and friends) expect `merged` to mirror `lower`'s **live**
 			// working tree, so seed the index + working tree + untracked
 			// files exactly as they exist in lower. No applyBaseline call
 			// in the caller — every backend's post-`start` invariant is
 			// the same.
-			seed_dirty_state(&lower, &merged)
+			seed_dirty_state(&lower, merged)
 		} else {
-			recursive_copy(&lower, &merged)
+			recursive_copy(&lower, merged)
 		}
 	}
 
