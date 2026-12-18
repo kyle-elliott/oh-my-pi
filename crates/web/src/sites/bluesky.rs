@@ -73,7 +73,8 @@ fn profile(handle: &str) -> Option<Action> {
 fn thread(handle: &str, rkey: &str) -> Option<Action> {
 	let rkey = rkey.to_owned();
 	fetch(Fetch::get(actor_url(handle)).accept_json(), move |reply, _| {
-		let did = str_of(&reply.json_value()?, "did")?.to_owned();
+		let profile = reply.json_value()?;
+		let did = str_of(&profile, "did")?;
 		let at_uri = format!("at://{did}/app.bsky.feed.post/{rkey}");
 		let url = format!(
 			"{API}/app.bsky.feed.getPostThread?uri={}&depth=6&parentHeight=3",
