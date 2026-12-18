@@ -29,9 +29,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	let path = url
 		.path()
 		.strip_prefix('/')
-		.filter(|path| !path.is_empty())?
-		.to_owned();
-	let (module, version) = split_version(&path);
+		.filter(|path| !path.is_empty())?;
+	let (module, version) = split_version(path);
 	// Standard-library packages (`net/http`, `fmt`: no dot in the first path
 	// element) belong to module `std`, which the module proxy does not serve.
 	let standard_library = !module.split('/').next().unwrap_or_default().contains('.');
