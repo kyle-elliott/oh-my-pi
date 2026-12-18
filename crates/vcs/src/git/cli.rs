@@ -225,14 +225,19 @@ fn apply_env(cmd: &mut impl EnvSink) {
 
 /// Loose match for a UTF-8 character locale (`en_US.UTF-8`, `C.utf8`, …).
 fn is_utf8_locale(value: &str) -> bool {
-	let lower = value.to_ascii_lowercase();
-	["utf-8", "utf8"].iter().any(|needle| {
-		lower
-			.split(['.', '_', '-', '@'])
-			.any(|part| part == *needle)
-			|| lower.ends_with(needle)
-			|| lower.contains(&format!(".{needle}"))
-	})
+	let bytes = value.as_bytes();
+	[("utf-8", ".utf-8"), ("utf8", ".utf8")]
+		.iter()
+		.any(|(needle, dotted)| {
+			value
+				.split(['.', '_', '-', '@'])
+				.any(|part| part.eq_ignore_ascii_case(needle))
+				|| bytes
+					.len()
+					.checked_sub(needle.len())
+					.is_some_and(|start| bytes[start..].eq_ignore_ascii_case(needle.as_bytes()))
+				|| xutf::find_ignore_ascii_case_str(value, dotted).is_some()
+		})
 }
 
 /// Start `cmd` in a new session with no controlling terminal, the embedded
