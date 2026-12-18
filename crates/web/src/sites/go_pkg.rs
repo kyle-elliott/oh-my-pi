@@ -151,8 +151,7 @@ fn named_version(nodes: &[Node], version: &str, known: bool) -> String {
 		return version.to_owned();
 	}
 	find_tag(nodes, 0..nodes.len(), |element| has_class(element, "go-Chip"))
-		.map(|(_, chip)| text_of(nodes, chip.children.clone()))
-		.map(|text| text.trim().to_owned())
+		.map(|(_, chip)| crate::trimmed(text_of(nodes, chip.children.clone())))
 		.filter(|text| text.starts_with('v') || text.starts_with("go"))
 		.unwrap_or_else(|| version.to_owned())
 }
@@ -161,7 +160,7 @@ fn license(nodes: &[Node]) -> String {
 	find_tag(nodes, 0..nodes.len(), |element| {
 		element.attr("data-test-id") == Some("UnitHeader-license")
 	})
-	.map(|(_, element)| text_of(nodes, element.children.clone()).trim().to_owned())
+	.map(|(_, element)| crate::trimmed(text_of(nodes, element.children.clone())))
 	.filter(|license| !license.is_empty())
 	.unwrap_or_else(|| "Unknown".to_owned())
 }
@@ -220,7 +219,7 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 		find_tag(nodes, section.children.clone(), |element| has_class(element, "go-Message"))
 	{
 		let overview = html_to_markdown(&inner_html(nodes, message.children.clone()), None);
-		sections.push(overview.trim().to_owned());
+		sections.push(crate::trimmed(overview));
 		sections.push(String::new());
 	}
 
@@ -229,7 +228,7 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 	}) else {
 		return;
 	};
-	let mut parts = Vec::new();
+	let mut paragraphs = String::new();
 	for (_, paragraph) in find_all(nodes, content.children.clone(), |element| element.name() == "p")
 		.into_iter()
 		.take(PARAGRAPHS)
@@ -237,11 +236,14 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 		let text = html_to_markdown(&inner_html(nodes, paragraph.children.clone()), None);
 		let text = text.trim();
 		if !text.is_empty() {
-			parts.push(text.to_owned());
+			if !paragraphs.is_empty() {
+				paragraphs.push_str("\n\n");
+			}
+			paragraphs.push_str(text);
 		}
 	}
-	if !parts.is_empty() {
-		sections.push(parts.join("\n\n"));
+	if !paragraphs.is_empty() {
+		sections.push(paragraphs);
 		sections.push(String::new());
 	}
 }
