@@ -115,7 +115,8 @@ fn target(interp: &mut Interp<'_>, operand: Operand, op: u8, label: &str) -> PRe
 		Operand::Target(t) => {
 			let closed = matches!(&t, Target::Handle(h) if !h.borrow().is_open());
 			if op != b't' && matches!(t, Target::Handle(_) | Target::Dir(_)) && (label == "-l" || label == "lstat()" || closed) {
-				let name = match &t { Target::Handle(h) => handles::identity(interp, h).1, _ => Rc::from("") };
+				let name = match &t { Target::Handle(h) => Some(handles::identity(interp, h).1), _ => None };
+				let name = name.as_deref().unwrap_or("");
 				if label == "-l" {
 					warn_on(interp, "io", || format!("Use of -l on filehandle {name}"));
 					return Ok(Err(bad_fd()));
@@ -312,8 +313,9 @@ pub(super) fn call(interp: &mut Interp<'_>, b: Builtin, call: &Call, cx: Cx) -> 
 			})?
 		},
 		B::Mkdir | B::Rmdir | B::Readlink => {
-			let value = match v.first() { Some(v) => v.clone(), None => topic(interp)? };
-			let name = interp.stringify(&value)?;
+			let default;
+			let value = match v.first() { Some(v) => v, None => { default = topic(interp)?; &default } };
+			let name = interp.stringify(value)?;
 			let path = if b == B::Readlink { link_path(interp, &name.bytes) } else { path(interp, &name.bytes) };
 			let path = match path { Ok(p) => p, Err(e) => return Ok(errno(interp, &e)) };
 			match b {
