@@ -1161,14 +1161,16 @@ impl<'e, 'c> Expander<'e, 'c> {
 					(ParamRef::Var(_), Some(sub @ (SubIr::At | SubIr::Star))) if !p.indirect => {
 						let at: &[u8] = if matches!(sub, SubIr::At) { b"@" } else { b"*" };
 						whole = true;
-						Some(BString::from(at))
+						Some(Sub::Key(BString::from(at)))
 					},
 					_ => None,
 				};
-				let v = match (&key, &p.param) {
+				let mut buf = NumBuffer::new();
+				let key = key.as_ref().map(|k| k.bytes(&mut buf));
+				let v = match (key, &p.param) {
 					(Some(_), ParamRef::Var(_)) if whole => self.value(unit, p)?,
 					(Some(k), ParamRef::Var(n)) => {
-						self.read_atom(|ex| ex.var_value(n, Some(k.as_slice()), false))?
+						self.read_atom(|ex| ex.var_value(n, Some(k), false))?
 					},
 					_ => self.value(unit, p)?,
 				};
@@ -1180,7 +1182,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					if whole && !self.is_assoc(name)? {
 						let mut shown = name.clone();
 						shown.push(b'[');
-						if let Some(k) = key.as_deref() {
+						if let Some(k) = key {
 							shown.extend_from_slice(k);
 						}
 						shown.push(b']');
@@ -1191,7 +1193,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					let value = self.scalar(unit, &unit.words[*word as usize])?;
 					let name = name.clone();
 					let stored = value.clone();
-					let sub = key.as_ref().map(|k| k.as_slice());
+					let sub = key;
 					self.effect(|ex| ex.assign_scalar(&name, sub, stored))?;
 					// The value as stored: attributes may have changed it
 					// (`declare -i a; ${a:=4+3}` is 7).
@@ -1618,10 +1620,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 	}
 
 	/// The subscript text of `p` (arithmetic for indexed arrays).
-	fn subscript(&mut self, unit: &Arc<Unit>, wi: u32, assoc: bool) -> X<BString> {
+	fn subscript(&mut self, unit: &Arc<Unit>, wi: u32, assoc: bool) -> X<Sub> {
 		let w = &unit.words[wi as usize];
 		if assoc {
-			return self.scalar(unit, w);
+			return Ok(Sub::Key(self.scalar(unit, w)?));
 		}
 		// bash expands an indexed subscript as arithmetic text, with
 		// double-quote rules (`array_expand_index`): `'…'` stays literal and
@@ -1629,18 +1631,16 @@ impl<'e, 'c> Expander<'e, 'c> {
 		// arithmetic syntax error). Only such text differs from the word.
 		let src = word_source(unit, wi);
 		if src.iter().any(|c| matches!(c, b'\'' | b'\\')) {
-			let n = self.arith(src)?;
-			return Ok(BString::from(n.format_into(&mut NumBuffer::new())));
+			return Ok(Sub::Index(self.arith(src)?));
 		}
 		// bash expands no tilde-prefix in an arithmetic subscript (`${b[~]}`
 		// is an arithmetic syntax error).
 		let mut sink = Sink::Scalar(Vec::with_capacity(lit_len(w)));
 		self.word_tilde(unit, w, &mut sink, false, false, Tilde::Off)?;
 		let Sink::Scalar(text) = sink else {
-			return Ok(BString::default());
+			return Ok(Sub::Key(BString::default()));
 		};
-		let n = self.arith_eval(&text)?;
-		Ok(BString::from(n.format_into(&mut NumBuffer::new())))
+		Ok(Sub::Index(self.arith_eval(&text)?))
 	}
 
 	/// The key of element `sub` of `target` named by a reference (a nameref
@@ -1648,18 +1648,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 	/// text when the reference is used, as arithmetic for an indexed array
 	/// and as a word for an associative one (`array_expand_index`,
 	/// `expand_subscript_string`).
-	fn element_key(&mut self, target: &[u8], sub: &[u8]) -> X<BString> {
+	fn element_key(&mut self, target: &[u8], sub: &[u8]) -> X<Sub> {
 		if self.is_assoc(target)? {
 			if !sub
 				.iter()
 				.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 			{
-				return Ok(BString::from(sub));
+				return Ok(Sub::Key(BString::from(sub)));
 			}
-			return self.expand_arith_text(&subscript_as_arith_text(sub));
+			return Ok(Sub::Key(self.expand_arith_text(&subscript_as_arith_text(sub))?));
 		}
-		let n = self.arith(sub)?;
-		Ok(BString::from(n.format_into(&mut NumBuffer::new())))
+		Ok(Sub::Index(self.arith(sub)?))
 	}
 
 	/// A parameter's value (one atom).
@@ -1695,13 +1694,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 						});
 					}
 					let key = self.element_key(&target, &sub)?;
-					return self.read_atom(|ex| ex.var_value(&target, Some(key.as_slice()), false));
+					let mut buf = NumBuffer::new();
+					let key = key.bytes(&mut buf);
+					return self.read_atom(|ex| ex.var_value(&target, Some(key), false));
 				}
 				let is_assoc = self.is_assoc(name)?;
 				let index = match &p.index {
 					Some(SubIr::Expr(w)) => Some(self.subscript(unit, *w, is_assoc)?),
 					_ => None,
 				};
+				let mut buf = NumBuffer::new();
+				let index = index.as_ref().map(|i| i.bytes(&mut buf));
 				// An empty key of an associative array: bash warns and reads
 				// unset (`w: bad array subscript`); `${#w[$k]}` fails, naming
 				// the subscript as written (`[$k]: bad array subscript`).
@@ -1753,9 +1756,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					Some(SubIr::Star) => Some(true),
 					_ => None,
 				};
-				let v = self.read_atom(|ex| {
-					ex.var_value(name, index.as_ref().map(|i| i.as_slice()), list.is_some())
-				})?;
+				let v = self.read_atom(|ex| ex.var_value(name, index, list.is_some()))?;
 				Ok(match (v, list) {
 					(Val::List { items, .. }, Some(star)) => Val::List { items, star },
 					(Val::Unset, Some(star)) => Val::List { items: Vec::new(), star },
@@ -2478,13 +2479,14 @@ impl<'e, 'c> Expander<'e, 'c> {
 					.map_or(Val::Unset, |v| plain_element(&v, index, list)));
 			},
 			state::Deref::To { name: target, index: Some(sub) } if index.is_none() && !list => {
-				let key = if self.is_assoc(&target)? {
-					sub
+				let mut buf = NumBuffer::new();
+				let key: &[u8] = if self.is_assoc(&target)? {
+					&sub
 				} else {
 					let n = arith_value(self.k, self.cx, self.vp, &sub).map_err(Stop::Fail)?;
-					BString::from(n.format_into(&mut NumBuffer::new()))
+					n.format_into(&mut buf).as_bytes()
 				};
-				return self.var_value(&target, Some(key.as_slice()), false);
+				return self.var_value(&target, Some(key), false);
 			},
 			state::Deref::To { .. } | state::Deref::Plain => {},
 		}
@@ -2652,7 +2654,9 @@ impl<'e, 'c> Expander<'e, 'c> {
 			Some(sub) if !list => Some(self.element_key(&name, &sub)?),
 			_ => None,
 		};
-		let v = self.read_atom(|ex| ex.var_value(&name, idx.as_ref().map(|i| i.as_slice()), list))?;
+		let mut buf = NumBuffer::new();
+		let idx = idx.as_ref().map(|i| i.bytes(&mut buf));
+		let v = self.read_atom(|ex| ex.var_value(&name, idx, list))?;
 		Ok(match v {
 			Val::List { items, .. } => Val::List { items, star },
 			other => other,
@@ -3146,6 +3150,23 @@ fn slice_bounds(n: usize, off: i64, len: Option<i64>) -> Option<(usize, usize)> 
 		return None;
 	}
 	Some((start as usize, end as usize))
+}
+
+/// An array subscript as the variable store takes it: an associative
+/// array's key, or an indexed array's evaluated index, written as decimal
+/// text on the stack where it is used.
+enum Sub {
+	Key(BString),
+	Index(i64),
+}
+
+impl Sub {
+	fn bytes<'a>(&'a self, buf: &'a mut NumBuffer<i64>) -> &'a [u8] {
+		match self {
+			Self::Key(key) => key,
+			Self::Index(n) => n.format_into(buf).as_bytes(),
+		}
+	}
 }
 
 fn map_val(v: Val, f: impl Fn(&[u8]) -> BString) -> Val {
