@@ -154,7 +154,8 @@ impl PathPolicy {
 			if listed(&self.url_alias_schemes) {
 				return Address::Url(Cow::Owned(format!("{scheme}://{path}")));
 			}
-			let suggestion = format!("{}://{path}", scheme.to_ascii_lowercase());
+			let mut suggestion = format!("{scheme}://{path}");
+			suggestion[..scheme.len()].make_ascii_lowercase();
 			return Address::Refused(unknown_uri_target(display, Some(&suggestion)));
 		}
 		let is_scheme = scheme
