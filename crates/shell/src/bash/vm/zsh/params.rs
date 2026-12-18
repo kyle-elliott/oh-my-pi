@@ -1804,11 +1804,11 @@ fn store_param_assignment(ex: &mut Expander<'_, '_>, pm: &Param, trace: bool) ->
 				.special
 				.and_then(|sp| sp.tie_partner(ex.k.engine.config().platform))
 			{
-				Some((array, sep)) => Some((pm.name.clone(), BString::from(array), sep)),
-				None => tie_of(ex, &pm.name)?,
+				Some((_, sep)) => Some((true, sep)),
+				None => tie_of(ex, &pm.name)?.map(|(scalar, _, sep)| (scalar == pm.name, sep)),
 			};
 			match tie {
-				Some((scalar, _, sep)) if scalar == pm.name && !s.is_empty() => {
+				Some((true, sep)) if !s.is_empty() => {
 					let words: Vec<BString> = s.split(|&c| c == sep).map(BString::from).collect();
 					let joined = uniq(&words).join(&[sep][..]);
 					uniq_pm = Param { value: PValue::Scalar(BString::from(joined)), ..pm.clone() };
