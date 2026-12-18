@@ -361,12 +361,13 @@ fn is_test_section_boundary(line: &str) -> bool {
 }
 
 fn contains_format_signal(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.contains("format")
-		|| lower.contains("whitespace")
-		|| lower.contains("diagnostic")
-		|| lower.contains("files formatted")
-		|| lower.contains("files need formatting")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.contains("format")
+			|| lower.contains("whitespace")
+			|| lower.contains("diagnostic")
+			|| lower.contains("files formatted")
+			|| lower.contains("files need formatting")
+	})
 }
 
 fn contains_diagnostic_signal(lower: &str) -> bool {
