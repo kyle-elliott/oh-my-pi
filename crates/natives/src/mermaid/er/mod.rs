@@ -2,6 +2,8 @@
 
 pub mod parser;
 
+use std::borrow::Cow;
+
 use crate::mermaid::{
 	ansi::{CharRole, ColorMode, Theme},
 	canvas::{Canvas, Cell, RoleCanvas, to_cells},
@@ -189,8 +191,8 @@ pub fn render(text: &str, config: &AsciiConfig, mode: ColorMode, theme: &Theme) 
 }
 
 fn format_attribute(attribute: &ErAttribute) -> String {
-	let keys = if attribute.keys.is_empty() {
-		"   ".to_owned()
+	let keys: Cow<'_, str> = if attribute.keys.is_empty() {
+		Cow::Borrowed("   ")
 	} else {
 		let mut text = attribute
 			.keys
@@ -199,7 +201,7 @@ fn format_attribute(attribute: &ErAttribute) -> String {
 			.collect::<Vec<_>>()
 			.join(",");
 		text.push(' ');
-		text
+		Cow::Owned(text)
 	};
 	format!("{keys}{} {}", attribute.r#type, attribute.name)
 }
