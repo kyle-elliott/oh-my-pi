@@ -25,13 +25,10 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		return None;
 	}
 	let name = segments.next().filter(|name| !name.is_empty())?.to_owned();
-	let version = segments
-		.next()
-		.filter(|version| !version.is_empty())
-		.map(str::to_owned);
+	let version = segments.next().filter(|version| !version.is_empty());
 
 	let filter = format!("Id%20eq%20'{}'", segment(&name));
-	let query = match &version {
+	let query = match version {
 		Some(version) => format!("$filter={filter}%20and%20Version%20eq%20'{}'", segment(version)),
 		None => format!("$filter={filter}&$orderby=Version%20desc&$top=1"),
 	};
