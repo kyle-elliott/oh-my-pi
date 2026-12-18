@@ -1442,8 +1442,10 @@ impl<'h> Copier<'h> {
 						|| us_bytes != (self.input_offset - input_offset0) as i128)))
 				&& self.s.status != Status::None
 			{
-				let name = self.input_name.maybe_quote().to_string();
-				self.diagnose(format!("{name}: cannot skip to specified offset"));
+				self.diagnose(format!(
+					"{}: cannot skip to specified offset",
+					self.input_name.maybe_quote()
+				));
 			}
 		}
 
@@ -1527,8 +1529,7 @@ impl<'h> Copier<'h> {
 			}
 			if written != oc {
 				let error = error.unwrap_or_else(|| io::Error::from(io::ErrorKind::WriteZero));
-				let name = self.output_name.quote().to_string();
-				self.diagnose_errno(&error, format!("error writing {name}"));
+				self.diagnose_errno(&error, format!("error writing {}", self.output_name.quote()));
 				return Ok(1);
 			}
 		}
@@ -1617,8 +1618,7 @@ impl Copier<'_> {
 				},
 				Err(error) => {
 					if !noerror || self.s.status != Status::None {
-						let name = self.input_name.quote().to_string();
-						self.diagnose_errno(&error, format!("error reading {name}"));
+						self.diagnose_errno(&error, format!("error reading {}", self.input_name.quote()));
 					}
 					if !noerror {
 						*exit_status = 1;
@@ -1659,8 +1659,7 @@ impl Copier<'_> {
 				self.w_bytes += written as u64;
 				if written != n {
 					let error = error.unwrap_or_else(|| io::Error::from(io::ErrorKind::WriteZero));
-					let name = self.output_name.quote().to_string();
-					self.diagnose_errno(&error, format!("error writing {name}"));
+					self.diagnose_errno(&error, format!("error writing {}", self.output_name.quote()));
 					return Ok(Some(1));
 				}
 				if n == ibs {
@@ -1832,8 +1831,7 @@ impl Copier<'_> {
 		if mask & C_FSYNC != 0
 			&& let Err(error) = self.sync_output(false)
 		{
-			let name = self.output_name.quote().to_string();
-			self.diagnose_errno(&error, format!("fsync failed for {name}"));
+			self.diagnose_errno(&error, format!("fsync failed for {}", self.output_name.quote()));
 			return 1;
 		}
 		status
