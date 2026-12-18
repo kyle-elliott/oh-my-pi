@@ -373,7 +373,12 @@ impl Session {
 						display:      file.display.clone(),
 						op:           file.op,
 						move_to:      file.move_to.as_ref().map(|m| m.location.writer_path()),
-						content:      file.persisted.clone(),
+						// Only a recorded snapshot compares what landed with it.
+						content:      if file.record_snapshot {
+							file.persisted.clone()
+						} else {
+							file.persisted.take()
+						},
 						flush_lsp:    request.lsp_flush && last_write == Some(index),
 						lsp_batch_id: request.lsp_batch_id.clone(),
 					})
@@ -479,16 +484,16 @@ impl Session {
 				display: file.display.clone(),
 				op: file.op,
 				move_to: file.move_to.as_ref().map(|m| m.location.writer_path()),
-				diff: file.diff.clone(),
+				diff: file.diff,
 				first_changed_line: file.first_changed_line,
 				old_text,
 				new_text,
 				snapshots_pruned,
 				diagnostics_json: response.diagnostics_json,
-				warnings: file.warnings.clone(),
+				warnings: file.warnings,
 				text,
 				parse_regressed,
-				rejection: file.rejection.clone(),
+				rejection: file.rejection,
 			});
 		}
 
