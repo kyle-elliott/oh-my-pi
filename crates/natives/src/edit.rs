@@ -518,10 +518,19 @@ impl EditWriter for TsfnWriter {
 			request.op.as_str()
 		};
 		let payload = EditWriteRequest {
-			path:         request.absolute.to_string_lossy().into_owned(),
+			path:         request
+				.absolute
+				.into_os_string()
+				.into_string()
+				.unwrap_or_else(|path| path.to_string_lossy().into_owned()),
 			display_path: request.display,
 			op:           op.to_owned(),
-			move_to:      request.move_to.map(|p| p.to_string_lossy().into_owned()),
+			move_to:      request.move_to.map(|path| {
+				path
+					.into_os_string()
+					.into_string()
+					.unwrap_or_else(|path| path.to_string_lossy().into_owned())
+			}),
 			content:      request.content,
 			flush_lsp:    request.flush_lsp,
 			lsp_batch_id: request.lsp_batch_id,
