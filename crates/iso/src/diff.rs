@@ -150,14 +150,11 @@ const fn git_null_path() -> &'static str {
 
 /// Format a failed `git` invocation, rendering a signal death as `exit ?`.
 fn git_failure(args: &[&str], output: &std::process::Output) -> IsoError {
-	command_failed(
-		format_args!("git {}", args.join(" ")),
-		output
-			.status
-			.code()
-			.map_or_else(|| "?".into(), |c| c.to_string()),
-		&output.stderr,
-	)
+	let what = format_args!("git {}", args.join(" "));
+	match output.status.code() {
+		Some(code) => command_failed(what, code, &output.stderr),
+		None => command_failed(what, "?", &output.stderr),
+	}
 }
 
 async fn git_run(cwd: &Path, args: &[&str]) -> IsoResult<Vec<u8>> {
