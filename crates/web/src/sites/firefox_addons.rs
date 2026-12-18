@@ -1,7 +1,7 @@
 //! Firefox Add-ons (`addons.mozilla.org/…/addon/<slug>`): addon metadata from
 //! the AMO API, with localized fields and the current version's permissions.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -38,7 +38,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		move |reply, _| {
 			let data = reply.json_value()?;
 			let locale = str_of(&data, "default_locale").unwrap_or("en-US");
-			let name = localized(data.get("name"), Some(locale)).unwrap_or_else(|| slug.clone());
+			let name = localized(data.get("name"), Some(locale)).unwrap_or(slug);
 			let summary = localized(data.get("summary"), Some(locale));
 			let description = localized(data.get("description"), Some(locale))
 				.map(|html| html_to_markdown(&html, None))
@@ -58,7 +58,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			let license = current.and_then(|version| version.get("license"));
 			let license_name =
 				localized(license.and_then(|license| license.get("name")), Some(locale))
-					.or_else(|| license.and_then(|license| str_of(license, "slug").map(str::to_owned)));
+					.map(Cow::Owned)
+					.or_else(|| license.and_then(|license| str_of(license, "slug").map(Cow::Borrowed)));
 			let license_url = license.and_then(|license| str_of(license, "url"));
 			let homepage = data.get("homepage");
 			let homepage = localized(homepage.and_then(|homepage| homepage.get("url")), Some(locale))
@@ -131,7 +132,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 				.and_then(Value::as_str)
 				.filter(|url| !url.is_empty())
 				.map(str::to_owned)
-				.or_else(|| (!reply.url.is_empty()).then(|| reply.url.clone()))
+				.or_else(|| (!reply.url.is_empty()).then_some(reply.url))
 				.unwrap_or(page);
 			let mut done = Done::new(md, METHOD)
 				.title(name)
