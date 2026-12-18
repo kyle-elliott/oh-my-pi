@@ -1912,9 +1912,9 @@ fn sync_tie(ex: &mut Expander<'_, '_>, pm: &Param) -> X<()> {
 		return Ok(());
 	};
 	let (other, value) = if pm.name == scalar {
-		let s = match &pm.value {
-			PValue::Scalar(s) => s.clone(),
-			_ => pm.text(),
+		let s: Cow<'_, [u8]> = match &pm.value {
+			PValue::Scalar(s) => Cow::Borrowed(s),
+			_ => Cow::Owned(pm.text().into()),
 		};
 		let items: Vec<BString> = if s.is_empty() {
 			Vec::new()
@@ -1923,14 +1923,12 @@ fn sync_tie(ex: &mut Expander<'_, '_>, pm: &Param) -> X<()> {
 		};
 		(array, indexed(items))
 	} else {
-		let items = match &pm.value {
-			PValue::Array(a) => a.clone(),
-			v => vec![match v {
-				PValue::Scalar(s) => s.clone(),
-				_ => BString::default(),
-			}],
+		let joined = match &pm.value {
+			PValue::Array(a) => a.join(&[sep][..]),
+			PValue::Scalar(s) => s.to_vec(),
+			PValue::Hash(_) => Vec::new(),
 		};
-		(scalar, VarValue::Str(BString::from(items.join(&[sep][..]))))
+		(scalar, VarValue::Str(BString::from(joined)))
 	};
 	let attrs = match state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, &other)? {
 		Some(v) => v.attrs,
