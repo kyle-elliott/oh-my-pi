@@ -395,7 +395,11 @@ fn read_entry(path: &Path) -> IsoResult<(bool, Vec<u8>)> {
 	{
 		let target = std::fs::read_link(path)
 			.map_err(|err| IsoError::other(format!("readlink {}: {err}", path.display())))?;
-		return Ok((true, target.to_string_lossy().into_owned().into_bytes()));
+		let target = match target.into_os_string().into_string() {
+			Ok(target) => target.into_bytes(),
+			Err(target) => target.to_string_lossy().into_owned().into_bytes(),
+		};
+		return Ok((true, target));
 	}
 	let bytes = std::fs::read(path)
 		.map_err(|err| IsoError::other(format!("read {}: {err}", path.display())))?;
