@@ -793,6 +793,8 @@ impl GitRepo {
 			.map(|p| p.trim_matches('/'))
 			.filter(|p| !p.is_empty());
 		let mut out = Vec::new();
+		// Lowercased message, reused across the walk for ASCII messages.
+		let mut lowered = String::new();
 		for item in walk {
 			if cancel.is_cancelled() {
 				return Err(Error::Canceled);
@@ -805,9 +807,15 @@ impl GitRepo {
 				let message = commit
 					.message_raw()
 					.map_err(|err| Error::backend("git log", err))?
-					.to_str_lossy()
-					.to_lowercase();
-				if !message.contains(needle) {
+					.to_str_lossy();
+				if message.is_ascii() {
+					lowered.clear();
+					lowered.push_str(&message);
+					lowered.make_ascii_lowercase();
+				} else {
+					lowered = message.to_lowercase();
+				}
+				if !lowered.contains(needle.as_str()) {
 					continue;
 				}
 			}
