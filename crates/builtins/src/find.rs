@@ -548,6 +548,7 @@ pub mod matchers {
 		// https://opensource.org/licenses/MIT.
 
 		use std::{
+			borrow::Cow,
 			error::Error,
 			ffi::OsString,
 			io::Write,
@@ -617,10 +618,10 @@ pub mod matchers {
 		#[async_trait::async_trait]
 		impl Matcher for SingleExecMatcher {
 			async fn matches(&self, file_info: &WalkEntry, matcher_io: &mut MatcherIO) -> bool {
-				let path_to_file = if self.exec_in_parent_dir {
-					execdir_arg(file_info.path())
+				let path_to_file: Cow<Path> = if self.exec_in_parent_dir {
+					Cow::Owned(execdir_arg(file_info.path()))
 				} else {
-					file_info.display_path().to_path_buf()
+					Cow::Borrowed(file_info.display_path())
 				};
 
 				let mut argv = Vec::with_capacity(self.args.len() + 1);
@@ -725,10 +726,10 @@ pub mod matchers {
 		#[async_trait::async_trait]
 		impl Matcher for MultiExecMatcher {
 			async fn matches(&self, file_info: &WalkEntry, matcher_io: &mut MatcherIO) -> bool {
-				let path_to_file = if self.exec_in_parent_dir {
-					execdir_arg(file_info.path())
+				let path_to_file: Cow<Path> = if self.exec_in_parent_dir {
+					Cow::Owned(execdir_arg(file_info.path()))
 				} else {
-					file_info.display_path().to_path_buf()
+					Cow::Borrowed(file_info.display_path())
 				};
 				// Build command, or take it out for dispatch when it is long enough.
 				let full = {
