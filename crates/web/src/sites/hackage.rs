@@ -33,9 +33,13 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		);
 		fetch(Fetch::get(cabal).header("Accept", "text/plain"), move |reply, _| {
 			let cabal = Cabal::parse(&reply.body_text()?);
-			let title =
-				non_empty(cabal.name.as_deref()).map_or_else(|| package_id.clone(), str::to_owned);
-			Done::new(cabal.markdown(&package_id, &latest), METHOD)
+			let md = cabal.markdown(&package_id, &latest);
+			let title = cabal
+				.name
+				.map(crate::trimmed)
+				.filter(|name| !name.is_empty())
+				.unwrap_or(package_id);
+			Done::new(md, METHOD)
 				.title(title)
 				.note("Fetched via Hackage API")
 				.finish()
