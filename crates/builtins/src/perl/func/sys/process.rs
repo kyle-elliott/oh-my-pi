@@ -276,7 +276,7 @@ fn kill(interp: &mut Interp<'_>, vals: &[Value]) -> PResult<Ret> {
 			let s = s.to_string_lossy();
 			let negative = s.starts_with('-');
 			let signal = s.strip_prefix('-').unwrap_or(&s);
-			let sig = if signal.starts_with("SIG") { signal.to_owned() } else { format!("SIG{signal}") };
+			let sig: std::borrow::Cow<str> = if signal.starts_with("SIG") { signal.into() } else { format!("SIG{signal}").into() };
 			let signal = sig.parse::<Signal>().map_err(|_| interp.die_msg(format!("Unrecognized signal name \"{s}\"")))?;
 			(signal as i32, negative)
 		};
