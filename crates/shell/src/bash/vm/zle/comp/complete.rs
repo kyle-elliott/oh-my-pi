@@ -882,12 +882,13 @@ pub fn ignore_suffix(c: &mut Comp, l: usize) {
 		return;
 	}
 	let s = &mut c.complete;
-	let suf = s.compsuffix.take().unwrap_or_default();
+	let mut suf = s.compsuffix.take().unwrap_or_default();
 	let at = suf.len().saturating_sub(l);
 	let mut is = BString::from(&suf[at..]);
 	is.extend_from_slice(s.compisuffix.as_deref().map_or(&[][..], |v| v.as_slice()));
 	s.compisuffix = Some(is);
-	s.compsuffix = Some(BString::from(&suf[..at]));
+	suf.truncate(at);
+	s.compsuffix = Some(suf);
 }
 
 /// zsh `restrict_range(b, e)`: keep `words[b+1,e+1]` (0-based `b..=e`),
@@ -1001,9 +1002,9 @@ pub fn do_comp_vars(
 			let (mut t, mut b, mut e) = (false, 0i64, l - 1);
 			i -= 1;
 			while i >= 0 {
-				let w = c.complete.compwords[i as usize].clone();
+				let w = &c.complete.compwords[i as usize];
 				if let Some(p) = &pp
-					&& pattry(ex, p, &w)?
+					&& pattry(ex, p, w)?
 				{
 					b = i + 1;
 					t = true;
@@ -1017,9 +1018,9 @@ pub fn do_comp_vars(
 				let pp = zpattern::try_compile(ex, &sb, PatFlags::NONE)?;
 				i += 1;
 				while i < l {
-					let w = c.complete.compwords[i as usize].clone();
+					let w = &c.complete.compwords[i as usize];
 					if let Some(p) = &pp
-						&& pattry(ex, p, &w)?
+						&& pattry(ex, p, w)?
 					{
 						e = i - 1;
 						tt = true;
@@ -1047,10 +1048,14 @@ pub fn do_comp_vars(
 				let multibyte = super::isset(ex, ZshOpt::Multibyte);
 				if multibyte {
 					if test == Cvt::PreNum {
-						let pre = c.complete.compprefix.clone().unwrap_or_default();
+						let pre = c
+							.complete
+							.compprefix
+							.as_deref()
+							.map_or(&[][..], |s| s.as_slice());
 						let (mut p, mut sum) = (0usize, 0usize);
 						while p < pre.len() && na > 0 {
-							let len = metacharlen(&pre, p, true);
+							let len = metacharlen(pre, p, true);
 							p += len;
 							sum += len;
 							na -= 1;
@@ -1060,7 +1065,11 @@ pub fn do_comp_vars(
 						}
 						na = sum as i64;
 					} else {
-						let suf = c.complete.compsuffix.clone().unwrap_or_default();
+						let suf = c
+							.complete
+							.compsuffix
+							.as_deref()
+							.map_or(&[][..], |s| s.as_slice());
 						let end = suf.len();
 						let mut ptr = end;
 						loop {
@@ -1069,7 +1078,7 @@ pub fn do_comp_vars(
 							if !more || ptr == 0 {
 								break;
 							}
-							ptr = backwardmetafiedchar(&suf, ptr, true);
+							ptr = backwardmetafiedchar(suf, ptr, true);
 						}
 						if na >= 0 {
 							return Ok(false);
@@ -1104,10 +1113,14 @@ pub fn do_comp_vars(
 				return Ok(false);
 			};
 			if test == Cvt::PrePat {
-				let pre = c.complete.compprefix.clone().unwrap_or_default();
+				let pre = c
+					.complete
+					.compprefix
+					.as_deref()
+					.map_or(&[][..], |s| s.as_slice());
 				let l = pre.len();
 				if l == 0 {
-					return Ok((na == 1 || na == -1) && pattry(ex, &pp, &pre)?);
+					return Ok((na == 1 || na == -1) && pattry(ex, &pp, pre)?);
 				}
 				let add: i64;
 				let mut p;
@@ -1145,10 +1158,14 @@ pub fn do_comp_vars(
 					ignore_prefix(c, p);
 				}
 			} else {
-				let suf = c.complete.compsuffix.clone().unwrap_or_default();
+				let suf = c
+					.complete
+					.compsuffix
+					.as_deref()
+					.map_or(&[][..], |s| s.as_slice());
 				let l = suf.len();
 				if l == 0 {
-					return Ok((na == 1 || na == -1) && pattry(ex, &pp, &suf)?);
+					return Ok((na == 1 || na == -1) && pattry(ex, &pp, suf)?);
 				}
 				let add: i64;
 				let mut p;
