@@ -269,10 +269,10 @@ fn expand_old_options(argv: Vec<OsString>) -> Result<Vec<OsString>, String> {
 	if letters.is_empty() || letters.starts_with('-') {
 		return Ok(argv);
 	}
-	let letters = letters.to_owned();
 	let mut words = argv.into_iter();
 	let mut expanded: Vec<OsString> = words.next().into_iter().collect();
-	words.next();
+	let letters = words.next().expect("checked above");
+	let letters = letters.to_str().expect("checked above");
 	for letter in letters.chars() {
 		expanded.push(format!("-{letter}").into());
 		if matches!(letter, 'f' | 'C' | 'T') {
