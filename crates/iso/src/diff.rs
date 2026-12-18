@@ -16,6 +16,7 @@
 //! (for `Added`/`Modified`) or `lower` (for `Removed`).
 
 use std::{
+	borrow::Cow,
 	collections::BTreeMap,
 	fs::Metadata,
 	path::{Path, PathBuf},
@@ -414,10 +415,12 @@ fn render_unified(
 ) -> String {
 	let rel_str = rel.to_string_lossy();
 	let mode = |link: bool| if link { 120000 } else { 100644 };
-	let (from_label, to_label) = match op {
-		ChangeKind::Added => (String::from("/dev/null"), format!("b/{rel_str}")),
-		ChangeKind::Removed => (format!("a/{rel_str}"), String::from("/dev/null")),
-		ChangeKind::Modified => (format!("a/{rel_str}"), format!("b/{rel_str}")),
+	let (from_label, to_label): (Cow<'_, str>, Cow<'_, str>) = match op {
+		ChangeKind::Added => (Cow::Borrowed("/dev/null"), Cow::Owned(format!("b/{rel_str}"))),
+		ChangeKind::Removed => (Cow::Owned(format!("a/{rel_str}")), Cow::Borrowed("/dev/null")),
+		ChangeKind::Modified => {
+			(Cow::Owned(format!("a/{rel_str}")), Cow::Owned(format!("b/{rel_str}")))
+		},
 	};
 	use std::fmt::Write as _;
 	let mut out = String::new();
