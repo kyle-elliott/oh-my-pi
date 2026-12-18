@@ -2867,19 +2867,19 @@ pub mod matchers {
 						},
 						FormatComponent::Directive { directive, width, justify } => {
 							match format_directive(file_info, directive, &self.fs_cache, &self.time_zone).await {
-								Ok(content) => {
-									let text = match (width, content) {
-										(Some(width), content) => match justify {
-											Justify::Left => format!("{content:<width$}"),
-											Justify::Right => format!("{content:>width$}"),
-										},
-										(None, Rendered::Text(text)) => text.into_owned(),
-										(None, Rendered::Number(number)) => {
+								Ok(content) => match (width, justify) {
+									(Some(width), Justify::Left) => {
+										let _ = write!(buffer, "{content:<width$}");
+									},
+									(Some(width), Justify::Right) => {
+										let _ = write!(buffer, "{content:>width$}");
+									},
+									(None, _) => match content {
+										Rendered::Text(text) => buffer.extend_from_slice(text.as_bytes()),
+										Rendered::Number(number) => {
 											let _ = write!(buffer, "{number}");
-											continue;
 										},
-									};
-									buffer.extend_from_slice(text.as_bytes());
+									},
 								},
 								Err(e) => {
 									write_output(deps, file, &buffer, false).await?;
