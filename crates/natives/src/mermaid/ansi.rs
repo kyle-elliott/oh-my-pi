@@ -97,13 +97,16 @@ pub fn detect_color_mode() -> ColorMode {
 	if !std::io::stdout().is_terminal() {
 		return ColorMode::None;
 	}
-	let color_term = std::env::var("COLORTERM").map_or_default(|v| v.to_lowercase());
-	let term = std::env::var("TERM").map_or_default(|v| v.to_lowercase());
-	if color_term == "truecolor" || color_term == "24bit" {
+	// Lowercasing changes neither digits nor emptiness, and a non-ASCII
+	// character lowercases to ASCII only as KELVIN SIGN (`k`, in no literal
+	// here) or as `i` plus a combining dot, so ASCII case folding is exact.
+	let color_term = std::env::var("COLORTERM").unwrap_or_default();
+	let term = std::env::var("TERM").unwrap_or_default();
+	if color_term.eq_ignore_ascii_case("truecolor") || color_term.eq_ignore_ascii_case("24bit") {
 		ColorMode::Truecolor
 	} else if term.contains("256") {
 		ColorMode::Ansi256
-	} else if !term.is_empty() && term != "dumb" {
+	} else if !term.is_empty() && !term.eq_ignore_ascii_case("dumb") {
 		ColorMode::Ansi16
 	} else {
 		ColorMode::None
