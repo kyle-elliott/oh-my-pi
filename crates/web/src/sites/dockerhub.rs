@@ -1,7 +1,7 @@
 //! Docker Hub (`hub.docker.com/_/<image>` and `/r/<namespace>/<repo>`):
 //! repository stats and recent tags from the Docker Hub API.
 
-use std::{fmt::Write as _, sync::LazyLock};
+use std::{borrow::Cow, fmt::Write as _, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -95,20 +95,18 @@ fn markdown(full_name: &str, repo: &Value, tags: &[Value]) -> String {
 		for tag in tags {
 			let size = u64_of(tag, "full_size")
 				.filter(|size| *size > 0)
-				.map_or_else(|| "-".to_owned(), format_bytes);
+				.map_or(Cow::Borrowed("-"), |size| Cow::Owned(format_bytes(size)));
 			let archs: Vec<&str> = arr_of(tag, "images")
 				.iter()
 				.filter_map(|image| str_of(image, "architecture"))
 				.collect();
 			let archs = if archs.is_empty() {
-				"-".to_owned()
+				Cow::Borrowed("-")
 			} else {
-				archs.join(", ")
+				Cow::Owned(archs.join(", "))
 			};
-			let updated = str_of(tag, "last_updated").map_or_else(
-				|| "-".to_owned(),
-				|updated| iso_date(updated).unwrap_or_default().to_owned(),
-			);
+			let updated = str_of(tag, "last_updated")
+				.map_or("-", |updated| iso_date(updated).unwrap_or_default());
 			let _ = writeln!(
 				md,
 				"| `{}` | {size} | {archs} | {updated} |",
