@@ -3431,13 +3431,13 @@ fn time_end(
 	} else {
 		start
 	};
-	let format = if op.b == 1 {
-		BString::from(POSIX_TIMEFORMAT)
+	let format: &[u8] = if op.b == 1 {
+		POSIX_TIMEFORMAT
 	} else {
 		match state::lookup(&k.root, cx.store, vp, b"TIMEFORMAT") {
-			Ok(Some(v)) => BString::from(v.as_scalar().unwrap_or_default()),
-			Ok(None) if posix => BString::from("user\t%2lU\nsys\t%2lS"),
-			Ok(None) => BString::from(BASH_TIMEFORMAT),
+			Ok(Some(v)) => v.as_scalar().unwrap_or_default(),
+			Ok(None) if posix => b"user\t%2lU\nsys\t%2lS",
+			Ok(None) => BASH_TIMEFORMAT,
 			Err(err) => {
 				k.fail(err);
 				return;
@@ -3452,7 +3452,7 @@ fn time_end(
 		end.user.saturating_sub(start.user),
 		end.sys.saturating_sub(start.sys),
 	];
-	match time_report(&format, times) {
+	match time_report(format, times) {
 		Ok(text) => vp
 			.out
 			.push_back(PendingWrite { fd: 2, bytes: text.into(), off: 0 }),
@@ -3476,9 +3476,9 @@ fn zsh_time_end(
 	start: super::proc::TimeMark,
 	end: super::proc::TimeMark,
 ) {
-	let format = match state::lookup(&k.root, cx.store, vp, b"TIMEFMT") {
-		Ok(Some(v)) => BString::from(v.as_scalar().unwrap_or_default()),
-		Ok(None) => BString::from(ZSH_TIMEFMT),
+	let format: &[u8] = match state::lookup(&k.root, cx.store, vp, b"TIMEFMT") {
+		Ok(Some(v)) => v.as_scalar().unwrap_or_default(),
+		Ok(None) => ZSH_TIMEFMT,
 		Err(err) => {
 			k.fail(err);
 			return;
@@ -3491,13 +3491,13 @@ fn zsh_time_end(
 			end.user.saturating_sub(start.user),
 			end.sys.saturating_sub(start.sys),
 		];
-		zsh_time_report(&format, desc, times)
+		zsh_time_report(format, desc, times)
 	} else {
 		let cpu = cx.host.cpu_times().unwrap_or_default();
 		let real = end.real.saturating_sub(k.start_ns);
-		let mut text = zsh_time_report(&format, b"shell", [real, cpu.user_ns, cpu.sys_ns]);
+		let mut text = zsh_time_report(format, b"shell", [real, cpu.user_ns, cpu.sys_ns]);
 		let children = [real, cpu.child_user_ns, cpu.child_sys_ns];
-		text.extend_from_slice(&zsh_time_report(&format, b"children", children));
+		text.extend_from_slice(&zsh_time_report(format, b"children", children));
 		text
 	};
 	vp.out
