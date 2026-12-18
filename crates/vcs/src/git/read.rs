@@ -1827,11 +1827,11 @@ fn commit_subject(commit: &gix::Commit<'_>) -> gix::Result<String> {
 		.trim_end_matches('\n')
 		.to_owned())
 }
-fn tree_entry_id(tree: &gix::Tree<'_>, path: &str) -> Result<Option<String>> {
+fn tree_entry_id(tree: &gix::Tree<'_>, path: &str) -> Result<Option<gix::ObjectId>> {
 	Ok(tree
 		.lookup_entry_by_path(path)
 		.map_err(|e| Error::backend("git rev-list", e))?
-		.map(|e| e.id().detach().to_string()))
+		.map(|e| e.object_id()))
 }
 fn tree_entry_id_and_mode(
 	tree: &gix::Tree<'_>,
