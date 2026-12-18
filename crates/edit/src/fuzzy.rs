@@ -1222,19 +1222,22 @@ pub fn format_match_error(
 	let search_lines: Vec<&str> = search_text.split('\n').collect();
 	let actual_lines: Vec<&str> = closest.actual_text.split('\n').collect();
 	let (old_line, new_line) = first_different_line(&search_lines, &actual_lines);
-	let hint = if allow_fuzzy {
+	let hint: Cow<'static, str> = if allow_fuzzy {
 		if fuzzy_matches.is_some_and(|count| count > 1) {
-			format!(
+			Cow::Owned(format!(
 				"Found {} high-confidence matches. Provide more context to make it unique.",
 				fuzzy_matches.unwrap_or(0)
-			)
+			))
 		} else {
-			format!("Closest match was below the {threshold_percent}% similarity threshold.")
+			Cow::Owned(format!(
+				"Closest match was below the {threshold_percent}% similarity threshold."
+			))
 		}
 	} else {
-		"Fuzzy matching is disabled. Enable 'Edit fuzzy match' in settings to accept high-confidence \
-		 matches."
-			.to_owned()
+		Cow::Borrowed(
+			"Fuzzy matching is disabled. Enable 'Edit fuzzy match' in settings to accept \
+			 high-confidence matches.",
+		)
 	};
 	let heading = if allow_fuzzy {
 		format!("Could not find a close enough match in {path}.")
