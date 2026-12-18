@@ -368,9 +368,9 @@ fn unambiguous_short_id(short: &str, full: &str) -> String {
 fn recurses(repo: &GitRepo, option: Option<bool>) -> bool {
 	option.unwrap_or_else(|| match repo.config_get("submodule.recurse") {
 		Ok(None) => false,
-		Ok(Some(value)) => {
-			!matches!(value.to_ascii_lowercase().as_str(), "false" | "no" | "off" | "0")
-		},
+		Ok(Some(value)) => !["false", "no", "off", "0"]
+			.iter()
+			.any(|off| value.eq_ignore_ascii_case(off)),
 		Err(_) => true,
 	})
 }
