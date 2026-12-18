@@ -6,6 +6,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use super::{params, subscript, subst, text};
 use crate::bash::{
 	diag::Diag,
@@ -251,9 +253,9 @@ fn hist_subst(
 	gbal: bool,
 ) -> X<bool> {
 	let (inp, gbal) = if inp.is_empty() {
-		(s.clone(), false)
+		(Cow::Owned(s.clone()), false)
 	} else {
-		(inp.to_vec(), gbal)
+		(Cow::Borrowed(inp), gbal)
 	};
 	if params::opt(ex, ZshOpt::Histsubstpattern)? {
 		let mut fl = SubFlags::LONG | SubFlags::REST | SubFlags::RETFAIL;
@@ -288,10 +290,7 @@ fn hist_subst(
 		}
 		return Ok(keep);
 	}
-	let Some(first) = s
-		.windows(inp.len().max(1))
-		.position(|w| w == inp.as_slice())
-	else {
+	let Some(first) = s.windows(inp.len().max(1)).position(|w| w == &*inp) else {
 		return Ok(false);
 	};
 	let sptr = convamps(out, &inp);
@@ -305,7 +304,7 @@ fn hist_subst(
 		at = if gbal && !inp.is_empty() {
 			tail(s, i)
 				.windows(inp.len())
-				.position(|w| w == inp.as_slice())
+				.position(|w| w == &*inp)
 				.map(|p| p + i)
 		} else {
 			None
@@ -538,8 +537,8 @@ fn apply(
 		b'l' => s = text::casemodify(&s, text::CaseMod::Lower, params::mb(ex)?),
 		b'u' => s = text::casemodify(&s, text::CaseMod::Upper, params::mb(ex)?),
 		b's' => {
-			if let (Some(l), Some(r)) = (hist.l.clone(), hist.r.clone()) {
-				hist_subst(ex, &mut s, &l, &r, gbal)?;
+			if let (Some(l), Some(r)) = (hist.l.as_deref(), hist.r.as_deref()) {
+				hist_subst(ex, &mut s, l, r, gbal)?;
 			}
 		},
 		b'q' => {
