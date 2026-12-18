@@ -429,7 +429,7 @@ impl<'a, 'c> Ctx<'a, 'c> {
 	}
 
 	/// Write (or remove) a non-variable record.
-	pub fn store_record(&mut self, key: KeyBuf, rec: Option<Record>) {
+	pub fn store_record(&mut self, key: impl state::RecordKey, rec: Option<Record>) {
 		state::store_record(&mut self.k.root, self.cx.store, self.vp, key, rec);
 	}
 

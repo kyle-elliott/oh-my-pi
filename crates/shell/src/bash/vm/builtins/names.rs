@@ -249,7 +249,7 @@ pub fn unalias(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut status = 0;
 	for name in o.rest {
 		if alias_of(ctx, name)?.is_some() {
-			ctx.store_record(KeyBuf::Alias(name.clone()), None);
+			ctx.store_record(Key::Alias(BStr::new(name)), None);
 		} else {
 			ctx.err(Diag::NotFound { name: name.clone() });
 			status = 1;
@@ -912,7 +912,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 		for name in o.rest {
 			ctx.store_record(
-				KeyBuf::CmdHash(name.clone()),
+				Key::CmdHash(BStr::new(name)),
 				Some(Record::CmdHash { path: path.clone(), hits: 0 }),
 			);
 		}
@@ -927,7 +927,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		};
 		if o.has(b'd') {
 			if found.is_some() {
-				ctx.store_record(KeyBuf::CmdHash(name.clone()), None);
+				ctx.store_record(Key::CmdHash(BStr::new(name)), None);
 			} else {
 				ctx.out(&std::mem::take(&mut out));
 				ctx.err(Diag::NotFound { name: name.clone() });

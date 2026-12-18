@@ -598,31 +598,37 @@ impl Root {
 
 	/// Write (or remove, with `None`) a root record other than a variable
 	/// or a scope.
-	pub fn set_record(&mut self, store: &mut dyn StateStore, key: KeyBuf, rec: Option<Record>) {
-		match &key {
-			KeyBuf::Opt(opt) => {
-				let bit = opt_bit(*opt);
+	pub fn set_record(
+		&mut self,
+		store: &mut dyn StateStore,
+		key: impl RecordKey,
+		rec: Option<Record>,
+	) {
+		let key = key.key();
+		match key {
+			Key::Opt(opt) => {
+				let bit = opt_bit(opt);
 				self.opts_known |= bit;
-				if opt_value(*opt, rec.as_ref()) {
+				if opt_value(opt, rec.as_ref()) {
 					self.opts_on |= bit;
 				} else {
 					self.opts_on &= !bit;
 				}
 				self.opts_gen += 1;
 			},
-			KeyBuf::ZshOpt(opt) => {
-				self.zopts_known.set(*opt, true);
-				self.zopts_on.set(*opt, zsh_opt_value(*opt, rec.as_ref()));
+			Key::ZshOpt(opt) => {
+				self.zopts_known.set(opt, true);
+				self.zopts_on.set(opt, zsh_opt_value(opt, rec.as_ref()));
 				self.opts_gen += 1;
 			},
-			KeyBuf::Misc(MiscKey::DisabledBuiltins) => {
+			Key::Misc(MiscKey::DisabledBuiltins) => {
 				self.builtins_disabled = Some(matches!(&rec, Some(Record::Words(w)) if !w.is_empty()));
 			},
 			_ => {},
 		}
 		let change = match rec {
-			Some(r) => Change::Put(key.as_key(), r),
-			None => Change::Del(key.as_key()),
+			Some(r) => Change::Put(key, r),
+			None => Change::Del(key),
 		};
 		self.write(store, change);
 	}
@@ -2050,17 +2056,37 @@ pub fn umask(store: &mut dyn StateStore, vp: &Vproc) -> Result<u32, StoreError> 
 	})
 }
 
+/// A record key [`store_record`] takes: borrowed, or a [`KeyBuf`] the
+/// caller owns.
+pub trait RecordKey {
+	/// The key, borrowed.
+	fn key(&self) -> Key<'_>;
+}
+
+impl RecordKey for KeyBuf {
+	fn key(&self) -> Key<'_> {
+		self.as_key()
+	}
+}
+
+impl RecordKey for Key<'_> {
+	fn key(&self) -> Key<'_> {
+		*self
+	}
+}
+
 /// Write a non-variable record for `vp`: its image's, or the root's (and a
 /// kernel record, [`Key::forked`], for every vproc).
 pub fn store_record(
 	root: &mut Root,
 	store: &mut dyn StateStore,
 	vp: &mut Vproc,
-	key: KeyBuf,
+	key: impl RecordKey,
 	rec: Option<Record>,
 ) {
+	let key = key.key();
 	match &mut vp.image {
-		Some(image) if key.as_key().forked() => image.set(key.as_key(), rec),
+		Some(image) if key.forked() => image.set(key, rec),
 		_ => root.set_record(store, key, rec),
 	}
 }

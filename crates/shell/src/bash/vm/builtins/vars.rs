@@ -2632,7 +2632,7 @@ fn declare_functions(
 					.without(off)
 					.with(on.without(Attrs::INDEXED).without(Attrs::ASSOC));
 				ctx.store_record(
-					KeyBuf::Func(name.clone()),
+					Key::Func(BStr::new(name)),
 					Some(Record::Func { mode, sticky, source, unit, attrs, file }),
 				);
 			} else if names_only {
