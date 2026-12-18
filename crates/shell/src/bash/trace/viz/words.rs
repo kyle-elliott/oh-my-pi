@@ -230,9 +230,9 @@ impl WordPrinter<'_> {
 		}
 		if let Some(index) = index {
 			v = format!("{v}[{}]", match index {
-				Subscript::At => ":".into(),
-				Subscript::Star => "*".into(),
-				Subscript::Expr(w) => self.word(w),
+				Subscript::At => Cow::Borrowed(":"),
+				Subscript::Star => Cow::Borrowed("*"),
+				Subscript::Expr(w) => Cow::Owned(self.word(w)),
 			});
 		}
 		let presence = |colon: bool| format!("{}({v})", if colon { "nonempty" } else { "is_set" });
@@ -290,7 +290,7 @@ impl WordPrinter<'_> {
 				pat.map_or_default(|w| format!(", {}", self.word(w)))
 			),
 			ParamOp::Transform(op) => {
-				format!("transform({v}, {})", quote(&char::from(op).to_string()))
+				format!("transform({v}, {})", quote(char::from(op).encode_utf8(&mut [0; 4])))
 			},
 		}
 	}
