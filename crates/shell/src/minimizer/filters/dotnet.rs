@@ -339,14 +339,15 @@ fn is_dotnet_summary(line: &str) -> bool {
 }
 
 fn is_test_summary(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.starts_with("total tests:")
-		|| lower.starts_with("passed:")
-		|| lower.starts_with("failed:")
-		|| lower.starts_with("skipped:")
-		|| lower.starts_with("test run failed")
-		|| lower.starts_with("test run successful")
-		|| lower.contains("failed:") && lower.contains("passed:")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.starts_with("total tests:")
+			|| lower.starts_with("passed:")
+			|| lower.starts_with("failed:")
+			|| lower.starts_with("skipped:")
+			|| lower.starts_with("test run failed")
+			|| lower.starts_with("test run successful")
+			|| lower.contains("failed:") && lower.contains("passed:")
+	})
 }
 
 fn is_failed_test_start(line: &str) -> bool {
