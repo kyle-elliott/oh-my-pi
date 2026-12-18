@@ -246,7 +246,7 @@ mod cli {
 
 		/// Parses `argv` (`argv[0]` is the command name) as jq's `main` does,
 		/// option by option, so the first problem met is the one reported.
-		pub fn parse(argv: Vec<OsString>) -> Action {
+		pub fn parse(mut argv: Vec<OsString>) -> Action {
 			let mut cli = Self {
 				null_input:        false,
 				raw_input:         false,
@@ -271,7 +271,8 @@ mod cli {
 				files:             Vec::new(),
 				positional:        Vec::new(),
 			};
-			let mut program: Option<&OsString> = None;
+			// Index of the program operand in `argv`.
+			let mut program: Option<usize> = None;
 			let mut mode = Mode::Files;
 			let mut args_done = false;
 			let argc = argv.len();
@@ -281,7 +282,7 @@ mod cli {
 				let bytes = arg.as_encoded_bytes();
 				if args_done || !is_optish(bytes) {
 					if program.is_none() {
-						program = Some(arg);
+						program = Some(i);
 					} else {
 						match mode {
 							Mode::Strings => cli.positional.push(Positional::Str(arg.to_string_lossy().into_owned())),
@@ -424,7 +425,7 @@ mod cli {
 							return Action::Exit { stdout, stderr: String::new(), code: 0 };
 						},
 						Opt::RunTests => {
-							let args = argv[i + 1..].to_vec();
+							let args = argv.split_off(i + 1);
 							return Action::RunTests { library_path: cli.library_path, args };
 						},
 					}
@@ -432,11 +433,14 @@ mod cli {
 				i += 1;
 			}
 			// `-f` makes the program a file name wherever it is given
-			cli.filter = program.map(|program| {
+			cli.filter = program.map(|index| {
+				let program = std::mem::take(&mut argv[index]);
 				if cli.from_file {
 					Filter::FromFile(program.into())
 				} else {
-					Filter::Inline(program.to_string_lossy().into_owned())
+					Filter::Inline(
+						program.into_string().unwrap_or_else(|program| program.to_string_lossy().into_owned()),
+					)
 				}
 			});
 			Action::Run(cli)
