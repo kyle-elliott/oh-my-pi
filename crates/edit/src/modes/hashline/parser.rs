@@ -686,7 +686,10 @@ impl Executor {
 				.find(|line| owner.contains_key(line))
 				.copied()
 				.unwrap_or(0);
-			let prior = previous.map_or_else(|| "an earlier line".into(), |line| line.to_string());
+			let prior: &dyn fmt::Display = match &previous {
+				Some(line) => line,
+				None => &"an earlier line",
+			};
 			return fail_at(
 				line_num,
 				&format!(
