@@ -145,9 +145,8 @@ impl Cabal {
 /// skipped (a bare `name:` takes the following line's content, as the TS
 /// regex's `\s*` did).
 fn field(content: &str, name: &str) -> Option<String> {
-	let lower = content.to_ascii_lowercase();
 	let mut offset = 0;
-	while let Some(found) = lower[offset..].find(name) {
+	while let Some(found) = crate::find_ignore_ascii_case(&content[offset..], name) {
 		let start = offset + found;
 		let at_line_start = start == 0 || content.as_bytes()[start - 1] == b'\n';
 		let after = content.get(start + name.len()..)?;
@@ -167,9 +166,12 @@ fn field(content: &str, name: &str) -> Option<String> {
 /// The `description:` field with its two-space-indented continuation lines.
 fn description(content: &str) -> Option<String> {
 	let lines: Vec<&str> = content.split('\n').collect();
-	let start = lines
-		.iter()
-		.position(|line| line.to_ascii_lowercase().starts_with("description:"))?;
+	let start = lines.iter().position(|line| {
+		line
+			.as_bytes()
+			.get(.."description:".len())
+			.is_some_and(|start| start.eq_ignore_ascii_case(b"description:"))
+	})?;
 	let mut chunks = vec![lines[start].get("description:".len()..)?.trim().to_owned()];
 	for line in &lines[start + 1..] {
 		if !line.starts_with("  ") {
