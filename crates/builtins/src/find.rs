@@ -4423,16 +4423,16 @@ pub mod matchers {
 				r"^(?P<month_day>\w{3} \d{2})?(?:, (?P<year>\d{4}))?(?: (?P<time>\d{2}:\d{2}:\d{2}))?$";
 			let re = Regex::new(regex_pattern).ok()?;
 			let captures = re.captures(date_str)?;
-			let month_day = captures
-				.get(1)
-				.map_or_else(|| now.strftime("%b %d").to_string(), |m| m.as_str().to_string());
 			// If no year input.
 			let year = captures
 				.get(2)
 				.map_or(i32::from(now.year()), |m| m.as_str().parse().unwrap());
 			// If the user does not enter a specific time, it will be filled with 0
 			let time_str = captures.get(3).map_or("00:00:00", |m| m.as_str());
-			let date_time_str = format!("{month_day}, {year} {time_str}");
+			let date_time_str = match captures.get(1) {
+				Some(month_day) => format!("{}, {year} {time_str}", month_day.as_str()),
+				None => format!("{}, {year} {time_str}", now.strftime("%b %d")),
+			};
 			NaiveDateTime::parse_from_str(&date_time_str, "%b %d, %Y %H:%M:%S").ok()?
 		};
 		if !(-9999..=9999).contains(&naive.year()) {
