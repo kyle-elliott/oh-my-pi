@@ -275,8 +275,8 @@ pub fn param_unset(ex: &mut Expander<'_, '_>, p: ExParam) -> X<()> {
 ///
 /// # Errors
 /// A math error in `N`; an unknown condition name.
-pub fn cond(ex: &mut Expander<'_, '_>, name: &[u8], args: &[BString]) -> X<bool> {
-	let arg = |i: usize| args.get(i).map_or(&b""[..], |a| a.as_slice());
+pub fn cond<A: AsRef<[u8]>>(ex: &mut Expander<'_, '_>, name: &[u8], args: &[A]) -> X<bool> {
+	let arg = |i: usize| args.get(i).map_or(&b""[..], AsRef::as_ref);
 	match name {
 		b"len" => {
 			if args.len() > 1 {

@@ -1309,8 +1309,8 @@ pub fn compset(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 /// # Errors
 /// `condition can only be used in completion function` (zsh `zerr`) for
 /// `-prefix`/`-suffix` outside one; a math error in `N`.
-pub fn cond(ex: &mut Expander<'_, '_>, name: &[u8], args: &[BString]) -> X<bool> {
-	let arg = |i: usize| args.get(i).map(|a| a.as_slice());
+pub fn cond<A: AsRef<[u8]>>(ex: &mut Expander<'_, '_>, name: &[u8], args: &[A]) -> X<bool> {
+	let arg = |i: usize| args.get(i).map(AsRef::as_ref);
 	match name {
 		b"prefix" | b"suffix" => {
 			if super::incompfunc(ex.vp) != 1 {
@@ -1324,7 +1324,7 @@ pub fn cond(ex: &mut Expander<'_, '_>, name: &[u8], args: &[BString]) -> X<bool>
 				Cvt::SufPat
 			};
 			let (na, sa) = if args.len() > 1 {
-				let mut n = args[0].to_vec();
+				let mut n = args[0].as_ref().to_vec();
 				untokenize(&mut n);
 				(crate::bash::vm::zsh::arith::mathevali(ex, &n)?, arg(1))
 			} else {
