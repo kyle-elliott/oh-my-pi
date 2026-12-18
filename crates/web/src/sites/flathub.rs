@@ -324,7 +324,7 @@ fn one_line(text: &str) -> String {
 		}
 		out.push(ch);
 	}
-	out.trim().to_owned()
+	crate::trimmed(out)
 }
 
 #[cfg(test)]
