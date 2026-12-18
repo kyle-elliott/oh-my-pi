@@ -255,7 +255,17 @@ fn meta<'a>(facts: &mut Facts, pending: &mut Pending<'a>, tag: &'a Element) {
 			*slot = collapse(content);
 		}
 	};
-	match key.to_ascii_lowercase().as_str() {
+	// The longest key matched below is 22 bytes; a longer one matches nothing.
+	let mut lower = [0_u8; 24];
+	let key = match lower.get_mut(..key.len()) {
+		Some(lower) => {
+			lower.copy_from_slice(key.as_bytes());
+			lower.make_ascii_lowercase();
+			std::str::from_utf8(lower).unwrap_or_default()
+		},
+		None => "",
+	};
+	match key {
 		"description" => facts.description = collapse(content),
 		"og:description" | "twitter:description" => {
 			pending.fallback_desc.get_or_insert(content);
