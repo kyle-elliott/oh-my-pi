@@ -3050,12 +3050,12 @@ fn setnumvalue(
 			store_param_assignment(ex, &v.pm, true)
 		},
 		_ => {
-			let t = match text {
-				Some(t) => t.to_vec(),
-				None => match val {
+			let t: Cow<'_, [u8]> = match text {
+				Some(t) => Cow::Borrowed(t),
+				None => Cow::Owned(match val {
 					Number::Int(i) => i.to_string().into_bytes(),
 					Number::Float(d) => math::format_float(d).into_bytes(),
-				},
+				}),
 			};
 			v.assignstrvalue_assignment(ex, &t, 0, true)
 		},
@@ -3374,11 +3374,10 @@ pub fn setnparam(
 		&& let Some((ty, base)) = direct_var(ex, name)?
 		&& !opt(ex, ZshOpt::Warnnestedvar)?
 	{
-		let (value, assigned) = match number_text(ex, ty, base, val)? {
-			Some(numeric) => numeric,
-			None => (BString::from(text), Assigned::Other),
+		return match number_text(ex, ty, base, val)? {
+			Some((value, assigned)) => store_number(ex, name, ty, &value).map(|()| assigned),
+			None => store_number(ex, name, ty, text).map(|()| Assigned::Other),
 		};
-		return store_number(ex, name, ty, &value).map(|()| assigned);
 	}
 	let mut v = target(ex, &s, 0)?;
 	let was_unset = if let Some(cur) = &v
