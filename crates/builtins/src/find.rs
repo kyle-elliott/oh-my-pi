@@ -2560,15 +2560,48 @@ pub mod matchers {
 			path
 		}
 
-		fn format_non_link_file_type(file_type: FileType) -> char {
+		fn format_non_link_file_type(file_type: FileType) -> &'static str {
 			match file_type {
-				FileType::Regular => 'f',
-				FileType::Directory => 'd',
-				FileType::BlockDevice => 'b',
-				FileType::CharDevice => 'c',
-				FileType::Fifo => 'p',
-				FileType::Socket => 's',
-				_ => 'U',
+				FileType::Regular => "f",
+				FileType::Directory => "d",
+				FileType::BlockDevice => "b",
+				FileType::CharDevice => "c",
+				FileType::Fifo => "p",
+				FileType::Socket => "s",
+				_ => "U",
+			}
+		}
+
+		/// A rendered directive; numbers are formatted only when written.
+		enum Rendered<'entry> {
+			Text(Cow<'entry, str>),
+			Number(u64),
+		}
+
+		impl<'entry> From<Cow<'entry, str>> for Rendered<'entry> {
+			fn from(text: Cow<'entry, str>) -> Self {
+				Self::Text(text)
+			}
+		}
+
+		impl<'entry> From<&'entry str> for Rendered<'entry> {
+			fn from(text: &'entry str) -> Self {
+				Self::Text(Cow::Borrowed(text))
+			}
+		}
+
+		impl From<String> for Rendered<'_> {
+			fn from(text: String) -> Self {
+				Self::Text(Cow::Owned(text))
+			}
+		}
+
+		impl std::fmt::Display for Rendered<'_> {
+			fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+				match self {
+					Self::Text(text) => f.pad(text),
+					Self::Number(number) => std::fmt::Display::fmt(number, f),
+				}
 			}
 		}
 
@@ -2577,7 +2610,7 @@ pub mod matchers {
 			directive: &FormatDirective,
 			fs_cache: &fs::Cache,
 			time_zone: &TimeZone,
-		) -> Result<Cow<'entry, str>, DynError> {
+		) -> Result<Rendered<'entry>, DynError> {
 			if !matches!(
 				directive,
 				FormatDirective::Basename
@@ -2598,8 +2631,8 @@ pub mod matchers {
 			// practice, thus the set of rules is undoubtedly very different (if this is
 			// still done at all).
 
-			let res: Cow<'entry, str> = match directive {
-				FormatDirective::AccessTime(tf) => tf.apply(meta()?.accessed()?, time_zone)?,
+			let res: Rendered<'entry> = match directive {
+				FormatDirective::AccessTime(tf) => tf.apply(meta()?.accessed()?, time_zone)?.into(),
 
 				FormatDirective::Basename => file_info.file_name().to_string_lossy().into_owned().into(),
 
@@ -2610,17 +2643,15 @@ pub mod matchers {
 					// but in reality it just returns the number of blocks, *regardless
 					// of their size on the filesystem*. That behavior is copied here,
 					// even though it's arguably not 100% correct.
-					if *large_blocks {
+					Rendered::Number(if *large_blocks {
 						// Ceiling divide in half.
 						blocks.div_ceil(2)
 					} else {
 						blocks
-					}
-					.to_string()
-					.into()
+					})
 				},
 
-				FormatDirective::ChangeTime(tf) => tf.apply(meta()?.changed()?, time_zone)?,
+				FormatDirective::ChangeTime(tf) => tf.apply(meta()?.changed()?, time_zone)?.into(),
 
 				FormatDirective::Depth => file_info.depth().to_string().into(),
 
@@ -2640,7 +2671,7 @@ pub mod matchers {
 					None => "".into(),
 					Some(p) if p == "/" => "".into(),
 					Some(p) if p.is_empty() => ".".into(),
-					Some(parent) => parent.to_string_lossy(),
+					Some(parent) => parent.to_string_lossy().into(),
 				},
 
 				FormatDirective::Filesystem => {
@@ -2659,10 +2690,10 @@ pub mod matchers {
 					}
 					#[cfg(not(unix))]
 					let _ = as_name;
-					gid.to_string().into()
+					Rendered::Number(u64::from(gid))
 				},
 
-				FormatDirective::HardlinkCount => match meta()?.nlink() {
+				FormatDirective::HardlinkCount => Rendered::Number(match meta()?.nlink() {
 					Some(nlink) => nlink,
 					None => {
 						file_info
@@ -2670,11 +2701,9 @@ pub mod matchers {
 							.link_count(file_info.path(), file_info.follow())
 							.await?
 					},
-				}
-				.to_string()
-				.into(),
+				}),
 
-				FormatDirective::Inode => match meta()?.ino() {
+				FormatDirective::Inode => Rendered::Number(match meta()?.ino() {
 					Some(ino) => ino,
 					None => {
 						file_info
@@ -2683,11 +2712,9 @@ pub mod matchers {
 							.await?
 							.ino()
 					},
-				}
-				.to_string()
-				.into(),
+				}),
 
-				FormatDirective::ModificationTime(tf) => tf.apply(meta()?.modified()?, time_zone)?,
+				FormatDirective::ModificationTime(tf) => tf.apply(meta()?.modified()?, time_zone)?.into(),
 
 				FormatDirective::Path { strip_starting_point } => file_info
 					.display_path()
@@ -2699,7 +2726,8 @@ pub mod matchers {
 					// safe to unwrap: the prefix is derived *from* the path to begin
 					// with, so it cannot be invalid.
 					.unwrap()
-					.to_string_lossy(),
+					.to_string_lossy()
+					.into(),
 
 				FormatDirective::Permissions(PermissionsFormat::Symbolic) => {
 					crate::fsmeta::display_permissions(meta()?, true).into()
@@ -2727,7 +2755,7 @@ pub mod matchers {
 					}
 				},
 
-				FormatDirective::StartingPoint => get_starting_point(file_info).to_string_lossy(),
+				FormatDirective::StartingPoint => get_starting_point(file_info).to_string_lossy().into(),
 
 				FormatDirective::SymlinkTarget => {
 					if file_info.path_is_symlink().await {
@@ -2752,17 +2780,16 @@ pub mod matchers {
 							.map_err(WalkError::from)
 						{
 							Ok(meta) => format_non_link_file_type(meta.file_type().into()),
-							Err(e) if e.is_not_found() => 'N',
-							Err(e) if e.is_loop() => 'L',
-							Err(_) => '?',
+							Err(e) if e.is_not_found() => "N",
+							Err(e) if e.is_loop() => "L",
+							Err(_) => "?",
 						}
 					} else {
-						'l'
+						"l"
 					}
 				} else {
 					format_non_link_file_type(file_info.file_type().await)
 				}
-				.to_string()
 				.into(),
 
 				FormatDirective::User { as_name } => {
@@ -2775,7 +2802,7 @@ pub mod matchers {
 					}
 					#[cfg(not(unix))]
 					let _ = as_name;
-					uid.to_string().into()
+					Rendered::Number(u64::from(uid))
 				},
 			};
 
@@ -2831,13 +2858,16 @@ pub mod matchers {
 						FormatComponent::Directive { directive, width, justify } => {
 							match format_directive(file_info, directive, &self.fs_cache, &self.time_zone).await {
 								Ok(content) => {
-									let text = if let Some(width) = width {
-										match justify {
+									let text = match (width, content) {
+										(Some(width), content) => match justify {
 											Justify::Left => format!("{content:<width$}"),
 											Justify::Right => format!("{content:>width$}"),
-										}
-									} else {
-										content.into_owned()
+										},
+										(None, Rendered::Text(text)) => text.into_owned(),
+										(None, Rendered::Number(number)) => {
+											let _ = write!(buffer, "{number}");
+											continue;
+										},
 									};
 									buffer.extend_from_slice(text.as_bytes());
 								},
