@@ -21,6 +21,7 @@
 //! `--list-signal-handling` lists what the command inherits.
 
 use std::{
+	borrow::Cow,
 	collections::HashMap,
 	ffi::OsString,
 	io::{self, Read, Write},
@@ -428,22 +429,22 @@ impl Run<'_> {
 		let newdir = bytes(options::CHDIR);
 		let env0_from = bytes(options::ENV0_FROM);
 		let argv0 = bytes(options::ARGV0);
-		let unset: Vec<Vec<u8>> = matches
+		let unset: Vec<Cow<[u8]>> = matches
 			.get_many::<OsString>(options::UNSET)
 			.into_iter()
 			.flatten()
-			.map(|name| os_bytes_lossy(name).into_owned())
+			.map(|name| os_bytes_lossy(name))
 			.collect();
 		let signals = self.parse_signal_options(matches)?;
 
-		let argv: Vec<Vec<u8>> = matches
+		let argv: Vec<Cow<[u8]>> = matches
 			.get_many::<OsString>(options::VARS)
 			.into_iter()
 			.flatten()
-			.map(|arg| os_bytes_lossy(arg).into_owned())
+			.map(|arg| os_bytes_lossy(arg))
 			.collect();
 		let mut optind = 0;
-		if argv.first().is_some_and(|arg| arg == b"-") {
+		if argv.first().is_some_and(|arg| **arg == *b"-") {
 			ignore_environment = true;
 			optind += 1;
 		}
@@ -477,12 +478,12 @@ impl Run<'_> {
 					let message = format!("cannot unset {}: Invalid argument", quote(name));
 					return Err(self.die(&message));
 				}
-				env.retain(|entry| entry_name(entry) != Some(name.as_slice()));
+				env.retain(|entry| entry_name(entry) != Some(&**name));
 			}
 		}
 		while let Some(assignment) = argv.get(optind).filter(|arg| arg.contains(&b'=')) {
 			self.debug_quoted("setting:   ", assignment);
-			set_entry(&mut env, assignment.clone());
+			set_entry(&mut env, assignment.to_vec());
 			optind += 1;
 		}
 
@@ -509,8 +510,8 @@ impl Run<'_> {
 			self.list_signal_handling(&signals);
 		}
 
-		let mut command_args = argv[optind..].to_vec();
-		let program = command_args[0].clone();
+		let program: &[u8] = &argv[optind];
+		let mut command_args: Vec<Vec<u8>> = argv[optind..].iter().map(|arg| arg.to_vec()).collect();
 		let mut command = ShellCommand::new(command_args.iter().map(|arg| os_string(arg)).collect());
 		if let Some(dir) = &newdir {
 			self.debug_quoted("change dir: ", dir);
@@ -523,7 +524,7 @@ impl Run<'_> {
 			command_args[0].clone_from(argv0);
 		}
 		if self.debug {
-			self.debug_quoted("executing: ", &program);
+			self.debug_quoted("executing: ", program);
 			for (index, arg) in command_args.iter().enumerate() {
 				self.vmsg(&format!("   arg[{index}]= {}\n", quote(arg)));
 			}
@@ -549,7 +550,7 @@ impl Run<'_> {
 					},
 					_ => (EXIT_CANNOT_INVOKE, strip_errno(&error)),
 				};
-				self.error(&format!("{}: {text}", quote(&program)));
+				self.error(&format!("{}: {text}", quote(program)));
 				if code == EXIT_ENOENT && program.iter().any(|byte| C_ISSPACE_CHARS.contains(byte)) {
 					self.error("use -[v]S to pass options in shebang lines");
 				}
