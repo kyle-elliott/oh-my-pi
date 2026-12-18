@@ -28,7 +28,7 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -255,7 +255,7 @@ pub struct Param {
 	/// The scope binding it (`state::binding_scope`); `None`: global.
 	pub scope:   Option<usize>,
 	/// `typeset -T` partner and separator (built-in ties included).
-	pub tied:    Option<(BString, u8)>,
+	pub tied:    Option<(Cow<'static, [u8]>, u8)>,
 	/// The value was not computed: a keyed special
 	/// ([`Special::keyed`]) about to be read through one key, which
 	/// [`specials::get_elem`] answers alone. [`Param::materialize`]
@@ -306,7 +306,7 @@ impl Param {
 			scope: None,
 			tied: sp
 				.tie_partner(platform)
-				.map(|(p, sep)| (BString::from(p), sep)),
+				.map(|(p, sep)| (Cow::Borrowed(p.as_bytes()), sep)),
 			lazy: false,
 			attrs: flags.to_attrs(0, 0),
 		}
@@ -951,7 +951,7 @@ fn getparam_in(ex: &mut Expander<'_, '_>, name: &[u8], defer: Defer) -> X<Option
 		} else {
 			scalar
 		};
-		p.tied = Some((partner, sep));
+		p.tied = Some((Cow::Owned(partner.into()), sep));
 	}
 	if let Some(sp) = sp
 		&& let Some((partner, sep)) = sp.tie_partner(ex.k.engine.config().platform)
@@ -960,7 +960,7 @@ fn getparam_in(ex: &mut Expander<'_, '_>, name: &[u8], defer: Defer) -> X<Option
 		p.flags = p
 			.flags
 			.with(PmFlags::from_bits(sp.flags().bits() & PmFlags::TIED.bits()));
-		p.tied = Some((BString::from(partner), sep));
+		p.tied = Some((Cow::Borrowed(partner.as_bytes()), sep));
 	}
 	Ok(Some(p))
 }

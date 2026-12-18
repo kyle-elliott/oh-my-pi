@@ -1314,7 +1314,7 @@ fn tie(ctx: &mut Ctx<'_, '_>, ts: &Ts<'_>, asgs: &[Asg]) -> R {
 	};
 	let partner = |p: &Option<Param>| {
 		p.as_ref()
-			.and_then(|p| p.tied.as_ref().map(|(n, _)| n.clone()))
+			.and_then(|p| p.tied.as_ref().map(|(n, _)| BString::from(&**n)))
 			.unwrap_or_default()
 	};
 	let mut on = ts.on & !ts.off;
