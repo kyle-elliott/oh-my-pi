@@ -2697,22 +2697,20 @@ impl<'e, 'c> Expander<'e, 'c> {
 					Val::Str(out)
 				},
 				(ParamRef::Var(name), Some(SubIr::At | SubIr::Star)) => {
-					let Some(var) =
-						state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?.cloned()
+					let Some(var) = state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 					else {
 						return Ok(Val::Unset);
 					};
 					let mut out = Vec::new();
-					super::builtins::declare_line(name, Some(&var), &mut out);
+					super::builtins::declare_line(name, Some(var), &mut out);
 					Val::Str(BString::from(out))
 				},
 				(ParamRef::Var(name), _) => {
-					let Some(var) =
-						state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?.cloned()
+					let Some(var) = state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 					else {
 						return Ok(Val::Unset);
 					};
-					let letters = attr_letters(&var);
+					let letters = attr_letters(var);
 					let mut out = BString::default();
 					if !letters.is_empty() {
 						out.extend_from_slice(b"declare -");
@@ -2730,7 +2728,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					}
 					Val::Str(out)
 				},
-				_ => map_val(v, |s| BString::from(s)),
+				_ => v,
 			},
 			b'P' => match v {
 				Val::Unset => Val::Unset,
