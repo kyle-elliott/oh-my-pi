@@ -1,6 +1,8 @@
 pub mod colors;
 pub mod parser;
 
+use std::borrow::Cow;
+
 use colors::{CHART_ACCENT_FALLBACK, get_series_color};
 use parser::parse_xy_chart;
 
@@ -1034,10 +1036,10 @@ fn to_scientific(rendered: &str) -> String {
 	let first = digits.find(|character| character != '0').unwrap_or(0);
 	let exponent = point as i32 - first as i32 - 1;
 	let significant = digits[first..].trim_end_matches('0');
-	let mantissa = if significant.len() <= 1 {
-		significant.to_owned()
+	let mantissa: Cow<'_, str> = if significant.len() <= 1 {
+		Cow::Borrowed(significant)
 	} else {
-		format!("{}.{}", &significant[..1], &significant[1..])
+		Cow::Owned(format!("{}.{}", &significant[..1], &significant[1..]))
 	};
 	format!(
 		"{}{mantissa}e{}{exponent}",
