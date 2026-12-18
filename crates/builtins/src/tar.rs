@@ -938,34 +938,41 @@ impl Lister {
 	/// GNU `simple_print_header` up to the name: mode, owner, size, date.
 	fn long_prefix(&mut self, line: &mut Vec<u8>, header: &Header, kind: u8, name: &[u8], size: u64) {
 		let mode = header.mode().unwrap_or(0);
-		let owner = |stored: Option<&[u8]>, id: io::Result<u64>| match stored {
-			Some(stored) if !stored.is_empty() => String::from_utf8_lossy(stored).into_owned(),
-			_ => id.unwrap_or(0).to_string(),
-		};
-		let user = owner(header.username_bytes(), header.uid());
-		let group = owner(header.groupname_bytes(), header.gid());
-		let size = match kind {
-			b'3' | b'4' => format!(
-				"{},{}",
-				header.device_major().ok().flatten().unwrap_or(0),
-				header.device_minor().ok().flatten().unwrap_or(0)
-			),
-			_ => size.to_string(),
+		let owner = |line: &mut Vec<u8>, stored: Option<&[u8]>, id: io::Result<u64>| match stored {
+			Some(stored) if !stored.is_empty() => {
+				line.extend_from_slice(String::from_utf8_lossy(stored).as_bytes());
+			},
+			_ => {
+				let _ = write!(line, "{}", id.unwrap_or(0));
+			},
 		};
 		let date = match &self.zone {
 			Some(zone) => format_time(header.mtime().unwrap_or(0), zone),
 			None => String::new(),
 		};
-		let pad = user.len() + 1 + group.len() + 1 + size.len();
-		self.ugs_width = self.ugs_width.max(pad);
-		self.date_width = self.date_width.max(date.len());
 		line.extend_from_slice(&mode_string(type_char(kind, name), mode));
-		let _ = write!(
-			line,
-			" {user}/{group} {size:>size_width$} {date:<date_width$} ",
-			size_width = self.ugs_width - pad + size.len(),
-			date_width = self.date_width,
-		);
+		line.push(b' ');
+		// `user/group size`, the size right-aligned to the widest such field yet.
+		let start = line.len();
+		owner(line, header.username_bytes(), header.uid());
+		line.push(b'/');
+		owner(line, header.groupname_bytes(), header.gid());
+		line.push(b' ');
+		let size_at = line.len();
+		let _ = match kind {
+			b'3' | b'4' => write!(
+				line,
+				"{},{}",
+				header.device_major().ok().flatten().unwrap_or(0),
+				header.device_minor().ok().flatten().unwrap_or(0)
+			),
+			_ => write!(line, "{size}"),
+		};
+		let pad = line.len() - start;
+		self.ugs_width = self.ugs_width.max(pad);
+		line.splice(size_at..size_at, std::iter::repeat_n(b' ', self.ugs_width - pad));
+		self.date_width = self.date_width.max(date.len());
+		let _ = write!(line, " {date:<date_width$} ", date_width = self.date_width);
 	}
 
 	fn flush(&mut self, host: &mut Host) -> io::Result<()> {
