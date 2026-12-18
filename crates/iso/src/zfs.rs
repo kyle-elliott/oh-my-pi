@@ -155,11 +155,12 @@ mod imp {
 	}
 
 	pub fn stop(merged: &Path) -> IsoResult<()> {
-		let merged = std::path::absolute(merged).unwrap_or_else(|_| merged.to_path_buf());
+		let absolute = std::path::absolute(merged);
+		let merged = absolute.as_deref().unwrap_or(merged);
 		if !merged.exists() {
 			return Ok(());
 		}
-		match dataset_for_mountpoint(&merged)? {
+		match dataset_for_mountpoint(merged)? {
 			Some(dataset) => {
 				let origin = zfs_get_value("origin", &dataset)?;
 				if !is_own_clone(&dataset, &origin) {
@@ -172,7 +173,7 @@ mod imp {
 				run_zfs_other(["destroy", origin.as_str()])?;
 				Ok(())
 			},
-			None => match fs::remove_dir_all(&merged) {
+			None => match fs::remove_dir_all(merged) {
 				Ok(()) => Ok(()),
 				Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
 				Err(err) => Err(IsoError::other(format!(
