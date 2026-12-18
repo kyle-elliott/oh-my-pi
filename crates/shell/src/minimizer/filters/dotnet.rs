@@ -316,12 +316,13 @@ fn looks_like_path(line: &str) -> bool {
 }
 
 fn is_failure_line(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	contains_diagnostic_signal(&lower)
-		|| lower.starts_with("failed! ")
-		|| lower.starts_with("failed ")
-		|| lower.starts_with("error ")
-		|| lower.starts_with("warning ")
+	primitives::with_ascii_lowercase(line, |lower| {
+		contains_diagnostic_signal(lower)
+			|| lower.starts_with("failed! ")
+			|| lower.starts_with("failed ")
+			|| lower.starts_with("error ")
+			|| lower.starts_with("warning ")
+	})
 }
 
 fn is_dotnet_summary(line: &str) -> bool {

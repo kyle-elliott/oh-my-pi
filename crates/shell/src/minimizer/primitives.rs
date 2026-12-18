@@ -46,16 +46,24 @@ const STACK_LOWER_BYTES: usize = 256;
 /// it fits, so per-line case-insensitive checks need no heap allocation.
 #[inline]
 pub fn with_ascii_lowercase<R>(text: &str, f: impl FnOnce(&str) -> R) -> R {
-	if text.len() > STACK_LOWER_BYTES {
+	let bytes = text.as_bytes();
+	if bytes.len() > STACK_LOWER_BYTES {
 		return f(&text.to_ascii_lowercase());
 	}
-	let mut buf = [0u8; STACK_LOWER_BYTES];
-	let lower = &mut buf[..text.len()];
-	lower.copy_from_slice(text.as_bytes());
-	lower.make_ascii_lowercase();
-	// SAFETY: `lower` copies valid UTF-8 and changes only ASCII bytes, each into
-	// another ASCII byte, so it is still valid UTF-8.
-	f(unsafe { std::str::from_utf8_unchecked(lower) })
+	let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); STACK_LOWER_BYTES];
+	for (slot, byte) in buf.iter_mut().zip(bytes) {
+		slot.write(byte.to_ascii_lowercase());
+	}
+	// SAFETY: the loop initialized the first `bytes.len()` slots with the ASCII
+	// lowercase of valid UTF-8, which turns only ASCII bytes into other ASCII
+	// bytes and so is still valid UTF-8.
+	let lower = unsafe {
+		std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+			buf.as_ptr().cast::<u8>(),
+			bytes.len(),
+		))
+	};
+	f(lower)
 }
 
 /// `text.to_ascii_lowercase().starts_with(prefix)` for an ASCII-lowercase
