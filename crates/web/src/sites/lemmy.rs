@@ -5,7 +5,7 @@
 //! cache; a handler here has no cross-read state, so a host that is not a Lemmy
 //! instance is simply declined after the API call fails.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -117,8 +117,8 @@ fn render_thread(comments: &[Value], ids: &[u64], parent: u64, depth: usize) -> 
 			continue;
 		}
 		let author = match view.get("creator") {
-			Some(creator) if str_of(creator, "name").is_some() => author_label(creator),
-			_ => "unknown".to_owned(),
+			Some(creator) if str_of(creator, "name").is_some() => Cow::Owned(author_label(creator)),
+			_ => Cow::Borrowed("unknown"),
 		};
 		let score = view
 			.get("counts")
