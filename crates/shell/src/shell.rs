@@ -157,16 +157,16 @@ async fn requested_cwd(
 		return Ok(None);
 	}
 	let path = Path::new(cwd);
-	let target = if omp_vfs::is_virtual_path(path) {
-		path.to_path_buf()
+	let target: std::borrow::Cow<'_, Path> = if omp_vfs::is_virtual_path(path) {
+		path.into()
 	} else if path.is_absolute() {
 		#[cfg(windows)]
 		{
-			crate::windows::expand_to_long_path(path)
+			crate::windows::expand_to_long_path(path).into()
 		}
 		#[cfg(not(windows))]
 		{
-			path.to_path_buf()
+			path.into()
 		}
 	} else {
 		return Err(Error::msg(format!("Failed to set cwd: {cwd} is not an absolute path")));
