@@ -544,7 +544,7 @@ fn dup_target(interp: &mut Interp<'_>, v: &Value, same: bool) -> PResult<Result<
 			} else if same { OpenTarget::Descriptor(fd) } else { OpenTarget::DupDescriptor(fd) }
 		} else if let Some(io) = named(interp, &name) {
 			if same { OpenTarget::DupSame(io) } else { OpenTarget::Dup(io) }
-		} else { return Ok(Err(s.clone())); }
+		} else { return Ok(Err(s)); }
 	}))
 }
 
