@@ -145,10 +145,16 @@ mod unix {
 			B::Getsockopt => with_socket(&io, |s| get_option(s, n(0), n(1))).map(|bytes| one(Value::Str(PStr::new(bytes, false)))),
 			B::Setsockopt => {
 				let arg = v(2);
-				let bytes = if matches!(arg, Value::Int(_) | Value::UInt(_) | Value::Num(_) | Value::Dual(_)) {
-					(arg.to_i64() as i32).to_ne_bytes().to_vec()
-				} else { interp.stringify(arg)?.bytes };
-				with_socket(&io, |s| set_option(s, n(0), n(1), &bytes)).map(|()| yes())
+				let int;
+				let owned;
+				let bytes: &[u8] = if matches!(arg, Value::Int(_) | Value::UInt(_) | Value::Num(_) | Value::Dual(_)) {
+					int = (arg.to_i64() as i32).to_ne_bytes();
+					&int
+				} else {
+					owned = interp.stringify(arg)?.bytes;
+					&owned
+				};
+				with_socket(&io, |s| set_option(s, n(0), n(1), bytes)).map(|()| yes())
 			},
 			_ => Err(bad_fd()),
 		};
