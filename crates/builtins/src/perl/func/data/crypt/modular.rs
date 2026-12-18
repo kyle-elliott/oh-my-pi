@@ -1,5 +1,7 @@
 //! Modular MD5-crypt and SHA-crypt formats used by Unix crypt(3).
 
+use std::io::Write;
+
 use md5::Md5;
 use sha2::{Digest, Sha256, Sha512, digest::Output};
 
@@ -33,7 +35,7 @@ pub(super) fn crypt(interp: &mut Interp<'_>, pass: &[u8], salt: &[u8]) -> PResul
 	out.extend_from_slice(&[b'$', magic, b'$']);
 	if explicit {
 		out.extend_from_slice(b"rounds=");
-		out.extend_from_slice(rounds.to_string().as_bytes());
+		let _ = write!(out, "{rounds}");
 		out.push(b'$');
 	}
 	out.extend_from_slice(salt);
