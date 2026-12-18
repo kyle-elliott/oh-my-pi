@@ -252,20 +252,18 @@ mod imp {
 	}
 
 	fn is_unsupported_btrfs_failure(message: &str) -> bool {
-		let message = message.to_ascii_lowercase();
-		message.contains("not a btrfs filesystem")
-			|| message.contains("not a btrfs file system")
-			|| message.contains("not a subvolume")
-			|| message.contains("not btrfs")
-			|| message.contains("invalid argument")
-			|| message.contains("operation not supported")
-			|| message.contains("inappropriate ioctl")
+		let has = |needle| xutf::find_ignore_ascii_case_str(message, needle).is_some();
+		has("not a btrfs filesystem")
+			|| has("not a btrfs file system")
+			|| has("not a subvolume")
+			|| has("not btrfs")
+			|| has("invalid argument")
+			|| has("operation not supported")
+			|| has("inappropriate ioctl")
 	}
 
 	fn is_not_subvolume_failure(message: &str) -> bool {
-		let message = message.to_ascii_lowercase();
-		message.contains("not a subvolume")
-			|| message.contains("not a btrfs filesystem")
-			|| message.contains("not a btrfs file system")
+		let has = |needle| xutf::find_ignore_ascii_case_str(message, needle).is_some();
+		has("not a subvolume") || has("not a btrfs filesystem") || has("not a btrfs file system")
 	}
 }
