@@ -1491,13 +1491,10 @@ pub fn collator_in(
 	vp: &crate::bash::vm::proc::Vproc,
 ) -> Option<crate::sys::langinfo::Collator> {
 	for name in [&b"LC_ALL"[..], b"LC_COLLATE", b"LANG"] {
-		let found = state::lookup(root, store, vp, name).map(|v| {
-			v.and_then(|v| v.as_scalar())
-				.filter(|s| !s.is_empty())
-				.map(|s| s.to_vec())
-		});
+		let found = state::lookup(root, store, vp, name)
+			.map(|v| v.and_then(|v| v.as_scalar()).filter(|s| !s.is_empty()));
 		match found {
-			Ok(Some(s)) => return crate::sys::langinfo::Collator::new(&s),
+			Ok(Some(s)) => return crate::sys::langinfo::Collator::new(s),
 			Ok(None) => {},
 			Err(e) => {
 				root.fail(e);
