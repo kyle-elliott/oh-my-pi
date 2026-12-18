@@ -179,9 +179,8 @@ fn description(content: &str) -> Option<String> {
 		}
 		chunks.push(line.trim().to_owned());
 	}
-	let text = chunks.join("\n");
-	let text = text.trim();
-	(!text.is_empty()).then(|| text.to_owned())
+	let text = crate::trimmed(chunks.join("\n"));
+	(!text.is_empty()).then_some(text)
 }
 
 /// A non-empty trimmed string.
