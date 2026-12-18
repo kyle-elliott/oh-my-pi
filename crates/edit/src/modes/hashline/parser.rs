@@ -1,6 +1,7 @@
 //! Token-driven parser for hashline section bodies.
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 	fmt,
 };
@@ -811,8 +812,8 @@ fn contamination_message(text: &str) -> Option<String> {
 		.iter()
 		.any(|prefix| trimmed.starts_with(prefix))
 	{
-		let preview = if trimmed.chars().count() > 48 {
-			format!("{}…", trimmed.chars().take(48).collect::<String>())
+		let preview: Cow<'_, str> = if trimmed.chars().count() > 48 {
+			format!("{}…", trimmed.chars().take(48).collect::<String>()).into()
 		} else {
 			trimmed.into()
 		};
@@ -831,8 +832,8 @@ fn contamination_message(text: &str) -> Option<String> {
 					.to_string(),
 			);
 		}
-		let preview = if trimmed.chars().count() > 48 {
-			format!("{}…", trimmed.chars().take(48).collect::<String>())
+		let preview: Cow<'_, str> = if trimmed.chars().count() > 48 {
+			format!("{}…", trimmed.chars().take(48).collect::<String>()).into()
 		} else {
 			trimmed.into()
 		};
