@@ -28,8 +28,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		return None;
 	}
 	let kind = segments.next().filter(|part| !part.is_empty())?.to_owned();
-	let repo = segments.next().filter(|part| !part.is_empty())?.to_owned();
-	let name = segments.next().filter(|part| !part.is_empty())?.to_owned();
+	let repo = segments.next().filter(|part| !part.is_empty())?;
+	let name = segments.next().filter(|part| !part.is_empty())?;
 	fetch(
 		Fetch::get(format!("https://artifacthub.io/api/v1/packages/{kind}/{repo}/{name}"))
 			.accept_json(),
