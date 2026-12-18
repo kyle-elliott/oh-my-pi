@@ -452,7 +452,7 @@ impl Fs for VfsFs {
 
 	fn rename(&mut self, from: &BStr, to: &BStr) -> FsPoll<()> {
 		let to_host = match host_path(to) {
-			Ok(t) => t.to_path_buf(),
+			Ok(t) => t,
 			Err(err) => return FsPoll::Ready(Err(err)),
 		};
 		self.route(
@@ -461,13 +461,16 @@ impl Fs for VfsFs {
 				let _changes = (self.changing(from), self.changing(to));
 				StdFs::default().rename(from, to)
 			},
-			|fs, from| async move { fs.rename(&from, &to_host).await },
+			|fs, from| {
+				let to_host = to_host.into_owned();
+				async move { fs.rename(&from, &to_host).await }
+			},
 		)
 	}
 
 	fn symlink(&mut self, target: &BStr, path: &BStr) -> FsPoll<()> {
 		let target_host = match host_path(target) {
-			Ok(t) => t.to_path_buf(),
+			Ok(t) => t,
 			Err(err) => return FsPoll::Ready(Err(err)),
 		};
 		self.route(
@@ -476,13 +479,16 @@ impl Fs for VfsFs {
 				self.note(omp_vfs::FileAccess::Write, path);
 				StdFs::default().symlink(target, path)
 			},
-			|fs, path| async move { fs.symlink(&target_host, &path).await },
+			|fs, path| {
+				let target_host = target_host.into_owned();
+				async move { fs.symlink(&target_host, &path).await }
+			},
 		)
 	}
 
 	fn link(&mut self, from: &BStr, to: &BStr) -> FsPoll<()> {
 		let to_host = match host_path(to) {
-			Ok(t) => t.to_path_buf(),
+			Ok(t) => t,
 			Err(err) => return FsPoll::Ready(Err(err)),
 		};
 		self.route(
@@ -491,7 +497,10 @@ impl Fs for VfsFs {
 				let _change = self.changing(to);
 				StdFs::default().link(from, to)
 			},
-			|fs, from| async move { fs.hard_link(&from, &to_host).await },
+			|fs, from| {
+				let to_host = to_host.into_owned();
+				async move { fs.hard_link(&from, &to_host).await }
+			},
 		)
 	}
 
@@ -587,14 +596,16 @@ impl Fs for VfsFs {
 			Ok(n) => n,
 			Err(err) => return FsPoll::Ready(Err(err)),
 		};
-		let owned = value.to_vec();
 		self.route(
 			path,
 			|| {
 				self.note(omp_vfs::FileAccess::Write, path);
 				StdFs::default().setxattr(path, name, value, follow)
 			},
-			move |fs, path| async move { fs.set_xattr(&path, &name_os, &owned, follow).await },
+			move |fs, path| {
+				let owned = value.to_vec();
+				async move { fs.set_xattr(&path, &name_os, &owned, follow).await }
+			},
 		)
 	}
 
