@@ -778,7 +778,12 @@ impl EditSession {
 						path:               file.absolute.to_string_lossy().into_owned(),
 						display_path:       file.display,
 						op:                 file.op.as_str().to_owned(),
-						move_to:            file.move_to.map(|p| p.to_string_lossy().into_owned()),
+						move_to:            file.move_to.map(|path| {
+							path
+								.into_os_string()
+								.into_string()
+								.unwrap_or_else(|path| path.to_string_lossy().into_owned())
+						}),
 						diff:               file.diff,
 						first_changed_line: file.first_changed_line,
 						old_text:           file.old_text,
