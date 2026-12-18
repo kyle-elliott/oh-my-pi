@@ -3490,17 +3490,23 @@ fn number_text(
 	ty: PmFlags,
 	base: u8,
 	val: Number,
-) -> X<Option<(BString, Assigned)>> {
+) -> X<Option<(smallvec::SmallVec<[u8; 24]>, Assigned)>> {
+	use std::io::Write as _;
 	Ok(Some(match ty {
 		// Decimal needs none of the options `convbase` takes.
 		PmFlags::INTEGER if matches!(base, 0 | 1 | 10) => {
-			(BString::from(val.to_int().to_string()), Assigned::Integer)
+			let mut text = smallvec::SmallVec::new();
+			let _ = write!(text, "{}", val.to_int());
+			(text, Assigned::Integer)
 		},
 		PmFlags::INTEGER => {
 			let o = arith::math_options(ex)?;
-			(BString::from(math::convbase(val.to_int(), i32::from(base), o)), Assigned::Integer)
+			let text = math::convbase(val.to_int(), i32::from(base), o).into_bytes();
+			(smallvec::SmallVec::from_vec(text), Assigned::Integer)
 		},
-		PmFlags::EFLOAT | PmFlags::FFLOAT => (float_store(val.to_float()), Assigned::Float),
+		PmFlags::EFLOAT | PmFlags::FFLOAT => {
+			(smallvec::SmallVec::from_vec(float_store(val.to_float()).into()), Assigned::Float)
+		},
 		_ => return Ok(None),
 	}))
 }
