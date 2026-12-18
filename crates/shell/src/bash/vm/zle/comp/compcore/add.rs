@@ -393,8 +393,8 @@ fn addmatches_body(
 		0
 	});
 	endcmgroup(c, None);
-	if let Some(g) = dat.group.clone() {
-		begcmgroup(c, Some(&g), gflags);
+	if let Some(g) = dat.group.as_deref() {
+		begcmgroup(c, Some(g), gflags);
 	} else {
 		begcmgroup(c, Some(b"default"), 0);
 	}
@@ -424,7 +424,7 @@ fn addmatches_body(
 	if dat.flags & cmf::ISPAR != 0 {
 		dat.flags |= u32::try_from(c.core.parflags).unwrap_or(0);
 	}
-	match c.complete.compquote.clone().filter(|q| !q.is_empty()) {
+	match c.complete.compquote.as_ref().filter(|q| !q.is_empty()) {
 		Some(cq) if cq[0] == b'`' => {
 			c.tricky.instring = i32::from(qt::NONE);
 			c.tricky.inbackt = 0;
@@ -515,13 +515,13 @@ fn addmatches_body(
 	}
 	// The suffixes and patterns to ignore (-F).
 	let (aign, pign): (Option<Vec<Vec<u8>>>, Option<Vec<Pattern>>) = if let Some(ign) =
-		dat.ign.clone()
-		&& let Some(a) = get_user_var(ex, Some(&ign))?
+		dat.ign.as_deref()
+		&& let Some(a) = get_user_var(ex, Some(ign))?
 	{
 		let opts = zpattern::opts(ex)?;
 		let (mut sfx, mut pats) = (Vec::new(), Vec::new());
 		for t in a {
-			let mut tmp = t.to_vec();
+			let mut tmp: Vec<u8> = t.into();
 			tokenize(&mut tmp);
 			remnulargs(&mut tmp);
 			let star_q = (at(&tmp, 0) == QUEST && at(&tmp, 1) == STAR)
@@ -583,7 +583,7 @@ fn addmatches_body(
 	};
 	dat.ipre = cat(lipre, &dat.ipre);
 	dat.isuf = cat(lisuf, &dat.isuf);
-	let lpl = if let Some(p) = dat.ppre.clone() {
+	let lpl = if let Some(p) = dat.ppre.take() {
 		let q = if dat.flags & cmf::FILE != 0 {
 			tildequote(ex, c, &p, quote)
 		} else {
@@ -595,7 +595,7 @@ fn addmatches_body(
 	} else {
 		0
 	};
-	let lsl = if let Some(p) = dat.psuf.clone() {
+	let lsl = if let Some(p) = dat.psuf.take() {
 		let q = multiquote(ex, c, &p, quote);
 		let l = q.len();
 		dat.psuf = Some(q);
@@ -622,8 +622,8 @@ fn addmatches_body(
 			globflag = lpre[..=p].to_vec();
 			lpre.drain(..=p);
 		}
-		if let Some(s) = dat.ppre.clone() {
-			let ml = match_str(c, &lpre, &s, Some(&mut obpl), 0, None, false, 0, true);
+		if let Some(s) = dat.ppre.as_deref() {
+			let ml = match_str(c, &lpre, s, Some(&mut obpl), 0, None, false, 0, true);
 			if ml >= 0 {
 				if let Some(subs) = c.matcher.matchsubs {
 					let tmp = get_cline(c, None, 0, None, 0, None, 0, 0);
@@ -639,9 +639,9 @@ fn addmatches_body(
 				bcp = i32::try_from(ml).unwrap_or(0);
 				bpadd = i32::try_from(s.len()).unwrap_or(0) - bcp;
 			} else {
-				if lpre.len() <= lpl && strpfx(&lpre, &s) {
+				if lpre.len() <= lpl && strpfx(&lpre, s) {
 					lpre.clear();
-				} else if lpre.len() > lpl && strpfx(&s, &lpre) {
+				} else if lpre.len() > lpl && strpfx(s, &lpre) {
 					lpre.drain(..lpl);
 				} else {
 					noargs = true;
@@ -649,8 +649,8 @@ fn addmatches_body(
 				bcp = i32::try_from(lpl).unwrap_or(0);
 			}
 		}
-		if let Some(s) = dat.psuf.clone() {
-			let ml = match_str(c, &lsuf, &s, Some(&mut obsl), 0, None, true, 0, true);
+		if let Some(s) = dat.psuf.as_deref() {
+			let ml = match_str(c, &lsuf, s, Some(&mut obsl), 0, None, true, 0, true);
 			if ml >= 0 {
 				if let Some(subs) = c.matcher.matchsubs {
 					let tmp = get_cline(c, None, 0, None, 0, None, 0, clf::SUF);
@@ -667,9 +667,9 @@ fn addmatches_body(
 				bcs = i32::try_from(ml).unwrap_or(0);
 				bsadd = i32::try_from(s.len()).unwrap_or(0) - bcs;
 			} else {
-				if lsuf.len() <= lsl && strsfx(&lsuf, &s) {
+				if lsuf.len() <= lsl && strsfx(&lsuf, s) {
 					lsuf.clear();
-				} else if lsuf.len() > lsl && strsfx(&s, &lsuf) {
+				} else if lsuf.len() > lsl && strsfx(s, &lsuf) {
 					lsuf.truncate(lsuf.len() - lsl);
 				} else {
 					noargs = true;
@@ -868,7 +868,7 @@ fn addmatches_body(
 				}
 			} else {
 				if dat.apar.is_some() {
-					aparl.push(ms.clone());
+					aparl.push(ms);
 				}
 				if dat.opar.is_some() {
 					oparl.push(s.clone());
@@ -893,14 +893,14 @@ fn addmatches_body(
 			li += 1;
 		}
 	}
-	if let Some(a) = dat.apar.clone() {
-		set_list_array(ex, &a, aparl)?;
+	if let Some(a) = &dat.apar {
+		set_list_array(ex, a, aparl)?;
 	}
-	if let Some(o) = dat.opar.clone() {
-		set_list_array(ex, &o, oparl)?;
+	if let Some(o) = &dat.opar {
+		set_list_array(ex, o, oparl)?;
 	}
 	if dpar_on {
-		for (name, l) in dat.dpar.clone().iter().zip(dparl) {
+		for (name, l) in dat.dpar.iter().zip(dparl) {
 			set_list_array(ex, name, l)?;
 		}
 	}
