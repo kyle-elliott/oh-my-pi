@@ -645,13 +645,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 					match skip_pair(src, i + 1, b'[', b']') {
 						Some(end) if end > i + 1 => {
 							let sub = &src[i + 1..end];
-							let value = if sub
+							let value: Cow<'_, [u8]> = if sub
 								.iter()
 								.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 							{
-								self.expand_arith_text(&subscript_as_arith_text(sub))?
+								Cow::Owned(
+									self
+										.expand_arith_text(&subscript_as_arith_text(sub))?
+										.into(),
+								)
 							} else {
-								BString::from(sub)
+								Cow::Borrowed(sub)
 							};
 							out.extend_from_slice(&subscript_as_arith_text(&src[last..=i]));
 							if quote {
@@ -723,13 +727,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 				b'[' => match skip_pair(text, i + 1, b'[', b']') {
 					Some(end) if end > i + 1 => {
 						let sub = &text[i + 1..end];
-						let value = if sub
+						let value: Cow<'_, [u8]> = if sub
 							.iter()
 							.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 						{
-							self.expand_arith_text(&subscript_as_arith_text(sub))?
+							Cow::Owned(
+								self
+									.expand_arith_text(&subscript_as_arith_text(sub))?
+									.into(),
+							)
 						} else {
-							BString::from(sub)
+							Cow::Borrowed(sub)
 						};
 						out.extend_from_slice(&text[last..=i]);
 						push_quoted_subscript(&mut out, &value);
