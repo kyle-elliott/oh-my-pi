@@ -1578,10 +1578,10 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 									*last = v;
 								}
 							},
-							Sp::M => *m = Some(v.to_vec()),
+							Sp::M => *m = Some(v.into()),
 							Sp::Oarg => {
 								if oarg.is_none() {
-									*oarg = Some(v.to_vec());
+									*oarg = Some(v.into());
 								}
 							},
 						}
@@ -1590,8 +1590,8 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 					// Pasted argument: -Xfoo.
 					set_first(&a[p + 1..], &mut dat, &mut oarg, &mut m);
 					let parsed = order == 0 || {
-						let o = oarg.clone().unwrap_or_default();
-						parse_ordering(&o, (order == 1).then_some(&mut dat.aflags)).is_ok()
+						let o = oarg.as_deref().unwrap_or_default();
+						parse_ordering(o, (order == 1).then_some(&mut dat.aflags)).is_ok()
 					};
 					if parsed {
 						p = a.len() - 1;
@@ -1601,8 +1601,8 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 					i += 1;
 					set_first(next, &mut dat, &mut oarg, &mut m);
 					if order != 0 {
-						let o = oarg.clone().unwrap_or_default();
-						if parse_ordering(&o, (order == 1).then_some(&mut dat.aflags)).is_err() {
+						let o = oarg.as_deref().unwrap_or_default();
+						if parse_ordering(o, (order == 1).then_some(&mut dat.aflags)).is_err() {
 							i -= 1;
 						}
 					}
@@ -1636,7 +1636,10 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 			warns.push(w.to_vec());
 		});
 		for w in warns {
-			ctx.usage(String::from_utf8_lossy(&w).into_owned());
+			ctx.usage(
+				String::from_utf8(w)
+					.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+			);
 		}
 		match r {
 			Ok(m) => dat.matcher = m,
