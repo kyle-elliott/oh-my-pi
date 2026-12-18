@@ -110,9 +110,9 @@ fn read_page(
 	let module = actual_module(&nodes, module, standard_library);
 	let version = named_version(&nodes, version, info.is_some());
 	let license = license(&nodes);
-	let import_path = import_path(&nodes, &module);
+	let import_path = import_path(&nodes, module);
 
-	let mut sections = header(&import_path, &module, &version, &license);
+	let mut sections = header(&import_path, module, &version, &license);
 	synopsis(&nodes, &mut sections);
 	documentation(&nodes, &mut sections);
 	index(&nodes, &mut sections, &mut notes);
@@ -121,9 +121,9 @@ fn read_page(
 }
 
 /// The module the breadcrumb names, which is where a subpackage belongs.
-fn actual_module(nodes: &[Node], module: &str, standard_library: bool) -> String {
+fn actual_module<'a>(nodes: &'a [Node], module: &'a str, standard_library: bool) -> &'a str {
 	if standard_library {
-		return module.to_owned();
+		return module;
 	}
 	find_tag(nodes, 0..nodes.len(), |element| has_class(element, "go-Breadcrumb"))
 		.and_then(|(_, breadcrumb)| {
@@ -135,17 +135,13 @@ fn actual_module(nodes: &[Node], module: &str, standard_library: bool) -> String
 			})
 		})
 		.and_then(|(_, link)| link.attr("href"))
-		.map_or_else(
-			|| module.to_owned(),
-			|href| {
-				href
-					.trim_start_matches('/')
-					.split('@')
-					.next()
-					.unwrap_or_default()
-					.to_owned()
-			},
-		)
+		.map_or(module, |href| {
+			href
+				.trim_start_matches('/')
+				.split('@')
+				.next()
+				.unwrap_or_default()
+		})
 }
 
 /// The page's version chip (`go1.x` for a standard-library package) when the
