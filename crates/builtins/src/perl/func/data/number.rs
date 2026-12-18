@@ -1,5 +1,7 @@
 //! Perl numeric conversions, math intrinsics and the interpreter-local drand48 sequence.
 
+use std::borrow::Cow;
+
 use crate::perl::{
 	ast::{Builtin, Call},
 	interp::{Cx, Interp, PResult, Ret},
@@ -78,9 +80,12 @@ pub(super) fn call(interp: &mut Interp<'_>, b: Builtin, call: &Call, cx: Cx) -> 
 		B::Log if f > 0.0 || f.is_nan() => Value::Num(f.ln()),
 		B::Sqrt if f >= 0.0 || f.is_nan() => Value::Num(f.sqrt()),
 		B::Log | B::Sqrt => {
-			let shown = if f == 0.0 && f.is_sign_negative() { "-0".to_owned() } else {
-				sprintf::sprintf(&PStr::from_bytes(b"%g"), &[Value::Num(f)], &mut Plain)
-					.map_or_else(|_| f.to_string(), |s| s.to_string_lossy().into_owned())
+			let formatted;
+			let shown: Cow<str> = if f == 0.0 && f.is_sign_negative() { "-0".into() } else {
+				match sprintf::sprintf(&PStr::from_bytes(b"%g"), &[Value::Num(f)], &mut Plain) {
+					Ok(s) => { formatted = s; formatted.to_string_lossy() }
+					Err(_) => f.to_string().into(),
+				}
 			};
 			return Err(interp.die_msg(format!("Can't take {op} of {shown}")));
 		}
