@@ -37,12 +37,11 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		),
 		[username, slug, ..] => {
 			let username = (*username).to_owned();
-			let slug = (*slug).to_owned();
 			fetch(
 				Fetch::get(format!(
 					"https://dev.to/api/articles/{}/{}",
 					segment(&username),
-					segment(&slug)
+					segment(slug)
 				)),
 				move |reply, _| {
 					let article = reply.json_value()?;
