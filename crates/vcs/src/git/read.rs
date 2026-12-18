@@ -108,9 +108,11 @@ impl GitRepo {
 	/// (honoring `core.abbrev`), as `git rev-parse --short` does.
 	pub fn short_id(&self, rev: &str) -> Result<String> {
 		if self.is_reftable() {
-			return Ok(cli_text(self.root(), &["rev-parse", "--short", rev])?
-				.trim()
-				.to_owned());
+			let mut id = cli_text(self.root(), &["rev-parse", "--short", rev])?;
+			id.truncate(id.trim_end().len());
+			let lead = id.len() - id.trim_start().len();
+			id.drain(..lead);
+			return Ok(id);
 		}
 		let repo = self.gix()?;
 		let id = repo
