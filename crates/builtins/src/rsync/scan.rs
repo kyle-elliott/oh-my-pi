@@ -29,6 +29,7 @@ mod tests;
 
 pub(crate) use receive::FlistReceiver;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -572,13 +573,13 @@ impl Scanner {
 
 	/// The cleaned absolute spelling of `name` under `base` (sender_source_full_path).
 	fn full_path_bytes(&self, base: u32, name: &[u8]) -> Vec<u8> {
-		let joined = if is_absolute_bytes(name) {
-			name.to_vec()
+		let joined: Cow<'_, [u8]> = if is_absolute_bytes(name) {
+			Cow::Borrowed(name)
 		} else {
 			let mut b = path_bytes(&self.bases[base as usize].abs).into_owned();
 			b.push(b'/');
 			b.extend_from_slice(name);
-			b
+			Cow::Owned(b)
 		};
 		paths::clean_fname_flags(&joined, CFN_COLLAPSE_DOT_DOT_DIRS | CFN_DROP_TRAILING_DOT_DIR)
 			.unwrap_or_else(|p| p)
@@ -622,7 +623,8 @@ impl Scanner {
 		match self.access {
 			Access::Confined => {
 				let (tree, rel) = self.anchor_for(base, name)?;
-				Ok((tree, bytes_path(&rel)?.to_path_buf()))
+				bytes_path(&rel)?;
+				Ok((tree, PathBuf::from(paths::vec_os_lossy(rel))))
 			},
 			Access::Follow | Access::FilesFrom => {
 				let full = join_name(&self.bases[base as usize].abs, name)?;
@@ -890,7 +892,8 @@ impl Scanner {
 			let Some(slash) = memchr::memrchr(b'/', &full) else {
 				return;
 			};
-			let parent = if slash == 0 { full[..1].to_vec() } else { full[..slash].to_vec() };
+			let mut parent = full;
+			parent.truncate(if slash == 0 { 1 } else { slash });
 			let Ok(path) = bytes_path(&parent) else {
 				return;
 			};
@@ -1452,11 +1455,11 @@ impl Scanner {
 			let mut from = start + 1;
 			while let Some(off) = prefix.get(from..).and_then(|rest| memchr::memchr(b'/', rest)) {
 				let slash = from + off;
-				let sub = prefix[..slash].to_vec();
-				let pos = self.send_file_name(w, &sub, None, flags, ALL_FILTERS, At::Path, true)?;
+				let sub = &prefix[..slash];
+				let pos = self.send_file_name(w, sub, None, flags, ALL_FILTERS, At::Path, true)?;
 				depth += 1;
 				if !inc && self.building_is_dir(pos) {
-					self.change_filter_dir(Some(&sub), depth)?;
+					self.change_filter_dir(Some(sub), depth)?;
 				}
 				from = slash + 1;
 			}
@@ -1827,11 +1830,12 @@ impl Scanner {
 			match memchr::memrchr(b'/', &fbuf) {
 				Some(p) => {
 					dir = Some(if p == 0 { b"/".to_vec() } else { fbuf[..p].to_vec() });
-					fname = fbuf[p + 1..].to_vec();
+					fbuf.drain(..=p);
+					fname = fbuf;
 				},
 				None => {
 					dir = None;
-					fname = fbuf.clone();
+					fname = fbuf;
 				},
 			}
 		} else {
@@ -1842,7 +1846,7 @@ impl Scanner {
 				},
 				None => {
 					dir = None;
-					fname = fbuf.clone();
+					fname = fbuf;
 				},
 			}
 			if fname.starts_with(b"./") && fname.len() > 2 && *implied_dot_dir == 0 {
