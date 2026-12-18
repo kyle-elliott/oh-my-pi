@@ -3,6 +3,7 @@
 //! `--backup-dir` / `--temp-dir` checks.
 
 use std::{
+	borrow::Cow,
 	ffi::OsStr,
 	path::{Path, PathBuf},
 };
@@ -102,7 +103,7 @@ impl DestTrees {
 			.find(|&ndx| flists.entry(ndx).is_some_and(|e| e.is_active()));
 
 		if log.levels().debug(DebugFlag::Recv) >= 1 {
-			let shown = dest.map_or_else(|| b"<NULL>".to_vec(), |d| crate::host::os_bytes_lossy(d).into_owned());
+			let shown = dest.map_or_else(|| Cow::Owned(b"<NULL>".to_vec()), crate::host::os_bytes_lossy);
 			let mut text = format!("get_local_name count={file_total} ").into_bytes();
 			text.extend_from_slice(&shown);
 			text.push(b'\n');
@@ -248,9 +249,9 @@ impl DestTrees {
 			trees.finish_open(ctx, &ctx.cwd)?;
 			return Ok(trees);
 		};
-		let parent_raw: Vec<u8> = if cp == 0 { b"/".to_vec() } else { raw[..cp].to_vec() };
+		let parent_raw: &[u8] = if cp == 0 { b"/" } else { &raw[..cp] };
 		let leaf = raw[cp + 1..].to_vec();
-		let parent = ctx.paths.resolve(bytes_os_lossy(&parent_raw));
+		let parent = ctx.paths.resolve(bytes_os_lossy(parent_raw));
 		if opts.dry_run && opts.mkpath_dest_arg && ctx.fs.metadata(&parent).is_err() {
 			let mut trees = Self::bare(cwd_tree()?);
 			trees.single_file = Some(leaf);
@@ -259,7 +260,7 @@ impl DestTrees {
 			return Ok(trees);
 		}
 		let tree = Tree::open(&ctx.fs, &parent, &root_opts(ctx)).map_err(|err| {
-			log.rsyserr(LogCode::Error, &err, &[b"change_dir#3 ", full_path(ctx, &parent_raw).as_slice(), b" failed"].concat());
+			log.rsyserr(LogCode::Error, &err, &[b"change_dir#3 ", full_path(ctx, parent_raw).as_slice(), b" failed"].concat());
 			RsyncError::bare(RERR_FILESELECT).at("main.c", 868)
 		})?;
 		let mut trees = Self::bare(tree);
@@ -305,7 +306,7 @@ impl DestTrees {
 			} else {
 				curr_dir.join(&given)
 			};
-			let shown = paths::path_bytes(&resolved).into_owned();
+			let shown = paths::path_bytes(&resolved);
 			match ctx.fs.metadata(&resolved) {
 				Err(_) => {
 					let mut text = format!("{alt_opt} arg does not exist: ").into_bytes();
@@ -359,7 +360,7 @@ impl DestTrees {
 		}
 
 		if let Some(tdir) = &opts.tmpdir {
-			let raw = crate::host::os_bytes_lossy(tdir).into_owned();
+			let raw = crate::host::os_bytes_lossy(tdir);
 			let given = bytes_os_lossy(&raw);
 			let given = Path::new(&given);
 			let resolved = if given.is_absolute() { ctx.paths.resolve(&given) } else { curr_dir.join(&given) };
