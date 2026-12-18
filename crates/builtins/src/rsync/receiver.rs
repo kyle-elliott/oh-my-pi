@@ -29,6 +29,7 @@ mod data;
 mod tests;
 
 use std::{
+	borrow::Cow,
 	collections::{HashSet, VecDeque},
 	io::{self, Read, Seek, SeekFrom},
 	path::{Path, PathBuf},
@@ -402,13 +403,13 @@ impl<'a, 'b> Receiver<'a, 'b> {
 			let opened = self.trees.partial_dir.as_deref().and_then(|dir| {
 				let path = self.ctx.paths.resolve(bytes_os_lossy(dir));
 				let leaf = path.file_name().map_or_default(PathBuf::from);
-				let parent = path.parent().map(Path::to_path_buf).unwrap_or_else(|| path.clone());
+				let parent = path.parent().unwrap_or(&path);
 				let opts = TreeOpts {
 					insecure_links: self.ctx.opts.insecure_links,
 					operator_named: true,
 					confine: self.ctx.opts.confine_root.as_ref().map(|c| self.ctx.paths.resolve(c)),
 				};
-				Tree::open(&self.ctx.fs, &parent, &opts).ok().map(|tree| AbsPartial { tree, leaf })
+				Tree::open(&self.ctx.fs, parent, &opts).ok().map(|tree| AbsPartial { tree, leaf })
 			});
 			self.abs_partial = Some(opened);
 		}
@@ -417,10 +418,11 @@ impl<'a, 'b> Receiver<'a, 'b> {
 
 	/// partial_dir_fname: where `fname`'s partial file lives (None when too long).
 	fn partial_loc(&mut self, fname: &[u8]) -> Option<Loc> {
-		let dir = self.trees.partial_dir.clone()?;
+		let trees = self.trees;
+		let dir = trees.partial_dir.as_deref()?;
 		let (fdir, base) = paths::split_name(fname);
 		if self.partial_is_abs() {
-			let name = join_bytes(&dir, base);
+			let name = join_bytes(dir, base);
 			if name.len() >= MAXPATHLEN {
 				return None;
 			}
@@ -428,7 +430,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 			let rel = abs.leaf.join(bytes_os_lossy(base));
 			return Some(Loc { tree: abs.tree.clone(), rel, name });
 		}
-		let name = join_bytes(&join_bytes(fdir, &dir), base);
+		let name = join_bytes(&join_bytes(fdir, dir), base);
 		if name.len() >= MAXPATHLEN {
 			return None;
 		}
@@ -779,8 +781,13 @@ impl<'a, 'b> Receiver<'a, 'b> {
 				.at("receiver.c", 896));
 		}
 		let mut file = file;
-		let fname = self.trees.single_file.clone().unwrap_or_else(|| file.name());
-		self.debug(Debug::Recv, 1, &[&b"recv_files("[..], &fname, b")\n"].concat());
+		let trees = self.trees;
+		let fname_buf: Cow<'_, [u8]> = match trees.single_file.as_deref() {
+			Some(single) => Cow::Borrowed(single),
+			None => Cow::Owned(file.name()),
+		};
+		let fname: &[u8] = &fname_buf;
+		self.debug(Debug::Recv, 1, &[&b"recv_files("[..], fname, b")\n"].concat());
 
 		let both = ITEM_XNAME_FOLLOWS | ITEM_LOCAL_CHANGE;
 		let xattr_item = opts.preserve_xattrs > 0 && iflags & ITEM_REPORT_XATTR != 0 && opts.do_xfers;
@@ -888,18 +895,18 @@ impl<'a, 'b> Receiver<'a, 'b> {
 				Err(err) => return Err(err),
 			},
 			FNAMECMP_FUZZY => {
-				let x = xname.clone().unwrap_or_default();
+				let x = xname.as_deref().unwrap_or_default();
 				if opts.fuzzy_basis == 0 {
-					let text = [&b"rsync: refusing malicious fuzzy operation for "[..], &x, b"\n"].concat();
+					let text = [&b"rsync: refusing malicious fuzzy operation for "[..], x, b"\n"].concat();
 					self.log.rprintf(LogCode::ErrorXfer, &text);
 					return Err(RsyncError::bare(RERR_PROTOCOL).at("receiver.c", 1028));
 				}
-				(Kind::Fuzzy, Some(self.dest(&join_bytes(&dirname, &x))))
+				(Kind::Fuzzy, Some(self.dest(&join_bytes(&dirname, x))))
 			}
 			t if t > FNAMECMP_FUZZY && usize::from(t - FNAMECMP_FUZZY) <= alt_count => {
 				let n = usize::from(t - FNAMECMP_FUZZY - 1);
-				let x = xname.clone().unwrap_or_default();
-				let name = join_bytes(&dirname, &x);
+				let x = xname.as_deref().unwrap_or_default();
+				let name = join_bytes(&dirname, x);
 				let tree = self.trees.alt_dirs[n].clone();
 				(Kind::Alt, Some(Loc { rel: rel_path_lossy(&name), name, tree }))
 			}
@@ -909,7 +916,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 			}
 			t => {
 				let tree = self.trees.alt_dirs[usize::from(t)].clone();
-				(Kind::Alt, Some(Loc { tree, rel: rel_path_lossy(&fname), name: fname.clone() }))
+				(Kind::Alt, Some(Loc { tree, rel: rel_path_lossy(fname), name: fname.to_vec() }))
 			}
 		};
 		if cmp.is_none() {
@@ -969,9 +976,9 @@ impl<'a, 'b> Receiver<'a, 'b> {
 
 		// ---- the output ----
 		let (target_loc, out_file) = if opts.inplace || one_inplace {
-			let target = if one_inplace { partialptr.clone().unwrap_or_else(|| fname_loc.clone()) } else { fname_loc.clone() };
+			let target: &Loc = if one_inplace { partialptr.as_ref().unwrap_or(&fname_loc) } else { &fname_loc };
 			// The in-place partial output resolves through the ownership walk.
-			let opened = self.open_inplace(&target, one_inplace);
+			let opened = self.open_inplace(target, one_inplace);
 			match opened {
 				Ok(opened) => opened,
 				Err(err) => {
@@ -1045,10 +1052,10 @@ impl<'a, 'b> Receiver<'a, 'b> {
 				}
 			}
 		} else if opts.keep_partial
-			&& let Some(p) = partialptr.clone()
+			&& let Some(p) = partialptr.as_ref()
 			&& (!one_inplace || delay)
 		{
-			if !self.handle_partial_dir(&p, true) {
+			if !self.handle_partial_dir(p, true) {
 				let what: &[u8] = if recv_ok { b"completed file" } else { b"partial file" };
 				let text = [&b"Unable to create partial-dir for "[..], &fname, b" -- discarding ", what, b".\n"].concat();
 				self.log.rprintf(LogCode::Error, &text);
@@ -1065,7 +1072,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 			)? {
 				status = -1;
 			} else if delay && recv_ok {
-				self.delayed.push(Delayed { ndx, fname: fname.clone(), file: file.clone() });
+				self.delayed.push(Delayed { ndx, fname: fname.to_vec(), file: file.clone() });
 				status = 2;
 			} else {
 				partialptr = None;
@@ -1099,7 +1106,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 					} else {
 						b"retained"
 					};
-					let shown = if self.trees.single_file.is_some() { file.name() } else { fname.clone() };
+					let shown = if trees.single_file.is_some() { file.name() } else { fname.to_vec() };
 					let (head, code, redo): (&[u8], LogCode, &[u8]) = if is_error {
 						(b"ERROR", LogCode::ErrorXfer, b"")
 					} else if self.batch.is_some() {
@@ -1198,7 +1205,12 @@ impl<'a, 'b> Receiver<'a, 'b> {
 		match tree.create_temp_with(&dir, &bytes_os_lossy(base), mode, dotted) {
 			Ok((rel, f)) => {
 				let name = if self.trees.temp_dir.is_some() {
-					crate::host::os_bytes_lossy(tree.root().join(&rel).as_os_str()).into_owned()
+					let joined = tree.root().join(&rel);
+					if crate::host::os_bytes(joined.as_os_str()).is_some() {
+						joined.into_os_string().into_encoded_bytes()
+					} else {
+						crate::host::os_bytes_lossy(joined.as_os_str()).into_owned()
+					}
 				} else {
 					paths::path_bytes(&rel).into_owned()
 				};
@@ -1301,12 +1313,12 @@ impl<'a, 'b> Receiver<'a, 'b> {
 		} else {
 			ATTRS_SKIP_MTIME | ATTRS_SKIP_ATIME | ATTRS_SKIP_CRTIME
 		};
-		let temp_copy = partialptr.filter(|_| !self.partial_is_abs()).cloned();
+		let temp_copy: Option<&Loc> = partialptr.filter(|_| !self.partial_is_abs());
 
 		if self.ctx.opts.inplace {
 			self.debug(Debug::Recv, 1, &[&b"finishing "[..], &fname.name, b"\n"].concat());
 			self.set_attrs(fname, file, cmp, flags)?;
-			if let Some(tc) = temp_copy.as_ref() {
+			if let Some(tc) = temp_copy {
 				self.handle_partial_dir(tc, false);
 			}
 			return Ok(true);
@@ -1329,7 +1341,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 
 		self.set_attrs(tmp, file, cmp, flags)?;
 		self.debug(Debug::Recv, 1, &[&b"renaming "[..], &tmp.name, b" to ", &fname.name, b"\n"].concat());
-		match self.robust_rename(tmp, fname, temp_copy.as_ref(), file.mode) {
+		match self.robust_rename(tmp, fname, temp_copy, file.mode) {
 			Err((copying, err)) => {
 				let verb: &[u8] = if copying { b"copy " } else { b"rename " };
 				let text = [verb, &tmp.full(), b" -> \"", &fname.name, b"\""].concat();
@@ -1347,7 +1359,7 @@ impl<'a, 'b> Receiver<'a, 'b> {
 			}
 			Ok(false) => Ok(true),
 			Ok(true) => {
-				let Some(tc) = temp_copy.as_ref() else {
+				let Some(tc) = temp_copy else {
 					self.set_attrs(fname, file, cmp, flags)?;
 					return Ok(true);
 				};
@@ -1414,14 +1426,14 @@ impl<'a, 'b> Receiver<'a, 'b> {
 				continue;
 			}
 			if is_xdev(&err) {
-				let dest = match partialptr {
+				let dest: Cow<'_, Loc> = match partialptr {
 					Some(p) => {
 						if !self.handle_partial_dir(p, true) {
 							return Err((true, err));
 						}
-						self.partial_target(p).map_err(|e| (true, e))?
+						Cow::Owned(self.partial_target(p).map_err(|e| (true, e))?)
 					}
-					None => to.clone(),
+					None => Cow::Borrowed(to),
 				};
 				self.copy_file(from, &dest, mode).map_err(|e| (true, e))?;
 				let _ = from.tree.unlink(&from.rel);
