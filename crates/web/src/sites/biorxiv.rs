@@ -24,8 +24,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		_ => return None,
 	};
 	let path = url.path();
-	let doi = DOI.captures(path)?.get(1)?.as_str().to_owned();
-	let doi = VERSION.replace(&doi, "").into_owned();
+	let doi = DOI.captures(path)?.get(1)?.as_str();
+	let doi = VERSION.replace(doi, "");
 	let doi = FULL.replace(&doi, "").into_owned();
 	fetch(
 		Fetch::get(format!("https://api.{server}.org/details/{server}/{doi}/na/json")).accept_json(),
