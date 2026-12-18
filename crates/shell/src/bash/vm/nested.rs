@@ -329,7 +329,8 @@ fn launch(
 			.out
 			.push_back(PendingWrite { fd: 2, bytes: notes.into(), off: 0 });
 	}
-	let mut kind = FrameKind::script(src, crate::bash::syntax::Pos::START, ScriptKind::Run);
+	let mut kind =
+		FrameKind::script(BString::from(src), crate::bash::syntax::Pos::START, ScriptKind::Run);
 	if let FrameKind::Script { stdin: s, .. } = &mut kind {
 		*s = stdin;
 	}

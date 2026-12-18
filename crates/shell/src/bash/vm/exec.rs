@@ -784,7 +784,7 @@ fn run_boundary(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>) -> bool {
 		}
 	}
 	let from_stdin = matches!(run.chain.links[0].origin, Origin::Stdin);
-	let mut kind = FrameKind::script(&run.src, Pos::START, ScriptKind::Run);
+	let mut kind = FrameKind::script(BString::from(&*run.src), Pos::START, ScriptKind::Run);
 	if let FrameKind::Script { stdin, .. } = &mut kind {
 		*stdin = from_stdin;
 	}
@@ -4934,7 +4934,7 @@ pub fn start_trap(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, key: TrapKey)
 			return false;
 		},
 	};
-	let started = push_trap(k, vp, cx, key, &action, trap_mode);
+	let started = push_trap(k, vp, cx, key, action, trap_mode);
 	if started && key == TrapKey::Exit && vp.parent.is_none() && !vp.runs.is_empty() {
 		// A root run is a shell invocation: consume its EXIT trap when it
 		// fires, rather than carrying it into the next invocation.
@@ -4952,7 +4952,7 @@ fn push_trap(
 	vp: &mut Vproc,
 	cx: &mut Cx<'_>,
 	key: TrapKey,
-	action: &[u8],
+	action: BString,
 	trap_mode: ModeId,
 ) -> bool {
 	// A trap runs in the mode of the code that set it; the
@@ -4996,7 +4996,7 @@ fn push_trap(
 	state::push_scope(&mut k.root, cx.store, vp, scope);
 	let status = vp.status;
 	vp.blocked = None;
-	push_script(vp, action, 1, ScriptKind::Trap {
+	push_script_src(vp, action, 1, ScriptKind::Trap {
 		key,
 		status,
 		cancel: None,
@@ -5151,6 +5151,11 @@ pub fn finish_cancel(root: &mut Root, store: &mut dyn StateStore, vp: &mut Vproc
 
 /// Push a script frame running `src` (`eval`, `source`).
 pub fn push_script(vp: &mut Vproc, src: &[u8], line: u32, what: ScriptKind) {
+	push_script_src(vp, BString::from(src), line, what);
+}
+
+/// [`push_script`] taking the source by value.
+fn push_script_src(vp: &mut Vproc, src: BString, line: u32, what: ScriptKind) {
 	if matches!(what, ScriptKind::Trap { .. }) {
 		vp.trap_frames += 1;
 	}
@@ -5429,7 +5434,7 @@ fn zsh_leave(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, target: usize) {
 	pop_frame(&mut k.root, cx.store, vp);
 	match exit {
 		Some(builtins::trap::ScopeExit::Text { action, mode }) => {
-			push_trap(k, vp, cx, TrapKey::Exit, &action, mode);
+			push_trap(k, vp, cx, TrapKey::Exit, action, mode);
 		},
 		Some(builtins::trap::ScopeExit::Func(rec)) => {
 			run_func_trap(k, vp, cx, TrapKey::Exit, BString::from("TRAPEXIT"), rec);
@@ -5763,7 +5768,7 @@ fn run_func_trap(
 	rec: Record,
 ) -> bool {
 	let mode = vp.mode;
-	if !push_trap(k, vp, cx, key, b"", mode) {
+	if !push_trap(k, vp, cx, key, BString::default(), mode) {
 		return false;
 	}
 	let number = builtins::trap::zsh_number(key, k.engine.config().platform);

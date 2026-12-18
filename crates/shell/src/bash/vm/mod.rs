@@ -3363,7 +3363,7 @@ impl Vproc {
 		fds: FdTable,
 	) -> Self {
 		let kind = proc::FrameKind::script(
-			src,
+			BString::from(src),
 			crate::bash::syntax::Pos { offset: 0, line },
 			proc::ScriptKind::Eval,
 		);
