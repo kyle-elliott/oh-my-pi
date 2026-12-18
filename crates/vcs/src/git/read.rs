@@ -563,9 +563,10 @@ impl GitRepo {
 			return Ok(None);
 		};
 		let remote = remote.map_err(|err| Error::backend("git remote", err))?;
-		Ok(remote
-			.url(gix::remote::Direction::Fetch)
-			.map(|url| url.to_bstring().to_str_lossy().into_owned()))
+		Ok(remote.url(gix::remote::Direction::Fetch).map(|url| {
+			String::from_utf8(url.to_bstring().into())
+				.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+		}))
 	}
 
 	/// List the primary and linked worktrees.
