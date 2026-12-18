@@ -40,8 +40,9 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			return None;
 		}
 		let package = json_package(&reply).or_else(|| xml_package(&reply))?;
-		let title = package.title.clone().unwrap_or_else(|| package.id.clone());
-		Done::new(markdown(&package, &name), METHOD)
+		let md = markdown(&package, &name);
+		let title = package.title.unwrap_or(package.id);
+		Done::new(md, METHOD)
 			.title(title)
 			.note("Fetched via Chocolatey NuGet API")
 			.finish()
