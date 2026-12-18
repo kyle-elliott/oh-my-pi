@@ -135,7 +135,7 @@ pub struct EditUrlResolution {
 }
 
 /// One file's streamed diff preview.
-#[napi(object)]
+#[napi(object, object_from_js = false)]
 pub struct EditFilePreview {
 	/// Display path as authored (after suffix recovery).
 	pub path:               String,
@@ -145,12 +145,12 @@ pub struct EditFilePreview {
 	/// Model-facing error text.
 	pub error:              Option<String>,
 	/// `create` | `update` | `delete`.
-	pub op:                 Option<String>,
+	pub op:                 Option<&'static str>,
 	pub rename:             Option<String>,
 }
 
 /// A batch of previews for one session generation.
-#[napi(object)]
+#[napi(object, object_from_js = false)]
 pub struct EditPreviewBatch {
 	/// Monotonically increasing per session.
 	pub generation: u32,
@@ -172,7 +172,7 @@ impl From<PreviewBatch> for EditPreviewBatch {
 					diff:               file.diff,
 					first_changed_line: file.first_changed_line,
 					error:              file.error,
-					op:                 file.op.map(|op| op.as_str().to_owned()),
+					op:                 file.op.map(|op| op.as_str()),
 					rename:             file.rename,
 				})
 				.collect(),
