@@ -219,8 +219,8 @@ fn relative_backup_tree(ctx: &Ctx, trees: &DestTrees, dir: &[u8], create: bool) 
 				} else {
 					// Above the anchor: its physical parent (a symlink-free path).
 					let here = ctx.fs.canonicalize(ctx.paths.resolve(cur.root()))?;
-					let parent = here.parent().ok_or_else(paths::loop_error)?.to_path_buf();
-					stack = vec![Tree::open(&ctx.fs, &parent, &TreeOpts::default())?];
+					let parent = here.parent().ok_or_else(paths::loop_error)?;
+					stack = vec![Tree::open(&ctx.fs, parent, &TreeOpts::default())?];
 				}
 				if let Some(p) = phys.as_mut() {
 					p.pop();
@@ -259,7 +259,7 @@ fn relative_backup_tree(ctx: &Ctx, trees: &DestTrees, dir: &[u8], create: bool) 
 			}
 			hops -= 1;
 			let target = cur.read_link(name)?;
-			let target_bytes = paths::path_bytes(&target).into_owned();
+			let target_bytes = paths::path_bytes(&target);
 			if paths::is_absolute_bytes(&target_bytes) || target.is_absolute() {
 				let mut abs = target;
 				for el in &remaining {
@@ -287,7 +287,7 @@ fn relative_backup_tree(ctx: &Ctx, trees: &DestTrees, dir: &[u8], create: bool) 
 /// operator-named tree (ownership walk from "/", `--confine-root`); the rest is
 /// created through it.
 fn absolute_backup_tree(ctx: &Ctx, host: PathBuf, create: bool) -> io::Result<Tree> {
-	let mut base = host.clone();
+	let mut base = host;
 	let mut missing = Vec::new();
 	while !ctx.fs.metadata(&base).is_ok_and(|m| m.is_dir()) {
 		let (Some(name), Some(parent)) = (base.file_name().map(ToOwned::to_owned), base.parent())
@@ -330,7 +330,8 @@ pub(crate) fn backup_path_with(
 			logger.rprintf(LogCode::Error, b"backup filename too long\n");
 			return None;
 		}
-		return bytes_path(&name).ok().map(|p| (trees.dest.clone(), p.to_path_buf()));
+		bytes_path(&name).ok()?;
+		return Some((trees.dest.clone(), PathBuf::from(paths::vec_os_lossy(name))));
 	};
 	if prefix.len() + name.len() >= MAXPATHLEN {
 		logger.rprintf(LogCode::Error, b"backup filename too long\n");
@@ -340,7 +341,8 @@ pub(crate) fn backup_path_with(
 	if !ctx.opts.dry_run && !copy_valid_path(ctx, trees, del, filters, &tree, &prefix, rel) {
 		return None;
 	}
-	bytes_path(&name).ok().map(|p| (tree, p.to_path_buf()))
+	bytes_path(&name).ok()?;
+	Some((tree, PathBuf::from(paths::vec_os_lossy(name))))
 }
 
 /// Makes sure every parent of `rel` exists as a directory below the backup tree,
@@ -508,7 +510,7 @@ pub(crate) fn make_backup_with(
 		if let Ok(bst) = tree.lstat(&bpath) {
 			let bmode = bst.mode();
 			let flags = del_for_flag(bmode) | DEL_FOR_BACKUP | DEL_RECURSE;
-			let bname = paths::path_bytes(&bpath).into_owned();
+			let bname = paths::path_bytes(&bpath);
 			let prefix = backup_dir_prefix(ctx).unwrap_or_default();
 			let place = Place { tree: &tree, prefix: &prefix };
 			if del.item(ctx, trees, filters, &place, &bname, bmode, flags) != DelResult::Deleted {
@@ -640,7 +642,8 @@ fn skips_unsafe_link(ctx: &Ctx, dest: &Tree, path: &Path, rel: &[u8], mode: u32)
 		return false;
 	}
 	let logger = &ctx.logger;
-	let target = dest.read_link(path).ok().map(|t| paths::path_bytes(&t).into_owned());
+	let link = dest.read_link(path).ok();
+	let target = link.as_deref().map(paths::path_bytes);
 	match target.filter(|t| !t.is_empty()) {
 		None => {
 			if logger.levels().info(Info::Symsafe) >= 1 {
