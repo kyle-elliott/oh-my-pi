@@ -863,8 +863,13 @@ fn parse_edge_line(line: &str, graph: &mut MermaidGraph, stack: &mut [MermaidSub
 		};
 		remaining = rest;
 
-		for source in &previous {
-			for target in &next {
+		// Both groups hold at least one id. The last edge from each source
+		// takes that source, and the very last edge takes the label.
+		let (last_target, targets) = next.split_last().expect("node group is never empty");
+		let last_source = previous.len() - 1;
+		let mut label = label;
+		for (index, source) in previous.into_iter().enumerate() {
+			for target in targets {
 				graph.edges.push(MermaidEdge {
 					source:          source.clone(),
 					target:          target.clone(),
@@ -874,6 +879,18 @@ fn parse_edge_line(line: &str, graph: &mut MermaidGraph, stack: &mut [MermaidSub
 					has_arrow_end:   arrow.has_arrow_end,
 				});
 			}
+			graph.edges.push(MermaidEdge {
+				source,
+				target: last_target.clone(),
+				label: if index == last_source {
+					label.take()
+				} else {
+					label.clone()
+				},
+				style: arrow.style,
+				has_arrow_start: arrow.has_arrow_start,
+				has_arrow_end: arrow.has_arrow_end,
+			});
 		}
 		previous = next;
 	}
