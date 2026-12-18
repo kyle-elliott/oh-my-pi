@@ -1485,7 +1485,7 @@ impl Filters {
 				self.parse_file(ListRef::Cvs, &path, rflags, 0, rd)?;
 			}
 		}
-		if let Some(env) = self.cfg.cvsignore_env.clone() {
+		if let Some(env) = self.cfg.cvsignore_env.take() {
 			self.parse_str(ListRef::Cvs, &env, rflags, 0, rd)?;
 		}
 		Ok(())
@@ -1495,15 +1495,15 @@ impl Filters {
 
 	/// Sets the absolute filter directory (always ending in `/`).
 	fn set_filter_dir(&mut self, dir: &[u8]) {
-		let joined = if dir.first() == Some(&b'/') {
-			dir.to_vec()
+		let joined: std::borrow::Cow<'_, [u8]> = if dir.first() == Some(&b'/') {
+			std::borrow::Cow::Borrowed(dir)
 		} else {
 			let mut buf = self.curr_dir.clone();
 			buf.push(b'/');
 			if buf.len() + dir.len() < MAXPATHLEN {
 				buf.extend_from_slice(dir);
 			}
-			buf
+			std::borrow::Cow::Owned(buf)
 		};
 		let mut d = paths::clean_fname(&joined, true);
 		if d.len() > 1 && d.ends_with(b"/.") {
@@ -1588,8 +1588,8 @@ impl Filters {
 		let Some(slot) = self.slots.get(index).and_then(Option::as_ref) else {
 			return Ok(false);
 		};
-		let (pattern, rflags) = (slot.pattern.clone(), slot.rflags);
-		let Some(full) = self.parse_merge_name(rflags, &pattern, 0) else {
+		let (pattern, rflags) = (&slot.pattern, slot.rflags);
+		let Some(full) = self.parse_merge_name(rflags, pattern, 0) else {
 			return Ok(false);
 		};
 		if full.first() != Some(&b'/') {
