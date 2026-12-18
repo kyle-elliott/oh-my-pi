@@ -754,12 +754,12 @@ impl Run<'_> {
 						);
 						return Err(self.die(&message));
 					};
-					let name = String::from_utf8_lossy(name).into_owned();
-					match self.host.var(&name).map(str::to_owned) {
+					let name = String::from_utf8_lossy(name);
+					match self.host.var(&name) {
 						Some(value) => {
-							let arg = start_arg(&mut args, &mut sep);
-							self.vmsg(&format!("expanding ${{{name}}} into {}\n", value.quote()));
-							arg.extend(value.as_bytes());
+							let message = format!("expanding ${{{name}}} into {}\n", value.quote());
+							start_arg(&mut args, &mut sep).extend(value.as_bytes());
+							self.vmsg(&message);
 						},
 						None => self.vmsg(&format!("replacing ${{{name}}} with empty string\n")),
 					}
