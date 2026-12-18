@@ -1224,10 +1224,11 @@ fn classify_stash(args: &[String]) -> Verdict {
 	let entry = scan(Sub::Stash, &args[1..])
 		.into_iter()
 		.filter_map(|arg| match arg {
-			Arg::Operand(operand) | Arg::Pathspec(operand) => Some(operand.to_owned()),
+			Arg::Operand(operand) | Arg::Pathspec(operand) => Some(operand),
 			Arg::Long(..) | Arg::Negated(_) | Arg::Short(_) => None,
 		})
-		.nth(entry_at);
+		.nth(entry_at)
+		.map(str::to_owned);
 	Verdict::Stash(Stash::Takes(op, entry))
 }
 
