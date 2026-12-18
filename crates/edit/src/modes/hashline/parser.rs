@@ -122,7 +122,10 @@ impl fmt::Display for ParseFailure {
 }
 impl From<ParseFailure> for EditError {
 	fn from(value: ParseFailure) -> Self {
-		Self::parse(value.to_string())
+		match value {
+			ParseFailure::InvalidAbsoluteRange(error) => Self::parse(error.message()),
+			ParseFailure::Other(message) => Self::parse(message),
+		}
 	}
 }
 
