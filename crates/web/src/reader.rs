@@ -420,16 +420,16 @@ pub struct Reader {
 
 impl Reader {
 	/// A reader configured by `options`.
-	pub fn new(options: Options) -> Self {
+	pub fn new(mut options: Options) -> Self {
 		let agents = if options.user_agents.is_empty() {
 			agent_ladder(options.now_ms).into()
 		} else {
-			options.user_agents.clone()
+			mem::take(&mut options.user_agents)
 		};
 		let context = sites::Context {
-			credentials: options.site_credentials.clone(),
+			credentials: mem::take(&mut options.site_credentials),
 			now_ms:      options.now_ms,
-			settings:    options.site_settings.clone(),
+			settings:    mem::take(&mut options.site_settings),
 			remote:      options.remote.clone(),
 			cache:       sites::Cache::default(),
 		};
@@ -622,7 +622,7 @@ impl Reader {
 		let url = if response.url.is_empty() {
 			self.target.clone()
 		} else {
-			response.url.clone()
+			response.url
 		};
 		let status = response.status;
 
@@ -835,12 +835,12 @@ impl Reader {
 			});
 		}
 		let passthrough =
-			|content: String, format: &'static str, strategy: &str, notes: Vec<String>| Page {
+			move |content: String, format: &'static str, strategy: &str, notes: Vec<String>| Page {
 				content,
 				format,
-				content_type: mime.clone(),
+				content_type: mime,
 				title: None,
-				url: url.clone(),
+				url,
 				strategy: strategy.to_owned(),
 				verdict: Verdict::Ok.as_str().to_owned(),
 				status,
@@ -976,7 +976,7 @@ impl Reader {
 		let url = if response.url.is_empty() {
 			probe.url().to_string()
 		} else {
-			response.url.clone()
+			response.url
 		};
 		let content_type = header(&response.headers, "content-type").unwrap_or_default();
 		let content_type_opt = (!content_type.is_empty()).then_some(content_type);
@@ -1145,19 +1145,19 @@ impl Reader {
 
 	fn on_browse(&mut self, response: Response, fallback: Output, remote: Option<String>) -> Step {
 		if response.status == 0 {
-			let error = response.error.unwrap_or_else(|| "no response".to_owned());
+			let error = response.error.as_deref().unwrap_or("no response");
 			return self.after_browse(
 				fallback,
 				format!("The headless browser failed: {error}"),
 				remote,
 			);
 		}
-		let url = if response.url.is_empty() {
-			self.target.clone()
+		let url: &str = if response.url.is_empty() {
+			&self.target
 		} else {
-			response.url.clone()
+			&response.url
 		};
-		let Ok(page_url) = Url::parse(&url) else {
+		let Ok(page_url) = Url::parse(url) else {
 			return self.after_browse(
 				fallback,
 				"The headless browser returned an invalid URL".to_owned(),
