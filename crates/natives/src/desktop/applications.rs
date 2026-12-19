@@ -131,9 +131,17 @@ fn resolve_by<'a>(
 		return unique(first, exact.next(), input).map(Some);
 	}
 	let folded = input.to_lowercase();
+	// `folded` holds no uppercase ASCII letter, so an ASCII name lowercases to
+	// it exactly when the two match ignoring ASCII case.
 	let mut named: Vec<&Application> = apps
 		.iter()
-		.filter(|app| app.name.to_lowercase() == folded)
+		.filter(|app| {
+			if app.name.is_ascii() {
+				app.name.eq_ignore_ascii_case(&folded)
+			} else {
+				app.name.to_lowercase() == folded
+			}
+		})
 		.collect();
 	// Only when no name matches as given does one that differs by invisible
 	// direction marks alone.
