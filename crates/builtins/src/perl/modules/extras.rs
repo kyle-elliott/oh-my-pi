@@ -634,17 +634,17 @@ impl HashLocks {
 /// Reject illegal reads, writes, and deletion of restricted hash entries.
 pub(in crate::perl) fn check_hash_access(interp: &mut Interp<'_>, hv: &Hv, key: &HKey, access: HashAccess) -> PResult<()> {
 	let Some(lock) = interp.modules.hash_locks.get(hv) else { return Ok(()); };
-	let error = if !matches!(access, HashAccess::Read) && let Some(message) = lock.read_only_container {
-		Some(message.to_owned())
+	let error: Option<std::borrow::Cow<'static, str>> = if !matches!(access, HashAccess::Read) && let Some(message) = lock.read_only_container {
+		Some(message.into())
 	} else if lock.restricted && !lock.legal.contains(key) {
 		let key = key.to_pstr();
 		let key = key.to_string_lossy();
 		Some(if matches!(access, HashAccess::Delete) { format!("Attempt to delete disallowed key '{key}' from a restricted hash") }
-			else { format!("Attempt to access disallowed key '{key}' in a restricted hash") })
+			else { format!("Attempt to access disallowed key '{key}' in a restricted hash") }.into())
 	} else if lock.readonly.contains(key) {
 		match access {
 			HashAccess::Write => Some("Modification of a read-only value attempted".into()),
-			HashAccess::Delete if lock.restricted => Some(format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy())),
+			HashAccess::Delete if lock.restricted => Some(format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()).into()),
 			_ => None,
 		}
 	} else { None };
@@ -654,10 +654,10 @@ pub(in crate::perl) fn check_hash_access(interp: &mut Interp<'_>, hv: &Hv, key: 
 /// A wholesale replacement cannot remove a restricted hash's readonly values.
 pub(in crate::perl) fn check_hash_clear(interp: &mut Interp<'_>, hv: &Hv) -> PResult<()> {
 	let Some(lock) = interp.modules.hash_locks.get(hv) else { return Ok(()); };
-	let message = if let Some(message) = lock.read_only_container { Some(message.to_owned()) }
+	let message: Option<std::borrow::Cow<'static, str>> = if let Some(message) = lock.read_only_container { Some(message.into()) }
 	else if lock.restricted {
 		hv.entries().keys().find(|key| lock.readonly.contains(*key))
-			.map(|key| format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()))
+			.map(|key| format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()).into())
 	} else { None };
 	match message { Some(message) => Err(interp.die_msg(message)), None => Ok(()) }
 }

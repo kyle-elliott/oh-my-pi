@@ -600,7 +600,7 @@ impl<'h> Interp<'h> {
 	}
 
 	/// Construct a Perl exception with location and invoke `$SIG{__DIE__}`.
-	pub fn die_msg(&mut self, msg: impl Into<String>) -> Flow { self.die_value(Value::str(&msg.into())) }
+	pub fn die_msg(&mut self, msg: impl AsRef<str>) -> Flow { self.die_value(Value::str(msg.as_ref())) }
 
 	/// Throw an exception without stringifying reference values.
 	pub fn die_value(&mut self, v: Value) -> Flow {
