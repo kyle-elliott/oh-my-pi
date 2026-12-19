@@ -343,9 +343,7 @@ fn scan_options(argv: &[OsString]) -> Option<Found> {
 		if bytes.as_ref() == b"--" || bytes.len() < 2 || bytes[0] != b'-' {
 			return None;
 		}
-		let next = argv
-			.get(index + 1)
-			.map(|word| os_bytes_lossy(word).into_owned());
+		let next = argv.get(index + 1).map(|word| os_bytes_lossy(word));
 		if let Some(long) = bytes.strip_prefix(b"--") {
 			let (name, value) = match memchr::memchr(b'=', long) {
 				Some(eq) => (&long[..eq], Some(&long[eq + 1..])),
@@ -355,7 +353,7 @@ fn scan_options(argv: &[OsString]) -> Option<Found> {
 				Some((options::SPLIT_STRING, _)) => {
 					let (string, words) = match value {
 						Some(value) => (value.to_vec(), 1),
-						None => (next?, 2),
+						None => (next?.into_owned(), 2),
 					};
 					let found = SplitString { index, words, prefix: None, string, debug };
 					return Some(Found::SplitString(found));
@@ -372,7 +370,7 @@ fn scan_options(argv: &[OsString]) -> Option<Found> {
 			match c {
 				b'S' => {
 					let (string, words) = if rest.is_empty() {
-						(next?, 2)
+						(next?.into_owned(), 2)
 					} else {
 						(rest.to_vec(), 1)
 					};
