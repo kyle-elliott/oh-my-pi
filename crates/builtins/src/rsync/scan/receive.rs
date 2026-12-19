@@ -38,7 +38,7 @@ fn local_name(ic: Option<&Iconv>, name: &[u8]) -> Vec<u8> {
 
 /// Receiver of the sender's file lists.
 pub(crate) struct FlistReceiver {
-	ctx: Ctx,
+	ctx: Arc<Ctx>,
 	dec: FlistDecoder,
 	ids: IdLists,
 	filters: Option<Arc<Mutex<Filters>>>,
@@ -71,7 +71,7 @@ impl FlistReceiver {
 		let mut acls = AclReceiver::new(ctx.acl_opts, max_alloc);
 		acls.set_role(ctx.logger.role());
 		Self {
-			ctx: ctx.clone(),
+			ctx: Arc::new(ctx.clone()),
 			dec,
 			ids,
 			filters,
@@ -208,7 +208,7 @@ impl FlistReceiver {
 	}
 
 	fn recv_list(&mut self, input: &mut MuxReader, flists: &Flists, dir_idx: Option<usize>) -> Result<(), RsyncError> {
-		let ctx = self.ctx.clone();
+		let ctx = Arc::clone(&self.ctx);
 		let o = Arc::clone(&ctx.opts);
 		let logger = ctx.logger.clone();
 		let proto = ctx.proto;
