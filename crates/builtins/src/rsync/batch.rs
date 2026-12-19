@@ -335,7 +335,7 @@ pub(crate) fn shell_script(
 	let last = cooked.last().cloned().unwrap_or_default();
 	let hostspec = crate::rsync::operands::files_from_hostspec(&bytes_os_lossy(&last), is_local_vfs);
 	let dest = match hostspec {
-		Some((_, path)) => os_bytes_lossy(&path).into_owned(),
+		Some((_, path)) => path.into_encoded_bytes(),
 		None => last,
 	};
 	write_opt(&mut out, b"${1:-", None);

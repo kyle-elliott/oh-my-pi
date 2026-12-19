@@ -158,12 +158,12 @@ fn open_socket_out(
 					format!("connection via http proxy {} port {}\n", proxy.host, proxy.port);
 				logger.rprintf(LogCode::Info, line.as_bytes());
 			}
-			(proxy.host.clone(), proxy.port.clone())
+			(proxy.host.as_str(), std::borrow::Cow::Borrowed(proxy.port.as_str()))
 		}
-		None => (cfg.host.to_owned(), cfg.port.to_string()),
+		None => (cfg.host, std::borrow::Cow::Owned(cfg.port.to_string())),
 	};
 	let family = sock::family(cfg.af_hint);
-	let addrs = sock::resolve(Some(&host), Some(&service), family, false).map_err(|code| {
+	let addrs = sock::resolve(Some(host), Some(&service), family, false).map_err(|code| {
 		socket_failure_msg(format!("rsync: getaddrinfo: {host} {service}: {}", sock::gai_text(code)))
 	})?;
 

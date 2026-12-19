@@ -573,8 +573,8 @@ fn glob_match(fs: &omp_vfs::BlockingFs, cwd: &Path, arg: &[u8], mut prefix: Vec<
 		let Ok(dir) = fs.read_dir(local_path(cwd, &prefix)) else { return };
 		for entry in dir.flatten() {
 			let name = entry.file_name();
-			let name = crate::host::os_bytes_lossy(&name).into_owned();
-			if name == b"." || name == b".." {
+			let name = crate::host::os_bytes_lossy(&name);
+			if *name == *b"." || *name == *b".." {
 				continue;
 			}
 			if !crate::rsync::wildmatch::wildmatch(part, &name) {

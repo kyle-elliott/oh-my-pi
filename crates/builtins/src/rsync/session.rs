@@ -1499,7 +1499,7 @@ fn connect_remote(
 				};
 				transport::spawn_shell(&io.child, &cfg, Arc::clone(&io.cancel))?
 			} else {
-				let bind = opts.bind_address.as_deref().map(|s| s.to_string_lossy().into_owned());
+				let bind = opts.bind_address.as_deref().map(OsStr::to_string_lossy);
 				let sockopts = opts.sockopts.as_deref().map(|s| s.to_string_lossy().into_owned());
 				let tcfg = TcpConfig {
 					host,

@@ -256,7 +256,7 @@ pub(crate) fn parse_operands(
 	let (user, host) = split_user(&machine);
 
 	let remote = if daemon && !cfg.shell_cmd {
-		let module_path = remote_args.first().map(|a| os_bytes_lossy(a).into_owned());
+		let module_path = remote_args.first().map(|a| os_bytes_lossy(a));
 		if module_path.as_deref().and_then(<[u8]>::first) == Some(&b'/') {
 			return Err(RsyncError::new(
 				RERR_STARTCLIENT,
