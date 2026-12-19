@@ -1022,9 +1022,8 @@ fn trim_sgr0(
 		&& !result.is_empty()
 	{
 		let j = result.len();
-		let mut tmp = end.clone();
-		chop_out(&mut tmp, i, j);
-		result = tmp;
+		chop_out(&mut end, i, j);
+		result = end;
 	}
 	(result != sgr0).then_some(result)
 }
