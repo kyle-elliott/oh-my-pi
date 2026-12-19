@@ -390,8 +390,9 @@ impl EnvDiff {
 	}
 
 	fn load(gzenv: &str) -> Outcome<Self> {
-		let value = gzenv_decode(gzenv)?;
-		Ok(Self { prev: string_map(value.get("p"))?, next: string_map(value.get("n"))? })
+		let mut value = gzenv_decode(gzenv)?;
+		let mut take = |key: &str| value.get_mut(key).map(Value::take);
+		Ok(Self { prev: string_map(take("p"))?, next: string_map(take("n"))? })
 	}
 
 	fn serialize(&self) -> String {
@@ -508,7 +509,7 @@ fn gzenv_decode(gzenv: &str) -> Outcome<Value> {
 
 /// The JSON object `value` as an environment; a missing or `null` object is
 /// empty, a `null` value an empty string.
-fn string_map(value: Option<&Value>) -> Outcome<Env> {
+fn string_map(value: Option<Value>) -> Outcome<Env> {
 	let wrong = || "unmarshal() json parsing: not a map of strings".to_owned();
 	let mut env = Env::new();
 	match value {
@@ -516,11 +517,11 @@ fn string_map(value: Option<&Value>) -> Outcome<Env> {
 		Some(Value::Object(map)) => {
 			for (key, value) in map {
 				let value = match value {
-					Value::String(value) => value.clone(),
+					Value::String(value) => value,
 					Value::Null => String::new(),
 					_ => return Err(wrong()),
 				};
-				env.insert(key.clone(), value);
+				env.insert(key, value);
 			}
 		},
 		Some(_) => return Err(wrong()),
@@ -1303,7 +1304,7 @@ impl Run<'_> {
 		}
 		let dumped = std::fs::read(&dump).map_err(|err| os_error(&err))?;
 		let value: Value = serde_json::from_slice(&dumped).map_err(|err| err.to_string())?;
-		string_map(Some(&value))
+		string_map(Some(value))
 	}
 
 	/// The environment before the loaded `.envrc` applied.
@@ -1885,7 +1886,7 @@ impl Run<'_> {
 				.filter_map(|entry| String::from_utf8_lossy(entry).split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
 				.collect()
 		} else {
-			string_map(Some(&gzenv_decode(&String::from_utf8_lossy(&dumped))?))?
+			string_map(Some(gzenv_decode(&String::from_utf8_lossy(&dumped))?))?
 		};
 		let diff = EnvDiff::between(&self.env, &env);
 		let mut text = Shell::Bash.export(&diff.changes())?;
