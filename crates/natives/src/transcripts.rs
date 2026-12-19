@@ -1179,7 +1179,12 @@ fn trimmed(text: Cow<'_, str>) -> Cow<'_, str> {
 	match text {
 		Cow::Borrowed(text) => Cow::Borrowed(text.trim()),
 		Cow::Owned(text) if text.trim().len() == text.len() => Cow::Owned(text),
-		Cow::Owned(text) => Cow::Owned(text.trim().to_owned()),
+		Cow::Owned(mut text) => {
+			text.truncate(text.trim_end().len());
+			let lead = text.len() - text.trim_start().len();
+			text.drain(..lead);
+			Cow::Owned(text)
+		},
 	}
 }
 
