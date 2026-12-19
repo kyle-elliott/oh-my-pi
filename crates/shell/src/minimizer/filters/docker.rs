@@ -366,21 +366,19 @@ fn format_k8s_ports(ports: Option<&Vec<Value>>) -> String {
 	let parts: Vec<String> = ports
 		.iter()
 		.map(|p| {
-			let port = p
-				.get("port")
-				.and_then(serde_json::Value::as_i64)
-				.map_or_else(|| "?".to_string(), |v| v.to_string());
+			let mut port_buf = NumBuffer::new();
+			let port = match p.get("port").and_then(serde_json::Value::as_i64) {
+				Some(v) => v.format_into(&mut port_buf),
+				None => "?",
+			};
 			let proto = p.get("protocol").and_then(|v| v.as_str()).unwrap_or("TCP");
 			let node_port = p.get("nodePort").and_then(serde_json::Value::as_i64);
 			let target_port = p.get("targetPort");
-			let target = target_port
-				.and_then(serde_json::Value::as_i64)
-				.map(|v| v.to_string())
-				.or_else(|| {
-					target_port
-						.and_then(|v| v.as_str())
-						.map(std::string::ToString::to_string)
-				});
+			let mut target_buf = NumBuffer::new();
+			let target = match target_port.and_then(serde_json::Value::as_i64) {
+				Some(v) => Some(v.format_into(&mut target_buf)),
+				None => target_port.and_then(|v| v.as_str()),
+			};
 			match (target, node_port) {
 				(Some(t), Some(np)) => format!("{port}/{t}:{np}->{port}/{proto}"),
 				(Some(t), None) => format!("{port}/{t}:{port}/{proto}"),
