@@ -179,7 +179,12 @@ impl Context {
 		}
 		String::from_utf8(stdout)
 			.context("native command stdout was not UTF-8")
-			.map(|output| output.trim().to_owned())
+			.map(|mut output| {
+				output.truncate(output.trim_end().len());
+				let lead = output.len() - output.trim_start().len();
+				output.drain(..lead);
+				output
+			})
 	}
 }
 
