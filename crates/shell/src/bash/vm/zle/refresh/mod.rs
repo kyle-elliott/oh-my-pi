@@ -22,7 +22,7 @@ mod line;
 #[cfg(test)]
 mod tests;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, io::Write as _};
 
 use bstr::BString;
 
@@ -600,7 +600,7 @@ pub fn output_highlight(atr: Zattr) -> Vec<u8> {
 					.as_bytes(),
 			);
 		} else if colour > 7 {
-			out.extend_from_slice(colour.to_string().as_bytes());
+			let _ = write!(out, "{colour}");
 		} else {
 			out.extend_from_slice(ANSI_COLOURS[colour as usize].as_bytes());
 		}
