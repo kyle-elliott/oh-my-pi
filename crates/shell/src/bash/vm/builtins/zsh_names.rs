@@ -18,6 +18,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BStr, BString, ByteSlice};
 use strum::IntoEnumIterator;
 
@@ -835,11 +837,13 @@ fn print_func(
 	// `-x N` re-prints the definition with N spaces per level (zsh
 	// `text_expand_tabs`); text that does not parse keeps its tabs
 	// expanded line by line.
-	let text = if expand == 0 {
-		source.to_vec()
+	let text: Cow<'_, [u8]> = if expand == 0 {
+		Cow::Borrowed(source)
 	} else {
-		crate::bash::syntax::zsh::reindent_function(name, source, expand)
-			.unwrap_or_else(|| expand_text(source, expand))
+		Cow::Owned(
+			crate::bash::syntax::zsh::reindent_function(name, source, expand)
+				.unwrap_or_else(|| expand_text(source, expand)),
+		)
 	};
 	// zsh `printshfuncnode`: the name through `quotedzputs`, then ` () {`,
 	// `# traced` for a traced function, the body.
@@ -1704,7 +1708,8 @@ fn print_if_link(ctx: &Ctx<'_, '_>, s: &[u8], all: bool, out: &mut Vec<u8>) -> R
 			return Ok(());
 		}
 		out.extend_from_slice(&xbuf);
-		start = BString::from(&xbuf[1..]);
+		xbuf.remove(0);
+		start = BString::from(xbuf);
 	}
 }
 

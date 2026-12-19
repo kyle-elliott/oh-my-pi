@@ -2549,9 +2549,8 @@ fn zmodload_auto(
 		flags |= REMOVE;
 		t.autofeatures(msgs, Some(nam), None, args, fchar, flags)
 	} else {
-		let module = args[0].clone();
 		let feats = if args.len() > 1 { &args[1..] } else { args };
-		t.autofeatures(msgs, Some(nam), Some(&module), feats, fchar, flags)
+		t.autofeatures(msgs, Some(nam), Some(&args[0]), feats, fchar, flags)
 	}
 }
 
@@ -2702,7 +2701,7 @@ fn zmodload_features(
 			}
 			return Ok(1);
 		};
-		let enables = t.mods[i].enables.clone();
+		let enables = &t.mods[i].enables;
 		let on = |fi: usize| enables.get(fi).copied().unwrap_or(false);
 		for (iarg, a) in args.iter().enumerate() {
 			let want = match a.first() {
