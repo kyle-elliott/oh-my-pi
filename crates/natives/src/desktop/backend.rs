@@ -25,12 +25,21 @@ use super::{
 /// same rule.
 pub(crate) fn native_action_name(action: &str) -> String {
 	let action = action.trim();
-	match action.to_ascii_lowercase().as_str() {
-		"press" => "AXPress".to_owned(),
-		"raise" => "AXRaise".to_owned(),
-		"showmenu" | "show_menu" => "AXShowMenu".to_owned(),
-		lower if lower.starts_with("ax") => format!("AX{}", &action[2..]),
-		_ => format!("AX{action}"),
+	let is = |name: &str| action.eq_ignore_ascii_case(name);
+	if is("press") {
+		"AXPress".to_owned()
+	} else if is("raise") {
+		"AXRaise".to_owned()
+	} else if is("showmenu") || is("show_menu") {
+		"AXShowMenu".to_owned()
+	} else if action
+		.as_bytes()
+		.get(..2)
+		.is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"ax"))
+	{
+		format!("AX{}", &action[2..])
+	} else {
+		format!("AX{action}")
 	}
 }
 
