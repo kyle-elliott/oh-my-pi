@@ -2565,6 +2565,19 @@ pub fn scope_func(
 	})
 }
 
+/// Whether scope `i` of `vp` is a function's (not a temporary
+/// environment): [`scope_func`] without copying the name.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn scope_has_func(
+	store: &mut dyn StateStore,
+	vp: &Vproc,
+	i: usize,
+) -> Result<bool, StoreError> {
+	scope_is_func(store, vp, scope_in(vp, i))
+}
+
 /// The zsh call state scope `i` of `vp` holds, copied.
 ///
 /// # Errors

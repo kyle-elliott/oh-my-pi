@@ -4162,7 +4162,7 @@ fn func_binds(
 	name: &[u8],
 ) -> Result<bool, StoreError> {
 	for i in 0..state::scope_count(root, vp) {
-		if state::scope_func(store, vp, i)?.is_some() && state::scope_binds(store, vp, i, name)? {
+		if state::scope_has_func(store, vp, i)? && state::scope_binds(store, vp, i, name)? {
 			return Ok(true);
 		}
 	}

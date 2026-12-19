@@ -81,7 +81,7 @@ pub fn emit_assignment_at(
 			Level::Dynamic => state::binding_scope(&k.root, cx.store, vp, name)?,
 		};
 		let scope = if let Some(index) = scope {
-			if state::scope_func(cx.store, vp, index)?.is_some() {
+			if state::scope_has_func(cx.store, vp, index)? {
 				AssignScope::Local
 			} else {
 				AssignScope::Env
@@ -456,8 +456,7 @@ fn drop_nameref(
 /// `name`.
 fn func_binds(k: &Kernel, cx: &mut Cx<'_>, vp: &Vproc, name: &[u8]) -> Result<bool, StoreError> {
 	for i in 0..state::scope_count(&k.root, vp) {
-		if state::scope_binds(cx.store, vp, i, name)? && state::scope_func(cx.store, vp, i)?.is_some()
-		{
+		if state::scope_binds(cx.store, vp, i, name)? && state::scope_has_func(cx.store, vp, i)? {
 			return Ok(true);
 		}
 	}
