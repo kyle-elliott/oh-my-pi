@@ -2770,42 +2770,50 @@ pub(super) fn admonition_kind(el: &Element) -> Option<&'static str> {
 /// Whether alt text describes nothing: a generic word, a file name, a
 /// separator bar or bare punctuation.
 fn is_decorative_alt(alt: &str) -> bool {
-	let lower = alt.to_lowercase();
-	if matches!(
-		lower.as_str(),
-		"image"
-			| "img"
-			| "photo"
-			| "picture"
-			| "icon"
-			| "logo"
-			| "screenshot"
-			| "graphic"
-			| "thumbnail"
-			| "placeholder"
-			| "spacer"
-	) || !alt.chars().any(char::is_alphanumeric)
+	// Words compare ignoring ASCII case, which is lowercasing unless the alt
+	// holds a character lowercasing into ASCII.
+	let lower;
+	let folded = if crate::lowercases_into_ascii(alt) {
+		lower = alt.to_lowercase();
+		lower.as_str()
+	} else {
+		alt
+	};
+	let one_of =
+		|text: &str, words: &[&str]| words.iter().any(|word| text.eq_ignore_ascii_case(word));
+	if one_of(folded, &[
+		"image",
+		"img",
+		"photo",
+		"picture",
+		"icon",
+		"logo",
+		"screenshot",
+		"graphic",
+		"thumbnail",
+		"placeholder",
+		"spacer",
+	]) || !alt.chars().any(char::is_alphanumeric)
 		|| ["--", "==", "__", "**"]
 			.iter()
 			.any(|rule| alt.starts_with(rule) || alt.ends_with(rule))
-		|| lower
+		|| folded
 			.split(|ch: char| !ch.is_alphanumeric())
-			.any(|word| matches!(word, "separator" | "divider" | "spacer"))
-		|| lower
+			.any(|word| one_of(word, &["separator", "divider", "spacer"]))
+		|| folded
 			.split(|ch: char| !ch.is_alphanumeric())
 			.rfind(|word| !word.is_empty())
-			.is_some_and(|word| matches!(word, "logo" | "icon" | "avatar"))
+			.is_some_and(|word| one_of(word, &["logo", "icon", "avatar"]))
 	{
 		return true;
 	}
 	if alt.contains(char::is_whitespace) {
 		return false;
 	}
-	lower.rsplit_once('.').is_some_and(|(_, extension)| {
-		matches!(
-			extension,
-			"png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "avif" | "bmp" | "ico" | "tif" | "tiff"
-		)
+	folded.rsplit_once('.').is_some_and(|(_, extension)| {
+		one_of(extension, &[
+			"png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "bmp", "ico", "tif", "tiff",
+		])
 	}) || (alt.contains('_')
 		&& alt
 			.chars()
