@@ -4,6 +4,7 @@
 #[path = "semantic_tests.rs"]
 mod semantic_tests;
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet, hash_map::Entry},
 	fmt::{NumBuffer, Write},
 	sync::Arc,
@@ -3477,11 +3478,11 @@ fn tail_count(s: Simple<'_>) -> Option<u32> {
 		_ => None,
 	}
 }
-fn original_heredoc(
-	context: &Context<'_>,
+fn original_heredoc<'a>(
+	context: &Context<'a>,
 	span: Option<Span>,
-	doc: HereDoc<'_>,
-) -> (String, Option<Span>) {
+	doc: HereDoc<'a>,
+) -> (Cow<'a, str>, Option<Span>) {
 	if let Some(span) = span
 		&& let Some([start, end]) = context.map.bytes(span)
 	{
@@ -3497,10 +3498,10 @@ fn original_heredoc(
 			.unwrap_or(context.bytes.len());
 		if let Some(bytes) = context.bytes.get(start..stop) {
 			let full = Span::new(span.lo, span.hi.saturating_add((stop - end) as u32));
-			return (String::from_utf8_lossy(bytes).into_owned(), Some(full));
+			return (String::from_utf8_lossy(bytes), Some(full));
 		}
 	}
-	(String::from_utf8_lossy(doc.text()).into_owned(), None)
+	(String::from_utf8_lossy(doc.text()), None)
 }
 /// Each word's literal value; empty where it expands at run time.
 fn literal_words(simple: Simple<'_>) -> Vec<String> {
