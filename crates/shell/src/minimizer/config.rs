@@ -6,6 +6,7 @@
 //! file.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	fs,
 	path::{Path, PathBuf},
@@ -194,11 +195,11 @@ impl MinimizerConfig {
 		if !self.enabled {
 			return false;
 		}
-		let key = program.to_lowercase();
-		if self.except.contains(&key) {
+		let key = lowercase_key(program);
+		if self.except.contains(&*key) {
 			return false;
 		}
-		if !self.only.is_empty() && !self.only.contains(&key) {
+		if !self.only.is_empty() && !self.only.contains(&*key) {
 			return false;
 		}
 		true
@@ -283,6 +284,19 @@ fn resolve_legacy_filters(option: Option<bool>, env_value: Option<&str>) -> bool
 		None => env_value.is_some_and(|raw| {
 			matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
 		}),
+	}
+}
+
+/// `program.to_lowercase()`, borrowed when `program` is already lowercase
+/// ASCII.
+fn lowercase_key(program: &str) -> Cow<'_, str> {
+	if program
+		.bytes()
+		.any(|byte| !byte.is_ascii() || byte.is_ascii_uppercase())
+	{
+		Cow::Owned(program.to_lowercase())
+	} else {
+		Cow::Borrowed(program)
 	}
 }
 
