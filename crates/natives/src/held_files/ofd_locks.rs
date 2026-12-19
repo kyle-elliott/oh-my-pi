@@ -271,14 +271,11 @@ fn posix_locked_inodes(proc_self: &Path) -> PosixHeld {
 		let Ok(entry) = entry else {
 			return PosixHeld::All;
 		};
-		let Some(fd) = entry
-			.file_name()
-			.to_str()
-			.and_then(|name| name.parse::<c_int>().ok())
-		else {
+		let name = entry.file_name();
+		let Some(fd) = name.to_str().and_then(|name| name.parse::<c_int>().ok()) else {
 			continue;
 		};
-		let info = match std::fs::read_to_string(proc_self.join("fdinfo").join(fd.to_string())) {
+		let info = match std::fs::read_to_string(proc_self.join("fdinfo").join(&name)) {
 			Ok(info) => Some(info),
 			// The descriptor closed, which released its POSIX locks.
 			Err(error) if error.kind() == ErrorKind::NotFound => continue,
