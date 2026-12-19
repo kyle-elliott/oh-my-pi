@@ -342,7 +342,7 @@ fn lsmaps(kms: &Keymaps, args: &[BString], long: bool, rep: &mut Report) -> i32 
 	let mut ret = 0;
 	if args.is_empty() {
 		for name in kms.sorted_names() {
-			listmap(kms, &name, long, rep);
+			listmap(kms, name, long, rep);
 		}
 	} else {
 		for a in args {
