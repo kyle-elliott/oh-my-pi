@@ -476,7 +476,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 
 	/// [`Self::pattern`], borrowed from the IR for a [`Word::fixed`] word
 	/// of one unquoted part (`${s##*/}`, `[[ $x == *7 ]]`).
-	fn pattern_text<'w>(&mut self, unit: &Arc<Unit>, w: &'w Word) -> X<Cow<'w, [u8]>> {
+	pub fn pattern_text<'w>(&mut self, unit: &Arc<Unit>, w: &'w Word) -> X<Cow<'w, [u8]>> {
 		if w.fixed {
 			return Ok(fixed_pattern(w));
 		}

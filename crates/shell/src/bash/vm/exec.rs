@@ -3952,7 +3952,7 @@ fn zsh_case_hit(
 ) -> Result<bool, Flow> {
 	let hit = expanding(k, vp, cx, Slot::Words, record, line, |ex| {
 		for &w in pats {
-			let text = ex.pattern(unit, &unit.words[w as usize])?;
+			let text = ex.pattern_text(unit, &unit.words[w as usize])?;
 			let prog =
 				super::zsh::zpattern::compile(ex, &text, crate::bash::pattern::zsh::PatFlags::NONE)?;
 			if super::zsh::zpattern::matches(ex, &prog, subject)? {
@@ -3979,7 +3979,7 @@ fn bash_case_hit(
 	let patterns = expanding(k, vp, cx, Slot::Words, record, line, |ex| {
 		let mut out = Vec::with_capacity(pats.len());
 		for &w in pats {
-			out.push(ex.pattern(unit, &unit.words[w as usize])?);
+			out.push(ex.pattern_text(unit, &unit.words[w as usize])?);
 		}
 		Ok(out)
 	})?;
