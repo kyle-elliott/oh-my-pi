@@ -205,7 +205,7 @@ impl Interp<'_> {
 		let mut value = self.read_sv(&invocant)?;
 		// pp_method: a string naming no package but a glob with an IO slot is that filehandle (`STDOUT->autoflush`).
 		if let Value::Str(name) = &value && !name.is_empty() {
-			let name = name.to_string_lossy().into_owned();
+			let name = name.to_string_lossy();
 			if !self.has_package(name.strip_prefix("::").unwrap_or(&name))
 				&& let Some(gv) = self.find_glob(&name) && gv.io.borrow().is_some() {
 				value = Value::Ref(Ref::Glob(gv));
@@ -213,18 +213,17 @@ impl Interp<'_> {
 			}
 		}
 		let class = match &value {
-			Value::Glob(_) => Ok(Rc::from("IO::File")),
-			Value::Ref(r @ (Ref::Io(_) | Ref::Glob(_))) => Ok(r.blessed().unwrap_or_else(|| Rc::from("IO::File"))),
-			Value::Ref(r) => r.blessed().ok_or_else(|| format!("Can't call method \"{method}\" on unblessed reference")),
+			Value::Glob(_) => Ok(self.normalize_class("IO::File")),
+			Value::Ref(r @ (Ref::Io(_) | Ref::Glob(_))) => Ok(r.blessed().map_or_else(|| self.normalize_class("IO::File"), |c| self.normalize_class(&c))),
+			Value::Ref(r) => r.blessed().map(|c| self.normalize_class(&c)).ok_or_else(|| format!("Can't call method \"{method}\" on unblessed reference")),
 			Value::Undef => Err(format!("Can't call method \"{method}\" on an undefined value")),
 			v => {
 				let name = v.to_pstr();
 				if name.is_empty() { Err(format!("Can't call method \"{method}\" without a package or object reference")) }
-				else { Ok(Rc::from(name.to_string_lossy().as_ref())) }
+				else { Ok(self.normalize_class(&name.to_string_lossy())) }
 			}
 		};
 		let class = class.map_err(|msg| self.die_msg(msg))?;
-		let class = self.normalize_class(&class);
 		if matches!(method, "next::method" | "next::can" | "maybe::next::method") {
 			return self.next_method(invocant, &class, method, args, cx);
 		}
@@ -238,8 +237,12 @@ impl Interp<'_> {
 		if matches!(name, "import" | "unimport") { return Ok(Ret::no_value(cx)); }
 		if name != "AUTOLOAD"
 			&& let Some(cv) = self.method_lookup(&start, "AUTOLOAD", super_).map_err(|err| self.die_msg(err))? {
-			let package = cv.name.borrow().as_deref().and_then(|n| n.rsplit_once("::")).map_or_else(|| cv.pkg.clone(), |(pkg, _)| Rc::from(pkg));
-			self.sv(&format!("{package}::AUTOLOAD")).replace(Value::str(&format!("{start}::{name}")));
+			let var = {
+				let sub_name = cv.name.borrow();
+				let package = sub_name.as_deref().and_then(|n| n.rsplit_once("::")).map_or(&*cv.pkg, |(pkg, _)| pkg);
+				format!("{package}::AUTOLOAD")
+			};
+			self.sv(&var).replace(Value::str(&format!("{start}::{name}")));
 			args.insert(0, invocant);
 			return self.call_sub(&cv, args, cx);
 		}
