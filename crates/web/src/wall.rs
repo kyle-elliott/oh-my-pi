@@ -143,11 +143,19 @@ pub fn is_block_page(text: &str) -> bool {
 	if !chars_at_most(text, BLOCK_PAGE_MAX_CHARS) {
 		return false;
 	}
-	let lower = text.to_lowercase();
+	let lower;
+	let text = if crate::lowercases_into_ascii(text) {
+		lower = text.to_lowercase();
+		lower.as_str()
+	} else {
+		text
+	};
 	BLOCK_PAGE_PHRASES
 		.iter()
-		.any(|(phrase, _)| lower.contains(phrase))
-		|| JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+		.any(|(phrase, _)| crate::contains_ignore_ascii_case(text, phrase))
+		|| JS_GATE_PHRASES
+			.iter()
+			.any(|phrase| crate::contains_ignore_ascii_case(text, phrase))
 }
 
 /// Judge a rendered page: a wall's block page, a script shell, nothing, or
