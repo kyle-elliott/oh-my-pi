@@ -2584,7 +2584,7 @@ fn is_code_like(el: &Element, nodes: &[Node]) -> bool {
 pub(super) fn is_gutter(el: &Element) -> bool {
 	el.attr("class").is_some_and(|class| {
 		class.split_ascii_whitespace().any(|token| {
-			let token = token.to_ascii_lowercase();
+			let token = token.as_bytes();
 			[
 				"line-number",
 				"linenumber",
@@ -2598,10 +2598,11 @@ pub(super) fn is_gutter(el: &Element) -> bool {
 			]
 			.iter()
 			.any(|name| {
-				token == *name
-					|| token
-						.strip_suffix(name)
-						.is_some_and(|rest| rest.ends_with(['-', '_']))
+				let name = name.as_bytes();
+				token.eq_ignore_ascii_case(name)
+					|| token.len() > name.len()
+						&& token[token.len() - name.len()..].eq_ignore_ascii_case(name)
+						&& matches!(token[token.len() - name.len() - 1], b'-' | b'_')
 			})
 		})
 	})
