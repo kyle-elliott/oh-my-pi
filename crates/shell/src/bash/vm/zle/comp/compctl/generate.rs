@@ -1427,8 +1427,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				return Ok(ret);
 			}
 		}
-		if let Some(cs) = self.cmdstr.clone()
-			&& cs.first() == Some(&EQUALS)
+		if self.cmdstr.as_ref().is_some_and(|cs| cs.first() == Some(&EQUALS))
+			&& let Some(cs) = self.cmdstr.clone()
 			&& let Some(p) = self.findcmd(&cs[1..])?
 		{
 			self.cmdstr = Some(p);
