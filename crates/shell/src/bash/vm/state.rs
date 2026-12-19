@@ -1325,9 +1325,9 @@ pub enum VarEdit<'e> {
 	/// clears [`Attrs::INVISIBLE`].
 	Insert {
 		/// The key (absent; a present one takes the value in place).
-		key:     &'e [u8],
+		key:     BString,
 		/// Its value.
-		value:   &'e [u8],
+		value:   BString,
 		/// The zsh hash table's bucket count.
 		buckets: usize,
 	},
@@ -1373,7 +1373,7 @@ impl VarEdit<'_> {
 			Self::Insert { key, value, buckets } => {
 				var.attrs = var.attrs.without(Attrs::INVISIBLE);
 				if let VarValue::Assoc(items) = &mut var.value {
-					items.insert_front(buckets, BString::from(key), BString::from(value));
+					items.insert_front(buckets, key, value);
 				}
 			},
 		}
@@ -1437,7 +1437,7 @@ enum Fast<'e> {
 
 /// The fine-grained store change for `edit` of `cur`, when its attributes
 /// stay and its shape fits; `None`: the whole variable is rewritten.
-fn fast_edit<'e>(edit: &VarEdit<'e>, cur: &Var) -> Option<Fast<'e>> {
+fn fast_edit<'a, 'e: 'a>(edit: &'a VarEdit<'e>, cur: &Var) -> Option<Fast<'a>> {
 	if cur.attrs.contains(Attrs::INVISIBLE) {
 		return None;
 	}
@@ -1459,7 +1459,7 @@ fn fast_edit<'e>(edit: &VarEdit<'e>, cur: &Var) -> Option<Fast<'e>> {
 			};
 		},
 		VarEdit::Replace(_) | VarEdit::AddAttrs(_) => return None,
-		VarEdit::Insert { key, value, buckets } => {
+		VarEdit::Insert { ref key, ref value, buckets } => {
 			return match &cur.value {
 				VarValue::Assoc(_) => Some(Fast::Insert(key, value, buckets)),
 				_ => Some(Fast::Nothing),
@@ -1516,7 +1516,7 @@ impl Seen {
 
 /// The store change for `edit` of a variable showing `seen`, when it needs
 /// none of the old value (as [`fast_edit`] decides).
-const fn seen_edit<'e>(edit: &VarEdit<'e>, seen: Seen) -> Option<Fast<'e>> {
+fn seen_edit<'a, 'e: 'a>(edit: &'a VarEdit<'e>, seen: Seen) -> Option<Fast<'a>> {
 	let (elem, value, append) = match *edit {
 		VarEdit::Remove(elem) => {
 			return match (seen, elem) {
@@ -1535,7 +1535,7 @@ const fn seen_edit<'e>(edit: &VarEdit<'e>, seen: Seen) -> Option<Fast<'e>> {
 			};
 		},
 		VarEdit::Replace(_) | VarEdit::AddAttrs(_) => return None,
-		VarEdit::Insert { key, value, buckets } => {
+		VarEdit::Insert { ref key, ref value, buckets } => {
 			return match seen {
 				Seen::Assoc => Some(Fast::Insert(key, value, buckets)),
 				Seen::Scalar | Seen::Indexed { .. } => None,
