@@ -31,7 +31,12 @@ impl Container {
 	/// The container a file extension implies; `.aiff` is AIFF-C, as the
 	/// system `say` writes it.
 	pub fn from_extension(extension: &str) -> Option<Self> {
-		match extension.to_ascii_lowercase().as_str() {
+		let lower: std::borrow::Cow<str> = if extension.bytes().any(|b| b.is_ascii_uppercase()) {
+			extension.to_ascii_lowercase().into()
+		} else {
+			extension.into()
+		};
+		match &*lower {
 			"aiff" | "aif" | "aifc" => Some(Self::Aifc),
 			"wav" | "wave" => Some(Self::Wave),
 			"caf" => Some(Self::Caf),
