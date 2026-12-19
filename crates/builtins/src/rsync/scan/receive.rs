@@ -452,7 +452,9 @@ impl FlistReceiver {
 		}
 
 		if logger.levels().debug(DebugFlag::Flist) >= 3 {
-			let root = |i: usize| list.entries.get(i).map_or(0, FileEntry::depth).to_string().into_bytes();
+			let root = |i: usize, line: &mut Vec<u8>| {
+				let _ = std::io::Write::write_fmt(line, format_args!("{}", list.entries.get(i).map_or(0, FileEntry::depth)));
+			};
 			output_flist(&logger, &list, &root, ctx.am_root && fo.preserve_uid, fo.preserve_gid);
 		}
 		if logger.levels().debug(DebugFlag::Flist) >= 2 {

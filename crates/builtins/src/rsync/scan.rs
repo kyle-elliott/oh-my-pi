@@ -162,7 +162,7 @@ type Out = MuxWriter;
 fn output_flist(
 	logger: &Logger,
 	list: &FileList,
-	root: &dyn Fn(usize) -> Vec<u8>,
+	root: &dyn Fn(usize, &mut Vec<u8>),
 	show_uid: bool,
 	show_gid: bool,
 ) {
@@ -186,7 +186,7 @@ fn output_flist(
 		};
 		let mut line = format!("[{who}] i={} ", i as i32 + list.ndx_start).into_bytes();
 		if e.is_active() {
-			line.extend_from_slice(&root(i));
+			root(i, &mut line);
 			line.push(b' ');
 			if !e.dirname.is_empty() {
 				line.extend_from_slice(&e.dirname);
@@ -1592,12 +1592,9 @@ impl Scanner {
 
 	fn debug_list(&self, list: &FileList, bases: &[u32]) {
 		if self.logger().levels().debug(DebugFlag::Flist) >= 3 {
-			let root = |i: usize| -> Vec<u8> {
-				bases
-					.get(i)
-					.and_then(|&b| self.bases.get(b as usize))
-					.and_then(|b| b.dir.clone())
-					.unwrap_or_else(|| b"<NULL>".to_vec())
+			let root = |i: usize, line: &mut Vec<u8>| {
+				let dir = bases.get(i).and_then(|&b| self.bases.get(b as usize)).and_then(|b| b.dir.as_deref());
+				line.extend_from_slice(dir.unwrap_or(b"<NULL>"));
 			};
 			let o = &self.ctx.flist_opts;
 			output_flist(self.logger(), list, &root, o.preserve_uid, o.preserve_gid);
