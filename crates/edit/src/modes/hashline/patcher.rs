@@ -848,7 +848,10 @@ fn format_block_resolution(resolution: &BlockResolution) -> String {
 		BlockOpKind::Cut => ("CUT N*", ""),
 		BlockOpKind::PasteAfter => ("PUT >N*", "; clipboard lands after line "),
 	};
-	let op = template.replace('N', &resolution.anchor_line.to_string());
+	let (head, tail) = template
+		.split_once('N')
+		.expect("every block template names its anchor once");
+	let anchor = resolution.anchor_line;
 	let lines = resolution.end - resolution.start + 1;
 	let span = if resolution.start == resolution.end {
 		format!("line {}", resolution.start)
@@ -860,7 +863,10 @@ fn format_block_resolution(resolution: &BlockResolution) -> String {
 	} else {
 		format!("{suffix}{}", resolution.end)
 	};
-	format!("{op} → resolved {span} ({lines} line{}){suffix}", if lines == 1 { "" } else { "s" })
+	format!(
+		"{head}{anchor}{tail} → resolved {span} ({lines} line{}){suffix}",
+		if lines == 1 { "" } else { "s" }
+	)
 }
 
 /// Rebind a missing disk path to the unique local snapshot with its tag and
