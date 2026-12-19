@@ -209,7 +209,7 @@ fn apply_env(cmd: &mut impl EnvSink) {
 		cmd.unset(stripped);
 	}
 	if let Some(lc_all) = std::env::var_os("LC_ALL") {
-		let lc_all = lc_all.to_string_lossy().into_owned();
+		let lc_all = lc_all.to_string_lossy();
 		if is_utf8_locale(&lc_all) {
 			cmd.set("LC_CTYPE", &lc_all);
 		}
