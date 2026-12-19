@@ -189,14 +189,15 @@ fn compact_log(input: &str) -> String {
 	let mut info = 0usize;
 
 	for line in &lines {
-		let lower = line.to_ascii_lowercase();
-		if lower.contains("error") || lower.contains("fatal") || lower.contains("panic") {
-			errors += 1;
-		} else if lower.contains("warn") {
-			warnings += 1;
-		} else if lower.contains("info") {
-			info += 1;
-		}
+		primitives::with_ascii_lowercase(line, |lower| {
+			if lower.contains("error") || lower.contains("fatal") || lower.contains("panic") {
+				errors += 1;
+			} else if lower.contains("warn") {
+				warnings += 1;
+			} else if lower.contains("info") {
+				info += 1;
+			}
+		});
 
 		let normalized = normalize_log_line(line);
 		if let Some(index) = by_normalized.get(&normalized).copied() {
