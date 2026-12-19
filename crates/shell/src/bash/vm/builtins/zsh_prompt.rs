@@ -520,7 +520,8 @@ impl Bv<'_> {
 
 	/// A number.
 	fn addnum(&mut self, n: impl std::fmt::Display) {
-		self.buf.extend_from_slice(n.to_string().as_bytes());
+		use std::io::Write as _;
+		let _ = write!(self.buf, "{n}");
 	}
 
 	/// The start of an invisible region (outside `%{…%}`).
