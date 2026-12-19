@@ -723,7 +723,10 @@ fn fast_print_seq(
 	let first_str = first.to_string();
 
 	// Makeshift log10.ceil
-	let last_length = last.to_string().len();
+	let last_length = last.to_u64().map_or_else(
+		|| last.to_string().len(),
+		|last| last.checked_ilog10().map_or(1, |digits| digits as usize + 1),
+	);
 
 	// Allocate a large u8 buffer, that contains a preformatted string
 	// of the number followed by the `separator`.
