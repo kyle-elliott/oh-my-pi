@@ -1424,7 +1424,11 @@ fn dirname(path: &Path) -> &Path {
 /// without a leading `./`.
 fn remove_extension(path: &Path) -> PathBuf {
 	let stem = path.file_stem().unwrap_or(path.as_os_str());
-	strip_current_dir(&dirname(path).join(stem)).to_path_buf()
+	let joined = dirname(path).join(stem);
+	match joined.strip_prefix(".") {
+		Ok(rest) => rest.to_path_buf(),
+		Err(_) => joined,
+	}
 }
 
 

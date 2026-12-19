@@ -73,7 +73,8 @@ fn error_text(code: libc::c_int, regex: &libc::regex_t) -> String {
 	// SAFETY: `buf` holds `buf.len()` writable bytes.
 	unsafe { libc::regerror(code, regex, buf.as_mut_ptr().cast(), buf.len()) };
 	let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-	String::from_utf8_lossy(&buf[..end]).into_owned()
+	buf.truncate(end);
+	String::from_utf8(buf).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// One compiled pattern operand.

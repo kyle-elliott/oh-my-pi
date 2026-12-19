@@ -7536,6 +7536,7 @@ pub mod in_place {
 // file that was distributed with this source code.
 
 use std::{
+	borrow::Cow,
 	io,
 	path::{Path, PathBuf},
 };
@@ -7651,12 +7652,14 @@ impl InPlace {
 	/// the operand `name`. The file may be a symbolic link, which will be
 	/// processed according to the context specification.
 	pub fn begin(&mut self, file_name: &Path, name: &Path) -> SedResult<&mut OutputBuffer> {
-		let resolved = if self.follow_symlinks {
-			self.fs
-				.canonicalize(file_name)
-				.map_err_context(|| format!("resolving symlink {}", file_name.quote()))?
+		let resolved: Cow<Path> = if self.follow_symlinks {
+			Cow::Owned(
+				self.fs
+					.canonicalize(file_name)
+					.map_err_context(|| format!("resolving symlink {}", file_name.quote()))?,
+			)
 		} else {
-			file_name.to_path_buf()
+			Cow::Borrowed(file_name)
 		};
 		self.begin_resolved(&resolved, name)
 	}

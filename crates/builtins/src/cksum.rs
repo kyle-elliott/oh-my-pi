@@ -4,7 +4,7 @@
 #![allow(dead_code, reason = "upstream checksum-common also supports cksum-only formats")]
 
 use std::{
-	borrow::Borrow,
+	borrow::{Borrow, Cow},
 	ffi::{OsStr, OsString},
 	fmt::{Display, Formatter},
 	io::{self, BufReader, Read, Write},
@@ -764,10 +764,11 @@ fn print_legacy_checksum(
 }
 
 fn print_tagged_checksum(host: &mut Host, options: &ChecksumComputeOptions, filename: &OsStr, sum: &String) {
-	let (escaped_filename, prefix) = if options.line_ending == LineEnding::Nul {
-		(filename.to_string_lossy().to_string(), "")
+	let (escaped_filename, prefix): (Cow<str>, &str) = if options.line_ending == LineEnding::Nul {
+		(filename.to_string_lossy(), "")
 	} else {
-		escape_filename(filename)
+		let (escaped, prefix) = escape_filename(filename);
+		(Cow::Owned(escaped), prefix)
 	};
 
 	// Print algo name and opening parenthesis.
@@ -787,10 +788,11 @@ fn print_untagged_checksum(
 	sum: &String,
 	reading_mode: ReadingMode,
 ) {
-	let (escaped_filename, prefix) = if options.line_ending == LineEnding::Nul {
-		(filename.to_string_lossy().to_string(), "")
+	let (escaped_filename, prefix): (Cow<str>, &str) = if options.line_ending == LineEnding::Nul {
+		(filename.to_string_lossy(), "")
 	} else {
-		escape_filename(filename)
+		let (escaped, prefix) = escape_filename(filename);
+		(Cow::Owned(escaped), prefix)
 	};
 
 	// Print checksum and reading mode flag

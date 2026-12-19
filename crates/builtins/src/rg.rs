@@ -1580,8 +1580,8 @@ async fn process_input<M: Matcher, W: Write>(
 		builder.replacement(opts.replacement.clone());
 		let mut printer = builder.build(out);
 		if let Some(display) = display {
-			let path = PathBuf::from(String::from_utf8_lossy(display).into_owned());
-			let mut sink = printer.sink_with_path(matcher, &path);
+			let path = String::from_utf8_lossy(display);
+			let mut sink = printer.sink_with_path(matcher, &*path);
 			push_all(matcher, scratch, &mut sink, &mut input, halt).await?;
 			let matched = sink.has_match();
 			*stats += sink.stats();
@@ -1727,10 +1727,10 @@ fn report_path_error(
 	opts: &SearchOptions,
 ) -> bool {
 	if !opts.no_messages {
-		let name = display
-			.map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-			.unwrap_or_else(|| fallback.display().to_string());
-		let _ = writeln!(err_out, "rg: {name}: {err}");
+		let _ = match display {
+			Some(bytes) => writeln!(err_out, "rg: {}: {err}", String::from_utf8_lossy(bytes)),
+			None => writeln!(err_out, "rg: {}: {err}", fallback.display()),
+		};
 	}
 	true
 }
@@ -2218,7 +2218,7 @@ async fn execute_search<M: Matcher<Captures: Send> + Clone + Send + Sync + 'stat
 				);
 				// Its own task, so dropping this body (cancellation) raises the
 				// halt flag the search checks between reads.
-				let path = resolved.clone();
+				let path = resolved;
 				let found = match tokio::spawn(async move {
 					let mut worker = shared.worker();
 					shared.search(&mut worker, &path).await

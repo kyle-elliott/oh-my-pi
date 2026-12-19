@@ -23,6 +23,7 @@ mod dotenv;
 mod shells;
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet},
 	ffi::OsString,
 	fmt::Write as _,
@@ -1096,10 +1097,10 @@ impl Run<'_> {
 				cfg.whitelist_prefix.push(self.expand_tilde(prefix));
 			}
 			for exact in list("exact")? {
-				let exact = if exact.ends_with("/.envrc") || exact.ends_with("/.env") {
-					exact.to_owned()
+				let exact: Cow<str> = if exact.ends_with("/.envrc") || exact.ends_with("/.env") {
+					exact.into()
 				} else {
-					join(exact, ".envrc")
+					join(exact, ".envrc").into()
 				};
 				cfg.whitelist_exact.insert(self.expand_tilde(&exact));
 			}
@@ -1195,14 +1196,17 @@ impl Run<'_> {
 	/// The `.envrc` an `allow` or `deny` argument names: the file governing
 	/// the given path (symlinks resolved), or the working directory.
 	fn rc_for(&self, args: &[String], cfg: &Config) -> Outcome<Rc> {
-		let start = match args.first() {
+		let canonical;
+		let start: &str = match args.first() {
 			Some(path) => {
 				let path = self.abs(path);
-				lossy(&self.host.fs().canonicalize(&path).map_err(|err| path_error("lstat", &path, &err))?)
+				canonical =
+					lossy(&self.host.fs().canonicalize(&path).map_err(|err| path_error("lstat", &path, &err))?);
+				&canonical
 			},
-			None => self.work_dir.clone(),
+			None => &self.work_dir,
 		};
-		self.find_rc(&start, cfg)?.ok_or_else(|| {
+		self.find_rc(start, cfg)?.ok_or_else(|| {
 			let names = if cfg.load_dotenv { ".envrc or .env" } else { ".envrc" };
 			format!("{names} file not found")
 		})
@@ -1555,19 +1559,19 @@ impl Run<'_> {
 			let stamp = jiff::Timestamp::from_second(time.modtime)
 				.ok()
 				.map(|stamp| stamp.to_zoned(zone.clone()))
-				.filter(|stamp| (0..=9999).contains(&stamp.year()))
-				.map_or_else(
-					|| "<<???>>".to_owned(),
-					|stamp| {
-						let format = if stamp.offset().seconds() == 0 {
-							"%Y-%m-%dT%H:%M:%SZ"
-						} else {
-							"%Y-%m-%dT%H:%M:%S%:z"
-						};
-						stamp.strftime(format).to_string()
-					},
-				);
-			let _ = writeln!(text, "{label} watch: {:?} - {stamp}", relative_to(&dir, &time.path));
+				.filter(|stamp| (0..=9999).contains(&stamp.year()));
+			let path = relative_to(&dir, &time.path);
+			let _ = match stamp {
+				Some(stamp) => {
+					let format = if stamp.offset().seconds() == 0 {
+						"%Y-%m-%dT%H:%M:%SZ"
+					} else {
+						"%Y-%m-%dT%H:%M:%S%:z"
+					};
+					writeln!(text, "{label} watch: {path:?} - {}", stamp.strftime(format))
+				},
+				None => writeln!(text, "{label} watch: {path:?} - <<???>>"),
+			};
 		}
 		let _ = writeln!(text, "{label} RC allowed {}", rc.allowed as u8);
 		let _ = writeln!(text, "{label} RC allowPath {}", rc.allow_path);
@@ -1623,7 +1627,8 @@ impl Run<'_> {
 			self.print(&format!("{VERSION}\n"));
 			return Ok(());
 		};
-		let at_least = if at_least.starts_with('v') { at_least.clone() } else { format!("v{at_least}") };
+		let at_least: Cow<str> =
+			if at_least.starts_with('v') { at_least.as_str().into() } else { format!("v{at_least}").into() };
 		let Some(wanted) = parse_semver(&at_least) else {
 			return Err(format!("{at_least} is not a valid semver version"));
 		};
@@ -1648,7 +1653,11 @@ impl Run<'_> {
 		let fs = self.host.fs();
 		let names = |dir: &str| -> io::Result<Vec<String>> {
 			fs.read_dir(dir)?
-				.map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+				.map(|entry| {
+					entry.map(|entry| {
+						entry.file_name().into_string().unwrap_or_else(|name| name.to_string_lossy().into_owned())
+					})
+				})
 				.collect()
 		};
 		let allow_dir = cfg.allow_dir();
@@ -1835,7 +1844,7 @@ impl Run<'_> {
 
 	fn dump(&mut self, args: &[String]) -> Outcome {
 		let target = args.first().map_or("gzenv", String::as_str);
-		let file = args.get(1).map_or_else(|| self.var(DIRENV_DUMP_FILE_PATH), String::as_str).to_owned();
+		let file: &str = args.get(1).map_or_else(|| self.var(DIRENV_DUMP_FILE_PATH), String::as_str);
 		let shell =
 			Shell::detect(target).ok_or_else(|| format!("unknown target shell '{target}'"))?;
 		let changes: Vec<Change<'_>> = self
@@ -1853,13 +1862,13 @@ impl Run<'_> {
 		let path = if file.bytes().all(|c| c.is_ascii_digit()) {
 			lossy(&self.host.resolve(format!("/dev/fd/{file}")))
 		} else {
-			self.abs(&file)
+			self.abs(file)
 		};
 		self.host
 			.fs()
 			.open_with(&path, OpenOptions::new().write(true))
 			.and_then(|mut out| out.write_all(text.as_bytes()))
-			.map_err(|err| path_error("open", &file, &err))
+			.map_err(|err| path_error("open", file, &err))
 	}
 
 	fn apply_dump(&mut self, args: &[String]) -> Outcome {
@@ -1966,7 +1975,7 @@ impl Run<'_> {
 				.collect::<io::Result<_>>()?;
 			names.sort_unstable();
 			for name in names {
-				self.watch_tree(times, &lossy(&Path::new(path).join(name)))?;
+				self.watch_tree(times, &Path::new(path).join(name).to_string_lossy())?;
 			}
 		}
 		Ok(())
