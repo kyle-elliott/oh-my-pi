@@ -329,7 +329,7 @@ fn cfp_matcher_pats(matcher: &[u8], add: &[u8], utf8: bool, warns: &mut Vec<Vec<
 			let stopl = usize::try_from(stopl).unwrap_or(0);
 			let mut t = 0;
 			while add.len() - t >= stopl {
-				if compmatch::pattern_match(&pat, &add[t..]) {
+				if compmatch::pattern_match(pat, &add[t..]) {
 					add.truncate(t);
 					break;
 				}

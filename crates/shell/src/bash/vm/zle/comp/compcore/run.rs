@@ -751,7 +751,7 @@ fn readback(c: &mut Comp, automenu: bool) {
 		Some(ins) if ins.first().is_some_and(u8::is_ascii_digit) => {
 			c.core.useline = 1;
 			c.tricky.usemenu = 3;
-			c.core.insmnum = atoi(&ins);
+			c.core.insmnum = atoi(ins);
 			c.core.insspace = i32::from(ins.last() == Some(&b' '));
 		},
 		Some(ins) => {

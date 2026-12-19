@@ -607,7 +607,7 @@ pub fn describe_key_briefly(zw: &mut Zw<'_, '_>) -> WResult {
 		msg.extend_from_slice(b" is ");
 		let bound = zw.zle.keymaps.lookup(&zw.ed.keymap, seq);
 		match (bound, got) {
-			(Some(Bind::Str(s)), _) => msg.extend_from_slice(&super::utils::bindztrdup(&s, false)),
+			(Some(Bind::Str(s)), _) => msg.extend_from_slice(&super::utils::bindztrdup(s, false)),
 			(_, Got::Key(Some(name))) => msg.extend_from_slice(&super::utils::nicedup(&name)),
 			_ => msg.extend_from_slice(b"undefined-key"),
 		}

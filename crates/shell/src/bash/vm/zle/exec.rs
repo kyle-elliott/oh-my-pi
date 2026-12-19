@@ -1756,7 +1756,7 @@ enum ReadPhase {
 
 impl ReadTask {
 	/// A `zleread` with these hooks.
-	pub fn new(init: Cow<'static, [u8]>, finish: Cow<'static, [u8]>) -> Self {
+	pub const fn new(init: Cow<'static, [u8]>, finish: Cow<'static, [u8]>) -> Self {
 		Self { init, finish, phase: ReadPhase::Start }
 	}
 }

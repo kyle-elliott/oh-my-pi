@@ -3278,12 +3278,11 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			isfile = cmf::FILE;
 		} else {
 			let dflt;
-			let hn = match hn {
-				Some(h) => h,
-				None => {
-					dflt = Default::default();
-					&dflt
-				},
+			let hn = if let Some(h) = hn {
+				h
+			} else {
+				dflt = Default::default();
+				&dflt
 			};
 			let pm = |b: PmFlags| hn.flags & b.bits() != 0;
 			let unset = pm(PmFlags::UNSET);

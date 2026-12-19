@@ -530,8 +530,7 @@ fn key_value(ex: &mut Expander<'_, '_>, c: &mut Comp, i: i32) -> BString {
 			.complete
 			.compcontext
 			.as_deref()
-			.map(BString::from)
-			.unwrap_or_default(),
+			.map_or_default(BString::from),
 		_ => key_var(&mut c.complete, i)
 			.and_then(|v| v.clone())
 			.unwrap_or_default(),
