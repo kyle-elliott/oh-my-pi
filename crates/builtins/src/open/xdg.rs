@@ -288,14 +288,28 @@ impl Dirs {
 			desktop_files(&dir.join("applications"), 2, &mut files);
 			files[first..].sort_unstable();
 		}
+		// `wanted` is lowercase, so for an ASCII candidate an ASCII-case-blind
+		// comparison is the same as lowercasing it first.
 		let by_id = |file: &&PathBuf| {
 			file.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| {
-				let stem = stem.to_lowercase();
-				stem == wanted || stem.rsplit('.').next() == Some(wanted.as_str())
+				if stem.is_ascii() {
+					stem.eq_ignore_ascii_case(&wanted)
+						|| stem.rsplit('.').next().is_some_and(|last| last.eq_ignore_ascii_case(&wanted))
+				} else {
+					let stem = stem.to_lowercase();
+					stem == wanted || stem.rsplit('.').next() == Some(wanted.as_str())
+				}
 			})
 		};
-		let by_name =
-			|file: &&PathBuf| Entry::read(file).is_ok_and(|entry| entry.name.to_lowercase() == wanted);
+		let by_name = |file: &&PathBuf| {
+			Entry::read(file).is_ok_and(|entry| {
+				if entry.name.is_ascii() {
+					entry.name.eq_ignore_ascii_case(&wanted)
+				} else {
+					entry.name.to_lowercase() == wanted
+				}
+			})
+		};
 		let index = files.iter().position(|file| by_id(&file)).or_else(|| files.iter().position(|file| by_name(&file)))?;
 		Some(files.swap_remove(index))
 	}
