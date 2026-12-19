@@ -2762,7 +2762,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					return Ok(Val::Unset);
 				};
 				let assoc = matches!(var.value, VarValue::Assoc(_));
-				let pairs: Vec<(BString, BString)> = var.keys().into_iter().zip(var.values()).collect();
+				let pairs = var.pairs();
 				if op == b'K' {
 					// bash `print_assoc_assignment`-style: keys as `declare -p`
 					// shows them (bare when plain), values double-quoted; an
@@ -2787,7 +2787,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 				} else {
 					// `"${a[*]@k}"` joins like `"${a[*]}"`.
 					Val::List {
-						items: pairs.into_iter().flat_map(|(k, v)| [k, v]).collect(),
+						items: pairs
+							.into_iter()
+							.flat_map(|(k, v)| [BString::from(k.into_owned()), v.clone()])
+							.collect(),
 						star:  matches!(p.index, Some(SubIr::Star)),
 					}
 				}

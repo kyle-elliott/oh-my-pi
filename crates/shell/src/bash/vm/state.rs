@@ -12,7 +12,7 @@
 //! keeps only facts derived from the store ([`Root`]), kept exact by its own
 //! writes and dropped when the store's epoch says another writer changed it.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use bstr::{BStr, BString};
 use hashbrown::DefaultHashBuilder;
@@ -186,6 +186,22 @@ impl Var {
 			VarValue::Str(_) => true,
 			VarValue::Indexed(items) => !items.is_empty(),
 			VarValue::Assoc(items) => !items.is_empty(),
+		}
+	}
+
+	/// Every (key, value) pair in [`Var::keys`] order, borrowed where the
+	/// variable holds them (indexes as decimal text).
+	pub fn pairs(&self) -> Vec<(Cow<'_, [u8]>, &BString)> {
+		match &self.value {
+			VarValue::Str(s) => vec![(Cow::Borrowed(&b"0"[..]), s)],
+			VarValue::Indexed(items) => items
+				.iter()
+				.map(|(i, v)| (Cow::Owned(i.to_string().into_bytes()), v))
+				.collect(),
+			VarValue::Assoc(items) => assoc_order_sized(items, self.attrs)
+				.into_iter()
+				.map(|(k, v)| (Cow::Borrowed(k.as_slice()), v))
+				.collect(),
 		}
 	}
 
