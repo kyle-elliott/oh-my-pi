@@ -147,20 +147,23 @@ fn is_lint_noise(program: &str, line: &str, exit_code: i32) -> bool {
 	if exit_code != 0 && contains_diagnostic_signal(line) {
 		return false;
 	}
-	let lower = line.to_ascii_lowercase();
-	lower.starts_with("checked ")
-		|| lower.starts_with("found 0")
-		|| lower.starts_with("success:")
-		|| lower.starts_with("all matched files")
-		|| lower.starts_with("done in ")
-		|| matches!(program, "eslint" | "biome") && lower.starts_with("warning: react version")
-		|| matches!(program, "ruff") && lower.starts_with("all checks passed")
-		|| matches!(program, "mypy") && lower.starts_with("success: no issues found")
-		|| matches!(program, "pyright" | "basedpyright") && lower.starts_with("0 errors, 0 warnings")
+	use primitives::starts_with_ignore_ascii_case as starts_with;
+	starts_with(line, "checked ")
+		|| starts_with(line, "found 0")
+		|| starts_with(line, "success:")
+		|| starts_with(line, "all matched files")
+		|| starts_with(line, "done in ")
+		|| matches!(program, "eslint" | "biome") && starts_with(line, "warning: react version")
+		|| matches!(program, "ruff") && starts_with(line, "all checks passed")
+		|| matches!(program, "mypy") && starts_with(line, "success: no issues found")
+		|| matches!(program, "pyright" | "basedpyright") && starts_with(line, "0 errors, 0 warnings")
 		|| matches!(program, "rubocop")
-			&& (lower.starts_with("inspecting ")
-				|| lower == "offenses:"
-				|| lower.ends_with(" files inspected, no offenses detected"))
+			&& (starts_with(line, "inspecting ")
+				|| line.eq_ignore_ascii_case("offenses:")
+				|| primitives::ends_with_ignore_ascii_case(
+					line,
+					" files inspected, no offenses detected",
+				))
 }
 
 /// pyright/basedpyright banner/progress noise: the version banner and the

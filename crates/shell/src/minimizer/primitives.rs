@@ -77,6 +77,16 @@ pub fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
 		.is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
+/// `text.to_ascii_lowercase().ends_with(suffix)` for an ASCII-lowercase
+/// `suffix`, without lowering `text`.
+#[inline]
+#[must_use]
+pub fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
+	let bytes = text.as_bytes();
+	bytes.len() >= suffix.len()
+		&& bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+}
+
 /// Remove ANSI CSI escape sequences while preserving line endings verbatim.
 #[must_use]
 pub fn strip_ansi(input: &str) -> String {
