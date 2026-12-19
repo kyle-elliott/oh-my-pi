@@ -14,7 +14,7 @@
 
 use std::collections::VecDeque;
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Context, Editor,
@@ -680,8 +680,8 @@ impl Reader {
 	/// zsh's `PROMPT_SP` heuristic: `PROMPT_EOL_MARK` (default
 	/// `%B%S%#%s%b`), padding to the last column, then back to column 0.
 	fn prompt_sp(&self, k: &mut Kernel, cx: &mut Cx<'_>, vp: &mut Vproc) {
-		let mark =
-			scalar(k, cx, vp, b"PROMPT_EOL_MARK").unwrap_or_else(|| BString::from("%B%S%#%s%b"));
+		let mark = scalar(k, cx, vp, b"PROMPT_EOL_MARK");
+		let mark: &[u8] = mark.as_deref().map_or(&b"%B%S%#%s%b"[..], |m| &m[..]);
 		let mut log = Vec::new();
 		let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
 		let Ok(columns) =
@@ -696,7 +696,7 @@ impl Reader {
 			return;
 		};
 		env.lastval = self.status;
-		let e = crate::bash::vm::builtins::zsh_prompt::promptexpand_ns(&mark, &env);
+		let e = crate::bash::vm::builtins::zsh_prompt::promptexpand_ns(mark, &env);
 		let (w, _) = crate::bash::vm::builtins::zsh_prompt::countprompt(&e.text, 0, -1);
 		let hasxn = env.term.hasxn;
 		let mut out = crate::bash::vm::builtins::zsh_prompt::strip_markers(&e.text);
@@ -764,7 +764,9 @@ impl Reader {
 			if file.is_empty() {
 				let mut m = BString::from("empty MAILPATH component: ");
 				m.extend_from_slice(entry);
-				k.diag(cx, vp, 0, crate::bash::diag::Diag::Usage { msg: m.to_string().into() });
+				k.diag(cx, vp, 0, crate::bash::diag::Diag::Usage {
+					msg: Vec::from(m).into_string_lossy().into(),
+				});
 				continue;
 			}
 			let probe = Probe::Stat { path: BString::from(file), follow: true };
@@ -784,9 +786,10 @@ impl Reader {
 					None => out.extend_from_slice(b"You have new mail.\n"),
 					Some(m) => {
 						let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
-						let text = crate::bash::vm::builtins::zsh_print::prompt_subst(&mut ex, m)
-							.unwrap_or_else(|_| m.to_vec());
-						out.extend_from_slice(&text);
+						match crate::bash::vm::builtins::zsh_print::prompt_subst(&mut ex, m) {
+							Ok(text) => out.extend_from_slice(&text),
+							Err(_) => out.extend_from_slice(m),
+						}
 						out.push(b'\n');
 					},
 				}
