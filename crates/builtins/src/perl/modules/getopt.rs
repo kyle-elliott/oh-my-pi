@@ -846,11 +846,14 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 			section = matches!(heading, "SYNOPSIS" | "USAGE") || verbose >= 1 && matches!(heading, "OPTIONS" | "ARGUMENTS") || verbose >= 2;
 			blank = false;
 			if section {
-				let mut chars = heading.chars();
-				let title = if matches!(heading, "SYNOPSIS" | "USAGE") { String::from("Usage") } else {
-					chars.next().map_or_else(String::new, |c| format!("{c}{}", chars.as_str().to_ascii_lowercase()))
-				};
-				output.push_str(&title);
+				if matches!(heading, "SYNOPSIS" | "USAGE") { output.push_str("Usage"); }
+				else {
+					let mut chars = heading.chars();
+					if let Some(c) = chars.next() {
+						output.push(c);
+						output.extend(chars.map(|c| c.to_ascii_lowercase()));
+					}
+				}
 				output.push_str(":\n");
 			}
 		} else if line == "=cut" { section = false; }
