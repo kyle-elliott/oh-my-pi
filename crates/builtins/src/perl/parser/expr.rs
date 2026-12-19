@@ -1517,7 +1517,7 @@ fn star_barewords(proto: &[u8], args: &mut Expr, block_slot: bool) {
 /// prototype slots that are of the wrong kind, as (1-based index, expected, op_desc of the
 /// argument). Only argument kinds known at parse time are checked. A `&name` argument for a
 /// `\[...&...]` slot names the sub rather than calling it.
-fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: bool) -> Vec<(usize, String, &'static str)> {
+fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: bool) -> Vec<(usize, std::borrow::Cow<'static, str>, &'static str)> {
 	let mut items: Vec<&mut Expr> = match args {
 		Some(Expr { kind: ExprKind::List(items), .. }) => items.iter_mut().collect(),
 		Some(arg) => vec![arg],
@@ -1535,7 +1535,7 @@ fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: 
 				&& let Some(actual) = code_argument_problem(arg)
 			{
 				let expected = if index == 1 { "block or sub {}" } else { "sub {}" };
-				problems.push((index, expected.to_owned(), actual));
+				problems.push((index, expected.into(), actual));
 			}
 			continue;
 		}
@@ -1560,13 +1560,13 @@ fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: 
 			class => kind == class,
 		});
 		if fits { continue; }
-		let expected = match (bracketed, allowed.as_slice()) {
-			(false, [b'$']) => "scalar".to_owned(),
-			(false, [b'@']) => "array".to_owned(),
-			(false, [b'%']) => "hash".to_owned(),
-			(false, [b'&']) => "subroutine".to_owned(),
-			(false, [b'*']) => "symbol".to_owned(),
-			(_, class) => format!("one of [{}]", String::from_utf8_lossy(class)),
+		let expected: std::borrow::Cow<'static, str> = match (bracketed, allowed.as_slice()) {
+			(false, [b'$']) => "scalar".into(),
+			(false, [b'@']) => "array".into(),
+			(false, [b'%']) => "hash".into(),
+			(false, [b'&']) => "subroutine".into(),
+			(false, [b'*']) => "symbol".into(),
+			(_, class) => format!("one of [{}]", String::from_utf8_lossy(class)).into(),
 		};
 		problems.push((index, expected, actual));
 	}
