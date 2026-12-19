@@ -4,6 +4,7 @@
 #[path = "semantic_tests.rs"]
 mod semantic_tests;
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet, hash_map::Entry},
 	fmt::{NumBuffer, Write},
 	sync::Arc,
@@ -345,6 +346,9 @@ fn physical_rows(rows: Vec<Row>) -> Vec<Row> {
 		let mut line = 0u32;
 		for mut segment in segments {
 			let text = std::mem::take(&mut segment.text);
+			// Only the first fragment keeps the segment's tip and expansion.
+			let mut tip = segment.tip.take();
+			let mut expanded = segment.expanded.take();
 			let direct = segment
 				.range
 				.filter(|range| range[1] - range[0] == text.encode_utf16().count() as u32);
@@ -359,9 +363,9 @@ fn physical_rows(rows: Vec<Row>) -> Vec<Row> {
 				}
 				let mut fragment = segment.clone();
 				part.clone_into(&mut fragment.text);
-				if index > 0 {
-					fragment.tip = None;
-					fragment.expanded = None;
+				if index == 0 {
+					fragment.tip = tip.take();
+					fragment.expanded = expanded.take();
 				}
 				if let Some(range) = direct {
 					fragment.range =
@@ -1517,29 +1521,31 @@ impl<S: VizSource> Printer<'_, S> {
 			seg.execution_seq = o.execution_seq;
 		}
 		if inline {
-			seg.expanded = Some(
-				c.analysis
-					.variables
-					.values()
-					.filter(|v| v.inline)
-					.filter_map(|v| v.setter)
-					.filter_map(|key| {
-						let span = c.analysis.spans.get(&key)?;
-						if c.source > 0 {
-							return Some(c.text(*span));
-						}
-						let unit = self.source.unit(key.unit as usize)?;
-						Some(
-							String::from_utf8_lossy(
-								source_map(self.source, &unit).raw(unit.source.as_ref(), *span),
-							)
-							.into_owned(),
-						)
-					})
-					.chain(std::iter::once(c.text(w.span())))
-					.collect::<Vec<_>>()
-					.join("\n"),
-			);
+			// Each inline variable's setter, then the word, one per line.
+			let mut expanded = String::new();
+			for key in c
+				.analysis
+				.variables
+				.values()
+				.filter(|v| v.inline)
+				.filter_map(|v| v.setter)
+			{
+				let Some(span) = c.analysis.spans.get(&key) else {
+					continue;
+				};
+				if c.source > 0 {
+					expanded.push_str(&String::from_utf8_lossy(c.map.raw(c.bytes, *span)));
+				} else if let Some(unit) = self.source.unit(key.unit as usize) {
+					expanded.push_str(&String::from_utf8_lossy(
+						source_map(self.source, &unit).raw(unit.source.as_ref(), *span),
+					));
+				} else {
+					continue;
+				}
+				expanded.push('\n');
+			}
+			expanded.push_str(&String::from_utf8_lossy(c.map.raw(c.bytes, w.span())));
+			seg.expanded = Some(expanded);
 			seg.tip = Some(
 				c.analysis
 					.variables
@@ -3477,11 +3483,11 @@ fn tail_count(s: Simple<'_>) -> Option<u32> {
 		_ => None,
 	}
 }
-fn original_heredoc(
-	context: &Context<'_>,
+fn original_heredoc<'a>(
+	context: &Context<'a>,
 	span: Option<Span>,
-	doc: HereDoc<'_>,
-) -> (String, Option<Span>) {
+	doc: HereDoc<'a>,
+) -> (Cow<'a, str>, Option<Span>) {
 	if let Some(span) = span
 		&& let Some([start, end]) = context.map.bytes(span)
 	{
@@ -3497,10 +3503,10 @@ fn original_heredoc(
 			.unwrap_or(context.bytes.len());
 		if let Some(bytes) = context.bytes.get(start..stop) {
 			let full = Span::new(span.lo, span.hi.saturating_add((stop - end) as u32));
-			return (String::from_utf8_lossy(bytes).into_owned(), Some(full));
+			return (String::from_utf8_lossy(bytes), Some(full));
 		}
 	}
-	(String::from_utf8_lossy(doc.text()).into_owned(), None)
+	(String::from_utf8_lossy(doc.text()).into_owned().into(), None)
 }
 /// Each word's literal value; empty where it expands at run time.
 fn literal_words(simple: Simple<'_>) -> Vec<String> {
@@ -3544,12 +3550,19 @@ fn heredoc_language(
 		&String::from_utf8_lossy(doc.text()),
 	)
 }
-fn fd_text(fd: Option<RedirFd<'_>>) -> String {
-	match fd {
-		None => String::new(),
-		Some(RedirFd::Num(n)) => n.to_string(),
-		Some(RedirFd::Var(v)) => format!("{{{}}}", String::from_utf8_lossy(v)),
+/// A redirection's explicit source as written: `2`, `{fd}`, or nothing.
+struct FdText<'a>(Option<RedirFd<'a>>);
+impl std::fmt::Display for FdText<'_> {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			None => Ok(()),
+			Some(RedirFd::Num(n)) => write!(f, "{n}"),
+			Some(RedirFd::Var(v)) => write!(f, "{{{}}}", String::from_utf8_lossy(v)),
+		}
 	}
+}
+const fn fd_text(fd: Option<RedirFd<'_>>) -> FdText<'_> {
+	FdText(fd)
 }
 const fn redir_operator(op: RedirOp) -> &'static str {
 	match op {

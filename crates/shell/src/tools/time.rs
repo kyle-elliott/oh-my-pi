@@ -198,14 +198,15 @@ fn gnu_report(out: &mut String, command: &[BString], ended: &Ended, page: u64) {
 	let real_ms = ended.real_ns / 1_000_000;
 	let percent = (cpu_ms * 100)
 		.checked_div(real_ms)
-		.map_or_else(|| "?%".to_owned(), |p| format!("{p}%"));
+		.map_or(std::borrow::Cow::Borrowed("?%"), |p| format!("{p}%").into());
 	let (secs, secs_c) = centis(ended.real_ns);
 	let elapsed = if secs >= 3600 {
 		format!("{}:{:02}:{:02}", secs / 3600, secs % 3600 / 60, secs % 60)
 	} else {
 		format!("{}:{:02}.{secs_c:02}", secs / 60, secs % 60)
 	};
-	let line = command.join(&b' ').to_str_lossy().into_owned();
+	let joined = command.join(&b' ');
+	let line = joined.to_str_lossy();
 	let exit = if ended.signal.is_some() {
 		0
 	} else {

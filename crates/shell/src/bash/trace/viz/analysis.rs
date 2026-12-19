@@ -859,11 +859,11 @@ impl<'a> Walker<'a> {
 		self.result
 	}
 
-	fn constant_definition(
-		&self,
-		name: &str,
+	fn constant_definition<'s>(
+		&'s self,
+		name: &'s str,
 		before: usize,
-		seen: &mut HashSet<String>,
+		seen: &mut HashSet<&'s str>,
 	) -> Option<String> {
 		let definitions = self.definitions.get(name)?;
 		let first = definitions.first()?;
@@ -872,7 +872,7 @@ impl<'a> Walker<'a> {
 			|| first.order >= before
 			|| self.writes.contains(name)
 			|| seen.len() >= 64
-			|| !seen.insert(name.to_owned())
+			|| !seen.insert(name)
 		{
 			return None;
 		}
@@ -884,11 +884,11 @@ impl<'a> Walker<'a> {
 		value
 	}
 
-	fn constant_parts(
-		&self,
-		parts: Seq<'_, WordPart<'_>>,
+	fn constant_parts<'s>(
+		&'s self,
+		parts: Seq<'s, WordPart<'s>>,
 		before: usize,
-		seen: &mut HashSet<String>,
+		seen: &mut HashSet<&'s str>,
 		quoted: bool,
 	) -> Option<String> {
 		let mut out = String::new();
@@ -896,11 +896,11 @@ impl<'a> Walker<'a> {
 		Some(out)
 	}
 
-	fn append_constant_parts(
-		&self,
-		parts: Seq<'_, WordPart<'_>>,
+	fn append_constant_parts<'s>(
+		&'s self,
+		parts: Seq<'s, WordPart<'s>>,
 		before: usize,
-		seen: &mut HashSet<String>,
+		seen: &mut HashSet<&'s str>,
 		quoted: bool,
 		out: &mut String,
 	) -> Option<()> {
@@ -1147,7 +1147,8 @@ fn effects(call: &Call<'_>, references: &[Reference], tainted: &HashSet<String>)
 						| RedirOp::AppendErrClobber
 				) =>
 			{
-				let target = literal(word).unwrap_or_else(|| "dynamic target".to_owned());
+				let target = literal(word);
+				let target = target.as_deref().unwrap_or("dynamic target");
 				if !target.starts_with("/dev/") {
 					add(EffectKind::Write, "✎", "write", format!("writes {target}"));
 				}

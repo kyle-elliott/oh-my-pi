@@ -611,8 +611,14 @@ enum Tool {
 }
 
 impl Tool {
-	fn start(call: ToolCall, config: &ToolConfig) -> Option<Self> {
-		Some(match call.tool {
+	/// The tool `call` names, or the call back when it names none.
+	#[expect(
+		clippy::result_large_err,
+		reason = "the call comes back by value only to name it in the error; boxing it would \
+		          allocate on every call"
+	)]
+	fn start(call: ToolCall, config: &ToolConfig) -> Result<Self, ToolCall> {
+		Ok(match call.tool {
 			TIME => Self::Time(time::Time::new(call)),
 			TIMEOUT => Self::Timeout(timeout::Timeout::new(call)),
 			NOHUP => Self::Nohup(nohup::Nohup::new(call)),
@@ -620,7 +626,7 @@ impl Tool {
 			GIT => Self::Git(git::Git::new(call)),
 			EXTRA => Self::Extra(extra::Extra::new(call)),
 			URLMAP => Self::Urlmap(urlmap::Urlmap::new(&call, config)),
-			_ => return None,
+			_ => return Err(call),
 		})
 	}
 
@@ -821,14 +827,18 @@ impl ToolCalls {
 
 	/// Start the callout `id` the engine returned.
 	pub fn on_call(&mut self, shell: &mut Shell, cx: &mut Cx<'_>, id: CallId, call: ToolCall) {
-		let name = call.argv.first().cloned().unwrap_or_default();
-		if let Some(tool) = Tool::start(call, &self.config) {
-			self.active.push((id, tool));
-			self.poll(shell, cx);
-		} else {
-			let mut msg = BString::from("not a pi tool: ");
-			msg.extend_from_slice(&name);
-			shell.complete(id, CallOutcome::Error(msg));
+		match Tool::start(call, &self.config) {
+			Ok(tool) => {
+				self.active.push((id, tool));
+				self.poll(shell, cx);
+			},
+			Err(call) => {
+				let mut msg = BString::from("not a pi tool: ");
+				if let Some(name) = call.argv.first() {
+					msg.extend_from_slice(name);
+				}
+				shell.complete(id, CallOutcome::Error(msg));
+			},
 		}
 	}
 

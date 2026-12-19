@@ -233,7 +233,11 @@ fn git_path(call: &ToolCall) -> Option<BString> {
 		PathRules::Unix
 	};
 	let git = find_git(path, &cwd, &rules)?;
-	Some(BString::from(git.to_string_lossy().as_bytes()))
+	Some(BString::from(
+		git.into_os_string()
+			.into_string()
+			.unwrap_or_else(|git| git.to_string_lossy().into_owned()),
+	))
 }
 
 /// How a `PATH` value names executables.

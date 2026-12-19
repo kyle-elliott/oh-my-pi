@@ -14,7 +14,7 @@ fn prefix(out: &mut Vec<u8>, argv0: &[u8], origin_is_command: bool, line: u32) {
 	} else {
 		b": line "
 	});
-	out.extend_from_slice(line.to_string().as_bytes());
+	out.extend_from_slice(line.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 	out.extend_from_slice(b": ");
 }
 

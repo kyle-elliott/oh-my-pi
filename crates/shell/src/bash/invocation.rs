@@ -584,18 +584,18 @@ impl ShellArgs {
 					// The rest of the argument, or the next one, names the
 					// option; nothing after it in this argument is read.
 					b'o' => {
-						let name = if at + 1 < arg.len() {
-							arg[at + 1..].to_vec()
+						let name: &[u8] = if at + 1 < arg.len() {
+							&arg[at + 1..]
 						} else {
 							let next_arg = argv
 								.get(next)
 								.ok_or_else(|| zerr("string expected after -o".into()))?
-								.to_vec();
+								.as_slice();
 							next += 1;
 							next_arg
 						};
-						let (opt, inv) = ZshOpt::lookup(&name).ok_or_else(|| {
-							zerr(format!("no such option: {}", String::from_utf8_lossy(&name)))
+						let (opt, inv) = ZshOpt::lookup(name).ok_or_else(|| {
+							zerr(format!("no such option: {}", String::from_utf8_lossy(name)))
 						})?;
 						a.zsh_options.push((opt, on != inv));
 						break;

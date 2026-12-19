@@ -817,13 +817,14 @@ impl Parser<'_> {
 			},
 			T::RedirWord => {
 				let t = self.take()?;
+				// `{name}`: the name between the braces.
 				let mut text = Vec::new();
 				self.word(&t).render(&self.t, &mut text);
-				let name = text
-					.get(1..text.len().saturating_sub(1))
-					.unwrap_or_default()
-					.to_vec();
-				fd_var = Some(name);
+				text.truncate(text.len().saturating_sub(1));
+				if !text.is_empty() {
+					text.remove(0);
+				}
+				fd_var = Some(text);
 			},
 			_ => {},
 		}

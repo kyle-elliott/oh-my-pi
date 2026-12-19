@@ -204,7 +204,8 @@ mod native {
 		// SAFETY: `buf` holds `buf.len()` writable bytes.
 		unsafe { regerror(code, re, buf.as_mut_ptr().cast(), buf.len()) };
 		let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-		String::from_utf8_lossy(&buf[..end]).into_owned()
+		buf.truncate(end);
+		String::from_utf8(buf).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 	}
 
 	/// See [`super::ere_match`]; `pattern` and `subject` hold no NUL.

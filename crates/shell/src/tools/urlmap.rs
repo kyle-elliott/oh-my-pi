@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{Child, Out, ToolConfig};
 use crate::{
@@ -111,18 +111,25 @@ fn quote(text: &[u8], out: &mut Vec<u8>) {
 	out.push(b'\'');
 }
 
-/// The absolute host path `operand` names from the directory `cwd`; `None`
-/// when either is a URL path or cannot be a host path.
-fn host_path(operand: &BString, cwd: &BString) -> Option<PathBuf> {
-	let path = operand.to_path().ok()?;
+/// The absolute host path `operand` names from the directory `cwd`; the
+/// operand back when either is a URL path or cannot be a host path.
+fn host_path(operand: BString, cwd: &BString) -> Result<PathBuf, BString> {
+	let Ok(path) = operand.to_path() else {
+		return Err(operand);
+	};
 	if operand.is_empty() || omp_vfs::is_virtual_path(path) {
-		return None;
+		return Err(operand);
 	}
 	if path.is_absolute() {
-		return Some(path.to_path_buf());
+		// The operand's own buffer becomes the path.
+		return Vec::from(operand)
+			.into_path_buf()
+			.map_err(|err| BString::from(err.into_vec()));
 	}
-	let cwd = cwd.to_path().ok()?;
-	(!omp_vfs::is_virtual_path(cwd)).then(|| cwd.join(path))
+	match cwd.to_path() {
+		Ok(cwd) if !omp_vfs::is_virtual_path(cwd) => Ok(cwd.join(path)),
+		_ => Err(operand),
+	}
 }
 
 const fn describe(err: &MountError) -> &'static str {
@@ -171,8 +178,8 @@ impl Urlmap {
 		let failed = |url: &BString, err: &MountError| (1, format!("{url}: {}", describe(err)));
 		match parsed {
 			Parsed::Mount { url, path, read_only, exact } => {
-				let host = host_path(&path, &call.cwd)
-					.ok_or_else(|| (1, format!("{path}: not a host path")))?;
+				let host = host_path(path, &call.cwd)
+					.map_err(|path| (1, format!("{path}: not a host path")))?;
 				let spelled = url
 					.to_str()
 					.map_err(|_| failed(&url, &MountError::NotUrl))?;

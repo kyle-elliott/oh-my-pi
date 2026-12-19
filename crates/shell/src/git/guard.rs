@@ -368,9 +368,9 @@ fn unambiguous_short_id(short: &str, full: &str) -> String {
 fn recurses(repo: &GitRepo, option: Option<bool>) -> bool {
 	option.unwrap_or_else(|| match repo.config_get("submodule.recurse") {
 		Ok(None) => false,
-		Ok(Some(value)) => {
-			!matches!(value.to_ascii_lowercase().as_str(), "false" | "no" | "off" | "0")
-		},
+		Ok(Some(value)) => !["false", "no", "off", "0"]
+			.iter()
+			.any(|off| value.eq_ignore_ascii_case(off)),
 		Err(_) => true,
 	})
 }
@@ -952,24 +952,35 @@ impl<'a> Invocation<'a> {
 					at += 1;
 				},
 				"-c" => {
-					let setting = args.get(at)?.to_ascii_lowercase();
-					if let Some(value) = setting.strip_prefix("submodule.recurse") {
-						recurse = Some(!matches!(value, "=false" | "=no" | "=off" | "=0"));
+					let setting = args.get(at)?;
+					if let Some(value) = setting
+						.get(..17)
+						.filter(|key| key.eq_ignore_ascii_case("submodule.recurse"))
+						.map(|_| &setting[17..])
+					{
+						recurse = Some(
+							!["=false", "=no", "=off", "=0"]
+								.iter()
+								.any(|off| value.eq_ignore_ascii_case(off)),
+						);
 					}
 					at += 1;
 				},
 				"--config-env" => {
 					// Its value comes from the environment; assume it turns
 					// recursion on.
-					let setting = args.get(at)?.to_ascii_lowercase();
-					if setting.starts_with("submodule.recurse=") {
+					if args
+						.get(at)?
+						.get(..18)
+						.is_some_and(|key| key.eq_ignore_ascii_case("submodule.recurse="))
+					{
 						recurse = Some(true);
 					}
 					at += 1;
 				},
 				arg if arg
-					.to_ascii_lowercase()
-					.starts_with("--config-env=submodule.recurse=") =>
+					.get(..31)
+					.is_some_and(|key| key.eq_ignore_ascii_case("--config-env=submodule.recurse=")) =>
 				{
 					recurse = Some(true);
 				},
@@ -1213,10 +1224,11 @@ fn classify_stash(args: &[String]) -> Verdict {
 	let entry = scan(Sub::Stash, &args[1..])
 		.into_iter()
 		.filter_map(|arg| match arg {
-			Arg::Operand(operand) | Arg::Pathspec(operand) => Some(operand.to_owned()),
+			Arg::Operand(operand) | Arg::Pathspec(operand) => Some(operand),
 			Arg::Long(..) | Arg::Negated(_) | Arg::Short(_) => None,
 		})
-		.nth(entry_at);
+		.nth(entry_at)
+		.map(str::to_owned);
 	Verdict::Stash(Stash::Takes(op, entry))
 }
 
@@ -1538,18 +1550,19 @@ impl Refusal {
 				own_checkout_hint(ovnfs)
 			),
 			Self::ForeignStash { op, entry, subject, here } => {
-				let saver = match subject.as_deref().map(saved_on) {
-					Some(Saver::Branch(branch)) => format!("was saved on {branch}"),
-					Some(Saver::Detached) => "was saved on a detached HEAD".to_owned(),
-					Some(Saver::Unknown) | None => "does not say which branch saved it".to_owned(),
+				let saver: Cow<'static, str> = match subject.as_deref().map(saved_on) {
+					Some(Saver::Branch(branch)) => format!("was saved on {branch}").into(),
+					Some(Saver::Detached) => "was saved on a detached HEAD".into(),
+					Some(Saver::Unknown) | None => "does not say which branch saved it".into(),
 				};
 				let subject = subject
 					.as_deref()
 					.map_or_else(String::new, |subject| format!(" (\"{subject}\")"));
-				let here = here.as_deref().map_or_else(
-					|| "this worktree's HEAD is detached".to_owned(),
-					|branch| format!("this worktree is on {branch}"),
-				);
+				let here = here
+					.as_deref()
+					.map_or(Cow::Borrowed("this worktree's HEAD is detached"), |branch| {
+						Cow::Owned(format!("this worktree is on {branch}"))
+					});
 				let own = if *op == "clear" {
 					"Drop your own entries one at a time: git stash drop stash@{n}."
 				} else {
