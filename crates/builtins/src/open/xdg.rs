@@ -409,8 +409,9 @@ fn sniffed(path: &Path) -> &'static str {
 	if text.contains('\0') {
 		return "application/octet-stream";
 	}
-	let start = text.trim_start().get(..15).unwrap_or(text.trim_start()).to_ascii_lowercase();
-	if start.starts_with("<!doctype html") || start.starts_with("<html") {
+	let start = text.trim_start().as_bytes();
+	let starts_with = |prefix: &[u8]| start.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+	if starts_with(b"<!doctype html") || starts_with(b"<html") {
 		"text/html"
 	} else {
 		"text/plain"
