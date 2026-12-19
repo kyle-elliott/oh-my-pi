@@ -197,8 +197,7 @@ pub(super) async fn resolve(fs: &omp_vfs::Fs, names: &Names) -> io::Result<Names
 	let name = names
 		.argv
 		.first()
-		.map_or_else(|| names.path.to_str_lossy(), |arg| arg.to_str_lossy())
-		.into_owned();
+		.map_or_else(|| names.path.to_str_lossy(), |arg| arg.to_str_lossy());
 	let cwd_bytes: &[u8] = &names.cwd;
 	let spawn_dir = match as_path(cwd_bytes) {
 		Some(cwd) => match host_path(fs, cwd).await? {

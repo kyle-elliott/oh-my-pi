@@ -1041,22 +1041,32 @@ fn copy_env_into(
 	for (key, value) in env {
 		// A key or value that cannot be decoded as Unicode is unusable; drop
 		// it rather than panicking startup for a corrupt host environment.
-		let (Some(key), Some(value)) = (key.to_str(), value.to_str()) else {
+		let (Ok(key), Ok(value)) = (key.into_string(), value.into_string()) else {
 			continue;
 		};
-		let normalized_key = normalize_inherited_env_key(key);
+		let normalized_key = normalize_inherited_env_key(&key);
 		if should_skip_env_var(normalized_key) || is_git_repo_location_var(normalized_key) {
 			continue;
 		}
 		if normalized_key == "PATH" {
 			merged_path = Some(match merged_path {
-				Some(existing) => merge_path_values(&existing, value),
-				None => value.to_string(),
+				Some(existing) => merge_path_values(&existing, &value),
+				None => value,
 			});
 			continue;
 		}
-		let value = inherited_env_value(normalized_key, value);
-		vars.insert(normalized_key.to_owned(), value.into_owned());
+		let inherited = inherited_env_value(normalized_key, &value);
+		let value = if let std::borrow::Cow::Owned(expanded) = inherited {
+			expanded
+		} else {
+			value
+		};
+		let key = if normalized_key == key {
+			key
+		} else {
+			normalized_key.to_owned()
+		};
+		vars.insert(key, value);
 	}
 
 	#[cfg(windows)]
