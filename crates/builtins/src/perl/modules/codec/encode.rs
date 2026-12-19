@@ -187,7 +187,9 @@ fn define_encoding(i: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 		let name = name.to_string_lossy();
 		let mut map = h.entries_mut();
 		map.insert(key(&name), new_sv(v.clone()));
-		map.insert(key(&name.to_ascii_lowercase()), new_sv(v.clone()));
+		let mut lower = PStr::from_str(&name);
+		lower.bytes.make_ascii_lowercase();
+		map.insert(HKey::from_pstr(lower), new_sv(v.clone()));
 	}
 	Ok(Ret::One(v))
 }
