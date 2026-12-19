@@ -431,9 +431,9 @@ pub fn print_params(
 
 /// One argument of the typeset family (zsh `struct asgment`).
 #[derive(Clone, Debug)]
-pub struct Asg {
+pub struct Asg<'a> {
 	/// `name` (possibly with a subscript).
-	pub name:  BString,
+	pub name:  &'a [u8],
 	/// The value.
 	pub value: AsgVal,
 }
@@ -456,7 +456,7 @@ pub enum AsgVal {
 	},
 }
 
-impl Asg {
+impl Asg<'_> {
 	/// `ASG_VALUEP`.
 	pub const fn has_value(&self) -> bool {
 		!matches!(self.value, AsgVal::None)
@@ -472,7 +472,7 @@ impl Asg {
 /// written as array assignments, argv indexes in `ctx.compound`, `base`
 /// being the argv index of `args[0]`) `name=(…)`. `None` for an empty
 /// name (`=x`: zsh's `bad assignment`).
-pub fn getasgs(ctx: &Ctx<'_, '_>, args: &[BString], base: usize) -> Option<Vec<Asg>> {
+pub fn getasgs<'a>(ctx: &Ctx<'_, '_>, args: &'a [BString], base: usize) -> Option<Vec<Asg<'a>>> {
 	let mut out = Vec::with_capacity(args.len());
 	for (i, a) in args.iter().enumerate() {
 		if a.first() == Some(&b'=') {
@@ -480,10 +480,10 @@ pub fn getasgs(ctx: &Ctx<'_, '_>, args: &[BString], base: usize) -> Option<Vec<A
 		}
 		let compound = ctx.compound.iter().any(|&c| c as usize == base + i);
 		let Some(eq) = a.find_byte(b'=') else {
-			out.push(Asg { name: a.clone(), value: AsgVal::None });
+			out.push(Asg { name: a, value: AsgVal::None });
 			continue;
 		};
-		let name = BString::from(head(a, eq));
+		let name = head(a, eq);
 		let v = tail(a, eq + 1);
 		let value = if compound && v.starts_with(b"(") && v.ends_with(b")") {
 			let elems = super::vars::parse_compound(span(v, 1, v.len() - 1));
