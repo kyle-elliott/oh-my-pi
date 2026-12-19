@@ -30,7 +30,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			let name = str_of(&spec, "shortname").unwrap_or(&shortname).to_owned();
 			let description = str_of(&spec, "description").or_else(|| str_of(&spec, "abstract"));
 			let abstract_md = description
-				.map(|description| html_to_markdown(description, None).trim().to_owned())
+				.map(|description| crate::trimmed(html_to_markdown(description, None)))
 				.filter(|abstract_md| !abstract_md.is_empty());
 			let latest_version = str_of(&latest, "uri")
 				.or_else(|| str_of(&latest, "shortlink"))
