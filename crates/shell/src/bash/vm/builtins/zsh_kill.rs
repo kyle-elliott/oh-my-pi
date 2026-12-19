@@ -90,7 +90,7 @@ fn atoi(s: &[u8]) -> i32 {
 
 /// zsh's `%e`: the error text with a lower-case first letter.
 fn errtext(e: &std::io::Error) -> String {
-	let mut m = diag::strerror(e).to_string();
+	let mut m = diag::strerror(e).into_owned();
 	if let Some(c) = m.get_mut(..1) {
 		c.make_ascii_lowercase();
 	}
@@ -237,12 +237,14 @@ pub fn kill(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			status += 1;
 			continue;
 		};
-		let operand = if is_job {
-			arg.clone()
+		let num;
+		let operand: &[u8] = if is_job {
+			arg
 		} else {
-			BString::from(atoi(arg).to_string())
+			num = atoi(arg).to_string();
+			num.as_bytes()
 		};
-		let failed = match target(ctx, &operand, send, Some(posix)) {
+		let failed = match target(ctx, operand, send, Some(posix)) {
 			Ok(Some(t)) => {
 				if let Some(s) = send.signal() {
 					let ctl = ControlHandle(ctx.k.ctl.clone());

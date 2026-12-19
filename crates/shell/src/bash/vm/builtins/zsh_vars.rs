@@ -12,6 +12,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 
 use super::{
@@ -100,16 +102,16 @@ pub fn set(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 				i += 1;
 				break 'outer;
 			} else if c == b'o' {
-				let name: BString = if j + 1 < w.len() {
-					tail(w, j + 1).into()
+				let name: &[u8] = if j + 1 < w.len() {
+					tail(w, j + 1)
 				} else {
 					i += 1;
 					match args.get(i) {
-						Some(n) => n.clone(),
+						Some(n) => n,
 						None => return print_option_states(ctx, hadplus),
 					}
 				};
-				match ZshOpt::lookup(&name) {
+				match ZshOpt::lookup(name) {
 					None => {
 						ctx.usage(format!("no such option: {}", name.as_bstr()));
 						failed = true;
@@ -254,17 +256,16 @@ pub fn unset(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], func: Func) -> 
 			returnval = 1;
 			continue;
 		}
-		let full = s.to_vec();
-		let base = name.to_vec();
+		let (full, base) = (s, name);
 		let r = zx(ctx, |ex| {
 			// zsh `bin_unset` (`gethashnode2`) does not load the module
 			// of an autoloadable parameter: the stub goes.
-			if sub.is_none() && params::unset_stub(ex, &base)? {
+			if sub.is_none() && params::unset_stub(ex, base)? {
 				return Ok(None);
 			}
 			// Only the type is checked here: reading the value would copy a
 			// whole association to drop one key.
-			let Some(p) = params::getparam_type(ex, &base)? else {
+			let Some(p) = params::getparam_type(ex, base)? else {
 				return Ok(None);
 			};
 			if sub.is_some()
@@ -273,7 +274,7 @@ pub fn unset(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], func: Func) -> 
 			{
 				return Ok(Some(false));
 			}
-			params::unsetparam(ex, &full)?;
+			params::unsetparam(ex, full)?;
 			Ok(Some(true))
 		})?;
 		match r {
@@ -352,8 +353,8 @@ pub fn shift(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	}
 	let mut ret = 0;
 	for a in args {
-		let name = a.clone();
-		let Ok(Some(v)) = zx(ctx, |ex| params::getaparam(ex, &name))? else {
+		let name = a;
+		let Ok(Some(v)) = zx(ctx, |ex| params::getaparam(ex, name))? else {
 			continue;
 		};
 		if v.len() < num {
@@ -362,7 +363,7 @@ pub fn shift(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			continue;
 		}
 		let v = drop(v);
-		if let Err(d) = zx(ctx, |ex| params::assignaparam(ex, &name, v, 0))? {
+		if let Err(d) = zx(ctx, |ex| params::assignaparam(ex, name, v, 0))? {
 			return zerr(ctx, d);
 		}
 	}
@@ -431,8 +432,8 @@ pub fn optind_leave(
 	saved: Option<Box<GetoptsState>>,
 ) -> Result<(), StoreError> {
 	let saved = saved.map_or_else(GetoptsState::default, |s| *s);
-	let text = saved.optind.clone().unwrap_or_else(|| BString::from("1"));
-	set_optind(root, store, vp, &text)?;
+	let text: &[u8] = saved.optind.as_ref().map_or(b"1", |t| t.as_slice());
+	set_optind(root, store, vp, text)?;
 	vp.getopts = saved;
 	Ok(())
 }
@@ -458,7 +459,6 @@ pub fn getopts(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let [optstr_full, var, ..] = args else {
 		return done(1);
 	};
-	let (optstr_full, var) = (optstr_full.clone(), var.clone());
 	let operands: Vec<BString> = if args.len() > 2 {
 		tail(args, 2).to_vec()
 	} else {
@@ -484,7 +484,7 @@ pub fn getopts(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	};
 	let posix = isset(ctx, ZshOpt::Posixbuiltins)?;
 	let quiet = optstr_full.first() == Some(&b':');
-	let optstr = tail(&optstr_full, usize::from(quiet));
+	let optstr = tail(optstr_full, usize::from(quiet));
 	let mut result: Option<(BString, Option<BString>)> = None;
 	let status = 'run: {
 		let idx = |n: i64| usize::try_from(n - 1).unwrap_or(usize::MAX);
@@ -582,7 +582,7 @@ pub fn getopts(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let r = zx(ctx, |ex| {
 		params::assignsparam(ex, b"OPTIND", &ind_text, 0)?;
 		if let Some((val, optarg)) = result {
-			params::assignsparam(ex, &var, &val, 0)?;
+			params::assignsparam(ex, var, &val, 0)?;
 			if let Some(a) = optarg {
 				params::assignsparam(ex, b"OPTARG", &a, 0)?;
 			}
@@ -842,24 +842,25 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	}
 	let mut args = args;
 	let prompt_word = args.first().is_some_and(|a| a.first() == Some(&b'?'));
-	let firstarg = args.first().cloned();
+	let firstarg = args.first();
 	if prompt_word {
 		args = tail(args, 1);
 	}
 	let array = ops.isset(b'A');
-	let mut reply: BString = match args.first() {
+	let mut reply: &[u8] = match args.first() {
 		Some(a) => {
 			args = tail(args, 1);
-			a.clone()
+			a
 		},
-		None => BString::from(if array { "reply" } else { "REPLY" }),
+		None if array => b"reply",
+		None => b"REPLY",
 	};
 	if array && !args.is_empty() {
 		ctx.usage("only one array argument allowed");
 		return done(1);
 	}
 	if ops.isset(b'l') || ops.isset(b'c') {
-		return crate::bash::vm::zle::comp::compctl::compctlread(ctx, ops, args, &reply);
+		return crate::bash::vm::zle::comp::compctl::compctlread(ctx, ops, args, reply);
 	}
 	// `-z` (and `getln`): the line comes off the editor's buffer stack
 	// (zsh `zbuf`: delimiters do not end it).
@@ -887,7 +888,7 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	let is_tty = ctx.vp.fds.get(0).and_then(crate::bash::fd::FdRef::kind) == Some(FileKind::Tty);
 	// The prompt after `?` in the first argument (shown on a terminal).
 	let mut prompt: Option<Vec<u8>> = None;
-	if let Some(first) = &firstarg
+	if let Some(first) = firstarg
 		&& let Some(q) = first.find_byte(b'?')
 	{
 		if keys || is_tty {
@@ -895,7 +896,7 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		}
 		// `name?prompt`: the name ends at the `?`.
 		if !prompt_word {
-			reply = BString::from(head(&reply, q));
+			reply = head(reply, q);
 		}
 	}
 	let cs = charset(ctx)?;
@@ -984,14 +985,18 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		if echo_only || echo {
 			ctx.out(&buf);
 		}
-		if !echo_only && let Err(d) = zx(ctx, |ex| params::assignsparam(ex, &reply, &buf, 0))? {
+		if !echo_only && let Err(d) = zx(ctx, |ex| params::assignsparam(ex, reply, &buf, 0))? {
 			return zerr(ctx, d);
 		}
 		return done(status);
 	}
-	let (data, _, timed_out) = match &zbuf {
-		Some(z) => (z.to_vec(), true, false),
-		None => read_input(ctx, fd, Some(&delim), None, cs.utf8, raw, timeout_ns, prompt.as_deref())?,
+	let (data, _, timed_out): (Cow<'_, [u8]>, _, _) = match &zbuf {
+		Some(z) => (Cow::Borrowed(z), true, false),
+		None => {
+			let (d, e, t) =
+				read_input(ctx, fd, Some(&delim), None, cs.utf8, raw, timeout_ns, prompt.as_deref())?;
+			(Cow::Owned(d), e, t)
+		},
 	};
 	if timed_out && data.is_empty() {
 		return done(1);
@@ -1007,7 +1012,7 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	let mut first = true;
 	let mut gotnl = false;
 	let mut last: Option<&[u8]> = Some(b"");
-	let mut assigns: Vec<(BString, BString)> = Vec::new();
+	let mut assigns: Vec<(&[u8], BString)> = Vec::new();
 	let mut list: Vec<BString> = Vec::new();
 	let mut echoed: Vec<u8> = Vec::new();
 	let mut names = args.iter();
@@ -1058,12 +1063,12 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			if array {
 				list.push(buf.into());
 			} else {
-				assigns.push((reply.clone(), buf.into()));
+				assigns.push((reply, buf.into()));
 			}
 		}
 		if !array {
 			match names.next() {
-				Some(n) => reply = n.clone(),
+				Some(n) => reply = n,
 				None => break,
 			}
 		}
@@ -1077,7 +1082,7 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			}
 		}
 		ctx.out(&echoed);
-		if !echo_only && let Err(d) = zx(ctx, |ex| params::assignaparam(ex, &reply, list, 0))? {
+		if !echo_only && let Err(d) = zx(ctx, |ex| params::assignaparam(ex, reply, list, 0))? {
 			return zerr(ctx, d);
 		}
 		if let Some(z) = &zbuf {
@@ -1135,7 +1140,7 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	}
 	let r = zx(ctx, |ex| {
 		for (n, v) in assigns {
-			params::assignsparam(ex, &n, &v, 0)?;
+			params::assignsparam(ex, n, &v, 0)?;
 		}
 		Ok(())
 	})?;
