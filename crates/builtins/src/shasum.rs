@@ -719,10 +719,10 @@ fn unescape(name: &[u8]) -> Vec<u8> {
 }
 
 /// A checklist name as an operand, lossily where the platform cannot hold it.
-fn bytes_to_os(bytes: &[u8]) -> OsString {
+fn bytes_to_os(bytes: &[u8]) -> Cow<'_, OsStr> {
 	match uucore::os_str_from_bytes(bytes) {
-		Ok(value) => value.into_owned(),
-		Err(_) => OsString::from(String::from_utf8_lossy(bytes).into_owned()),
+		Ok(value) => value,
+		Err(_) => Cow::Owned(OsString::from(String::from_utf8_lossy(bytes).into_owned())),
 	}
 }
 
