@@ -182,8 +182,16 @@ fn overload_remove_constant(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Re
 	Ok(Ret::empty())
 }
 
-fn overload_class(v: Value) -> Option<Rc<str>> {
-	match v { Value::Ref(r) => r.blessed(), v => Some(Rc::from(v.to_pstr().to_string_lossy().as_ref())) }
+/// The class an `overload::` helper inspects: a referent's blessed name, or a string invocant's text.
+enum ClassName { Blessed(Rc<str>), Named(String) }
+
+impl std::ops::Deref for ClassName {
+	type Target = str;
+	fn deref(&self) -> &str { match self { Self::Blessed(class) => class, Self::Named(class) => class } }
+}
+
+fn overload_class(v: Value) -> Option<ClassName> {
+	match v { Value::Ref(r) => r.blessed().map(ClassName::Blessed), v => Some(ClassName::Named(v.to_pstr().into_string_lossy())) }
 }
 fn method_for(i: &mut Interp<'_>, class: &str, op: &str) -> Option<Value> {
 	match i.overload_handler(class, op)? {
@@ -198,7 +206,7 @@ fn overload_method(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 }
 fn overloaded(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	if let Some(class) = overload_class(arg(&a, 0)) && i.has_overload(&class) {
-		return Ok(Ret::One(Value::Ref(Ref::Glob(i.glob(&format!("{class}::()"))))));
+		return Ok(Ret::One(Value::Ref(Ref::Glob(i.glob(&format!("{}::()", &*class))))));
 	}
 	Ok(Ret::empty())
 }
