@@ -365,7 +365,7 @@ pub fn current_dir() -> BString {
 		|p| {
 			#[cfg(windows)]
 			let p = crate::windows::expand_to_long_path(&p);
-			BString::from(p.as_os_str().as_encoded_bytes())
+			BString::from(p.into_os_string().into_encoded_bytes())
 		},
 	)
 }
