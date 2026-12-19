@@ -3,7 +3,7 @@
 //! and the editor operations shell code may ask for (`-M`, `-U`, `-K`,
 //! `-R`, `-I`, `-f`, `-F`, `-T`).
 
-use std::sync::Arc;
+use std::{io::Write as _, sync::Arc};
 
 use bstr::{BString, ByteSlice};
 
@@ -554,7 +554,7 @@ fn fd(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			if w.widget {
 				out.extend_from_slice(b"-w ");
 			}
-			out.extend_from_slice(w.fd.to_string().as_bytes());
+			let _ = write!(out, "{}", w.fd);
 			out.push(b' ');
 			out.extend_from_slice(&w.func);
 			out.push(b'\n');
