@@ -562,9 +562,9 @@ fn print_style(
 	rc: bool,
 	cs: zsh_quote::Charset,
 ) {
-	let q = |s: &[u8]| zsh_quote::quotedzputs(s, rc, cs);
+	use zsh_quote::quotedzputs as q;
 	if list == List::Basic {
-		out.extend_from_slice(&q(s.name.as_slice()));
+		out.extend_from_slice(&q(&s.name, rc, cs));
 		out.push(b'\n');
 	}
 	for p in &s.pats {
@@ -584,13 +584,13 @@ fn print_style(
 			} else {
 				b"zstyle "
 			});
-			out.extend_from_slice(&q(p.pat.as_slice()));
+			out.extend_from_slice(&q(&p.pat, rc, cs));
 			out.push(b' ');
-			out.extend_from_slice(&q(s.name.as_slice()));
+			out.extend_from_slice(&q(&s.name, rc, cs));
 		}
 		for v in &p.vals {
 			out.push(b' ');
-			out.extend_from_slice(&q(v.as_slice()));
+			out.extend_from_slice(&q(v, rc, cs));
 		}
 		out.push(b'\n');
 	}

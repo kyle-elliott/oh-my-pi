@@ -2069,7 +2069,7 @@ pub fn ensure_loaded(
 // ---- zmodload ------------------------------------------------------------
 
 /// The `quotedzputs` of `s` for listings.
-fn q(s: &[u8], cs: Charset) -> Vec<u8> {
+fn q(s: &[u8], cs: Charset) -> std::borrow::Cow<'_, [u8]> {
 	quotedzputs(s, false, cs)
 }
 
