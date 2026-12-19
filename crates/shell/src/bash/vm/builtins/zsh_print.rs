@@ -1298,8 +1298,9 @@ impl Printf<'_, '_, '_> {
 						if let Some(a) = curarg {
 							let count = i64::try_from(self.out.len() - rcount).unwrap_or(i64::MAX);
 							if let Err(d) = zx(self.ctx, |ex| {
-								let text = count.to_string();
-								params::setnparam(ex, a, Number::Int(count), text.as_bytes(), 10).map(drop)
+								let mut buf = std::fmt::NumBuffer::new();
+								let text = count.format_into(&mut buf).as_bytes();
+								params::setnparam(ex, a, Number::Int(count), text, 10).map(drop)
 							})? {
 								self.ctx.diag(d);
 								self.ret = 1;
