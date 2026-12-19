@@ -192,7 +192,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 				self.bump();
 				if short_v(spelling) {
 					if self.at(b"=>") { ExprKind::String(self.pstr(spelling)) }
-					else if matches!(self.spelling(), b"(" | b"->") || self.prototype(&self.name(spelling)).is_some() { return self.word(token).await; }
+					else if matches!(self.spelling(), b"(" | b"->") || self.has_prototype(&self.name(spelling)) { return self.word(token).await; }
 					else { parse_number(spelling).ok_or_else(|| self.error_at(&token))? }
 				} else if matches!(spelling, b"0x" | b"0X" | b"0b" | b"0B" | b"0o" | b"0O") {
 					// toke.c scan_num: a queued error; the number is 0 and parsing goes on.
@@ -258,7 +258,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 			let quoted = if spelling.contains(&b':') || spelling.contains(&b'\'') {
 				let name = self.name(spelling);
 				let known_core = name.strip_prefix("CORE::").is_some_and(|s| Builtin::from_name(s).is_some());
-				if known_core || self.prototype(&name).is_some() { None }
+				if known_core || self.has_prototype(&name) { None }
 				else if spelling.contains(&b'\'') { Some(PStr::from_str(&name)) }
 				else { Some(self.pstr(spelling)) }
 			} else { Some(self.pstr(spelling)) };
@@ -339,7 +339,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let text = self.lex.text(&next);
 		if self.keyword(text) || quote_word(text) || text == b"x" { return false; }
 		let class = self.name(text);
-		if Builtin::from_name(&class).is_some() || self.prototype(&class).is_some() { return false; }
+		if Builtin::from_name(&class).is_some() || self.has_prototype(&class) { return false; }
 		let after = self.lex.source.get(self.after_space(next.end)..).unwrap_or_default();
 		if after.starts_with(b"=>") || after.starts_with(b"->") { return false; }
 		self.hooks.package_exists(class.strip_suffix("::").unwrap_or(&class))
@@ -412,7 +412,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if text == b"{" { return self.lex.source.get(self.after_space(token.end)) == Some(&b'}') || !self.brace_hash(&token); }
 		if token.kind != Kind::Word || self.keyword(text) || text == b"not" || text == b"x" || text == b"isa" && self.features.isa { return false; }
 		let name = self.name(text);
-		!Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && self.prototype(&name).is_none()
+		!Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && !self.has_prototype(&name)
 	}
 
 	async fn declaration(&mut self, builtin: Builtin, location: Location) -> ResultOf<Expr> {
@@ -420,7 +420,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let keyword_start = self.previous.as_ref().map_or(self.lex.pos, |token| token.start);
 		let class = if kind != DeclKind::Local && self.peek().kind == Kind::Word { Some(self.ident()?) } else { None };
 		// A constant sub names its value's package (find_in_my_stash); its value is not known here.
-		if let Some(class) = &class && !self.hooks.package_exists(class) && self.prototype(class) != Some(Some(PStr::default())) {
+		if let Some(class) = &class && !self.hooks.package_exists(class) && self.prototype_ref(class).as_deref() != Some(&Some(PStr::default())) {
 			let mut error = self.diagnostic(location, format!("No such class {class}"));
 			error.near = Some(self.pstr(&self.lex.source[keyword_start.min(self.lex.pos)..self.lex.pos]));
 			return Err(error);
@@ -800,7 +800,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		} else if token.kind == Kind::Word && !self.keyword(text) && text != b"not" {
 			let name = self.name(text);
 			let at = self.after_space(token.end);
-			if !Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && self.prototype(&name).is_none() && self.after_handle(token.end, true) {
+			if !Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && !self.has_prototype(&name) && self.after_handle(token.end, true) {
 				if self.lex.source.get(at) == Some(&b',') { return Err(self.diagnostic(token.location, "No comma allowed after filehandle".into())); }
 				self.bump();
 				Some(node(token.location, ExprKind::Bareword(name)))

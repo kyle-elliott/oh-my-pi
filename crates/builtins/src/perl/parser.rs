@@ -607,20 +607,27 @@ impl<'s, 'h> Parser<'s, 'h> {
 			.or_else(|| self.hooks.imported_sub_prototype(&self.pkg, name))
 	}
 
-	fn prototype(&self, name: &str) -> Option<Option<PStr>> {
-		if let Some(proto) = self.lexical_prototype(name) { return Some(proto.clone()); }
+	/// The prototype of the sub `name` names, if it is known; borrowed when this parser declared it.
+	fn prototype_ref(&self, name: &str) -> Option<std::borrow::Cow<'_, Option<PStr>>> {
+		if let Some(proto) = self.lexical_prototype(name) { return Some(std::borrow::Cow::Borrowed(proto)); }
 		let explicit = name.rsplit_once("::");
 		let (pkg, short) = explicit.unwrap_or((&self.pkg, name));
 		let pkg = if pkg.is_empty() { "main" } else { pkg };
 		if let Some(sub) = self.symbols.package.get(pkg).and_then(|symbols| symbols.get(short)) {
-			return Some(sub.prototype.clone());
+			return Some(std::borrow::Cow::Borrowed(&sub.prototype));
 		}
-		if explicit.is_some() {
+		let found = if explicit.is_some() {
 			self.hooks.sub_prototype(name)
 		} else {
 			self.hooks.sub_prototype(&format!("{pkg}::{short}"))
-		}
+		};
+		found.map(std::borrow::Cow::Owned)
 	}
+
+	fn prototype(&self, name: &str) -> Option<Option<PStr>> { self.prototype_ref(name).map(std::borrow::Cow::into_owned) }
+
+	/// Whether `name` names a sub with a known prototype (or none), without copying it.
+	fn has_prototype(&self, name: &str) -> bool { self.prototype_ref(name).is_some() }
 
 	fn ident(&mut self) -> ResultOf<Rc<str>> {
 		let token = self.peek();
