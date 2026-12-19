@@ -148,6 +148,13 @@ fn classify(program: &Program, src: &str) -> CommandPlan {
 }
 
 fn classify_chain(items: &[ListItem<'_>], src: &str) -> Option<CommandPlan> {
+	// One item without `&&` / `||` continuations is a single pipeline, never
+	// the two segments a chain needs.
+	if let [item] = items
+		&& item.and_or().rest().len() == 0
+	{
+		return None;
+	}
 	let mut segments = Vec::new();
 
 	for item in items {
