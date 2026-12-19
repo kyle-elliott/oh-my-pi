@@ -1671,7 +1671,7 @@ impl ClientRun<'_> {
 		let iconv = match (&opts.iconv_opt, setup_err.is_none()) {
 			(Some(spec), true) => {
 				let locale = iconv::locale_charset(&getenv);
-				match iconv::Iconv::with_locale(&os_bytes_lossy(spec), false, Some(&locale)) {
+				match iconv::Iconv::with_locale(&os_bytes_lossy(spec), false, Some(&*locale)) {
 					Ok(ic) => {
 						if logger.levels().debug(log::Debug::Iconv) >= 1 {
 							logger.rprintf(LogCode::Info, ic.debug_line(logger.role().name()).as_bytes());
@@ -2049,7 +2049,7 @@ fn server_main(io: &HostIo, opts: Options, local: Option<LocalServer>) -> i32 {
 	let iconv = match (&opts.iconv_opt, setup_err.is_none()) {
 		(Some(spec), true) => {
 			let locale = iconv::locale_charset(&getenv);
-			match iconv::Iconv::with_locale(&os_bytes_lossy(spec), true, Some(&locale)) {
+			match iconv::Iconv::with_locale(&os_bytes_lossy(spec), true, Some(&*locale)) {
 				Ok(ic) => {
 					if logger.levels().debug(log::Debug::Iconv) >= 1 {
 						logger.rprintf(LogCode::Info, ic.debug_line(logger.role().name()).as_bytes());
