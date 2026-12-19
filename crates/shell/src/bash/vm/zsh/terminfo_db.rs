@@ -923,9 +923,14 @@ fn similar_sgr(a: &[u8], b: &[u8]) -> bool {
 
 /// ncurses `chop_out`: remove `s[i..j]`.
 fn chop_out(s: &mut Vec<u8>, i: usize, j: usize) {
-	let tail = s.get(j..).unwrap_or_default().to_vec();
-	s.truncate(i.min(s.len()));
-	s.extend_from_slice(&tail);
+	let i = i.min(s.len());
+	if j >= i {
+		s.drain(i..j.min(s.len()));
+	} else {
+		// `j < i` repeats `s[j..i]` (ncurses copies the tail over itself).
+		s.extend_from_within(j..i);
+		s[i..].rotate_right(i - j);
+	}
 }
 
 /// ncurses `compare_part`: how many bytes of `full` match `part`, delays
