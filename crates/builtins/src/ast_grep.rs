@@ -6,6 +6,7 @@
 //! no file headings unless `--heading always`.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	ffi::OsString,
 	fmt::Write as _,
@@ -856,7 +857,8 @@ struct FileOutput<'a> {
 
 /// ast-grep's display spelling of a file found below operand `root`.
 fn display_path(root: &str, root_is_dir: bool, candidate: &Candidate) -> String {
-	let joined = if root_is_dir { Path::new(root).join(&candidate.display) } else { Path::new(root).to_path_buf() };
+	let joined: Cow<Path> =
+		if root_is_dir { Cow::Owned(Path::new(root).join(&candidate.display)) } else { Cow::Borrowed(Path::new(root)) };
 	let shown = joined.strip_prefix("./").unwrap_or(&joined);
 	shown.to_string_lossy().into_owned()
 }

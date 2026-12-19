@@ -7,6 +7,7 @@
 //! Everything here reads files only; [`super::linux`] launches.
 
 use std::{
+	borrow::Cow,
 	fs,
 	io::{self, Read as _},
 	path::{Path, PathBuf},
@@ -121,13 +122,13 @@ impl Dirs {
 	/// suffix). A dash in an ID may stand for a subdirectory
 	/// (`kde4-okular.desktop` for `kde4/okular.desktop`).
 	pub(super) fn desktop_file(&self, id: &str) -> Option<PathBuf> {
-		let id = if id.ends_with(".desktop") { id.to_owned() } else { format!("{id}.desktop") };
+		let id: Cow<str> = if id.ends_with(".desktop") { id.into() } else { format!("{id}.desktop").into() };
 		if id.contains('/') {
 			return None;
 		}
 		for dir in &self.data {
 			let applications = dir.join("applications");
-			let flat = applications.join(&id);
+			let flat = applications.join(&*id);
 			if flat.is_file() {
 				return Some(flat);
 			}
@@ -201,11 +202,11 @@ impl Dirs {
 	pub(super) fn handler(&self, mime: &str) -> Option<PathBuf> {
 		let mut types = vec![mime.to_owned()];
 		let mut next = 0;
-		while let Some(mime) = types.get(next).cloned() {
-			if let Some(found) = self.default_application(&mime) {
+		while let Some(mime) = types.get(next) {
+			if let Some(found) = self.default_application(mime) {
 				return Some(found);
 			}
-			for parent in self.parents(&mime) {
+			for parent in self.parents(mime) {
 				if !types.contains(&parent) {
 					types.push(parent);
 				}
@@ -292,11 +293,8 @@ impl Dirs {
 		};
 		let by_name =
 			|file: &&PathBuf| Entry::read(file).is_ok_and(|entry| entry.name.to_lowercase() == wanted);
-		files
-			.iter()
-			.find(by_id)
-			.or_else(|| files.iter().find(by_name))
-			.cloned()
+		let index = files.iter().position(|file| by_id(&file)).or_else(|| files.iter().position(|file| by_name(&file)))?;
+		Some(files.swap_remove(index))
 	}
 }
 
