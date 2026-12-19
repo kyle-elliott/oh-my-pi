@@ -1646,8 +1646,12 @@ fn core_step(zw: &mut Zw<'_, '_>, mut t: CoreTask) -> Next {
 			}
 			zw.ed.statusline = None;
 			zw.ed.ls.vilinerange = false;
-			let cur = zw.ed.keymap.clone();
-			let _ = selectkeymap(&zw.zle.keymaps, zw.ed, &cur, true);
+			// selectkeymap() with the current keymap only falls back when
+			// that keymap is gone.
+			if !zw.zle.keymaps.exists(&zw.ed.keymap) {
+				let cur = zw.ed.keymap.clone();
+				let _ = selectkeymap(&zw.zle.keymaps, zw.ed, &cur, true);
+			}
 			if !zw.ed.hooks.is_empty() {
 				return Next::Call(Task::Core(t), Task::Hooks);
 			}
