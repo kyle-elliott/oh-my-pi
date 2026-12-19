@@ -1427,7 +1427,10 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				return Ok(ret);
 			}
 		}
-		if self.cmdstr.as_ref().is_some_and(|cs| cs.first() == Some(&EQUALS))
+		if self
+			.cmdstr
+			.as_ref()
+			.is_some_and(|cs| cs.first() == Some(&EQUALS))
 			&& let Some(cs) = self.cmdstr.clone()
 			&& let Some(p) = self.findcmd(&cs[1..])?
 		{
@@ -3060,6 +3063,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			.comppatmatch
 			.as_ref()
 			.and_then(|c| c.first().copied());
+		// The path of each entry, built in one buffer.
+		let mut p: Vec<u8> = Vec::new();
 		for raw in names {
 			if self.errflag {
 				break;
@@ -3088,7 +3093,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			if !test {
 				continue;
 			}
-			let mut p: Vec<u8> = pathpref.clone().unwrap_or_default();
+			p.clear();
+			p.extend_from_slice(pathpref.as_deref().unwrap_or_default());
 			let mut st: Option<Stat> = None;
 			if !all {
 				if raw.len() + p.len() + 1 > 4096 {
