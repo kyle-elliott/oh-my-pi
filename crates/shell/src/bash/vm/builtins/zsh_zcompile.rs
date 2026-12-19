@@ -380,11 +380,11 @@ fn cur_add_func(
 	// zsh `getfpfunc`.
 	let fpath = ctx.scalar(b"FPATH")?.unwrap_or_default();
 	let sep = crate::bash::vm::probe::path_separator(ctx.k.engine.config().platform);
+	let cwd = ctx.vp.cwd.clone();
 	for dir in fpath.split(|&c| c == sep).filter(|d| !d.is_empty()) {
 		let mut file = BString::from(dir);
 		file.push(b'/');
 		file.extend_from_slice(name);
-		let cwd = ctx.vp.cwd.clone();
 		let found = {
 			let mut ask = |p: Probe| ctx.probe(p);
 			match try_dump_file::<Need>(&mut ask, &cwd, dir, name, &file)? {
