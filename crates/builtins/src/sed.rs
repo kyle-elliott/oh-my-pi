@@ -5228,8 +5228,8 @@ pub struct SedError {
 
 impl SedError {
 	/// Creates an error carrying sed's observable exit status.
-	pub fn new(code: i32, message: impl ToString) -> Self {
-		Self { code, message: message.to_string() }
+	pub fn new(code: i32, message: impl Into<String>) -> Self {
+		Self { code, message: message.into() }
 	}
 
 	/// Returns the exit status associated with this failure.
@@ -5255,26 +5255,26 @@ impl From<io::Error> for SedError {
 
 impl From<std::str::Utf8Error> for SedError {
 	fn from(error: std::str::Utf8Error) -> Self {
-		Self::new(2, error)
+		Self::new(2, error.to_string())
 	}
 }
 
 impl From<std::string::FromUtf8Error> for SedError {
 	fn from(error: std::string::FromUtf8Error) -> Self {
-		Self::new(2, error)
+		Self::new(2, error.to_string())
 	}
 }
 
 impl From<std::num::ParseIntError> for SedError {
 	fn from(error: std::num::ParseIntError) -> Self {
-		Self::new(1, error)
+		Self::new(1, error.to_string())
 	}
 }
 
 /// A match the engine gives up on is a serious run-time problem, GNU's status 4.
 impl From<fancy_regex::Error> for SedError {
 	fn from(error: fancy_regex::Error) -> Self {
-		Self::new(4, error)
+		Self::new(4, error.to_string())
 	}
 }
 
@@ -7047,7 +7047,7 @@ impl RawRegex {
 				RegexOptions::REGEX_OPTION_NONE,
 				Syntax::perl(),
 			)
-		}).as_ref().map_err(|e| SedError::new(4, e))
+		}).as_ref().map_err(|e| SedError::new(4, e.to_string()))
 	}
 }
 
@@ -7064,7 +7064,7 @@ fn raw_search(
 		SearchOptions::SEARCH_OPTION_NONE,
 		region,
 		MatchParam::default(),
-	).map(|m| m.is_some()).map_err(|e| SedError::new(4, e))
+	).map(|m| m.is_some()).map_err(|e| SedError::new(4, e.to_string()))
 }
 
 /// Ensure that a regex matches GNU sed's default semantics for `.`
