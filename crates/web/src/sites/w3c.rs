@@ -123,17 +123,24 @@ fn is_year(segment: &str) -> bool {
 
 /// `WD`/`CR`/`PR`/`REC` with the API's own wording as the label.
 fn status_code(status: &str) -> Option<&'static str> {
-	let lower = status.to_lowercase();
-	if lower.contains("working draft") {
+	let lower;
+	let status = if crate::lowercases_into_ascii(status) {
+		lower = status.to_lowercase();
+		lower.as_str()
+	} else {
+		status
+	};
+	let has = |phrase| crate::contains_ignore_ascii_case(status, phrase);
+	if has("working draft") {
 		return Some("WD");
 	}
-	if lower.contains("candidate recommendation") {
+	if has("candidate recommendation") {
 		return Some("CR");
 	}
-	if lower.contains("proposed recommendation") {
+	if has("proposed recommendation") {
 		return Some("PR");
 	}
-	if lower.contains("recommendation") {
+	if has("recommendation") {
 		return Some("REC");
 	}
 	None
