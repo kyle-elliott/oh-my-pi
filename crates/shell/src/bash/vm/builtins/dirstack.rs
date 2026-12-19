@@ -14,9 +14,17 @@ use crate::bash::{
 
 /// The stack, top first, without the current directory.
 pub fn entries(store: &mut dyn StateStore, vp: &Vproc) -> Result<Vec<BString>, StoreError> {
+	Ok(entries_ref(store, vp)?.to_vec())
+}
+
+/// [`entries`], borrowed from the store.
+pub fn entries_ref<'a>(
+	store: &'a mut dyn StateStore,
+	vp: &'a Vproc,
+) -> Result<&'a [BString], StoreError> {
 	Ok(match state::record(store, vp, Key::DirStack)? {
-		Some(Record::DirStack(v)) => v.clone(),
-		_ => Vec::new(),
+		Some(Record::DirStack(v)) => v,
+		_ => &[],
 	})
 }
 
@@ -35,7 +43,7 @@ pub fn store_entries(
 /// directory, then the stack top first.
 pub fn dirstack_value(store: &mut dyn StateStore, vp: &Vproc) -> Result<Vec<BString>, StoreError> {
 	let mut v = vec![vp.cwd.clone()];
-	v.extend(entries(store, vp)?);
+	v.extend_from_slice(entries_ref(store, vp)?);
 	Ok(v)
 }
 
@@ -104,7 +112,7 @@ pub fn tilde(
 	let Some(n) = number(digits) else {
 		return Ok(None);
 	};
-	let list = entries(store, vp)?;
+	let list = entries_ref(store, vp)?;
 	Ok(match slot(n, plus, list.len()) {
 		Slot::Cwd => {
 			state::lookup(&k.root, store, vp, b"PWD")?.and_then(|v| v.as_scalar().map(BString::from))
@@ -192,18 +200,19 @@ pub fn dirs(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		store_entries(ctx.k, ctx.cx.store, ctx.vp, Vec::new());
 		return done(0);
 	}
-	let list = entries(ctx.cx.store, ctx.vp)?;
 	let home = ctx.scalar(b"HOME")?;
 	let show = |dir: &[u8]| polite(home.as_ref().map(|h| h.as_slice()), dir, long);
-	let cwd = ctx.vp.cwd.clone();
+	let list = entries_ref(ctx.cx.store, ctx.vp)?;
+	let cwd = &ctx.vp.cwd;
 	let mut out = Vec::new();
 	if let Some((n, plus, digits)) = want {
 		let (text, pos) = match slot(n, plus, list.len()) {
 			Slot::Out => {
-				stack_error(ctx, list.len(), digits);
+				let len = list.len();
+				stack_error(ctx, len, digits);
 				return done(1);
 			},
-			Slot::Cwd => (show(&cwd), 0),
+			Slot::Cwd => (show(cwd), 0),
 			Slot::Entry(i) => (show(&list[i]), i + 1),
 		};
 		if vflag & 2 != 0 {
@@ -217,7 +226,7 @@ pub fn dirs(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	if vflag & 2 != 0 {
 		out.extend_from_slice(b" 0  ");
 	}
-	out.extend_from_slice(&show(&cwd));
+	out.extend_from_slice(&show(cwd));
 	for (i, dir) in list.iter().enumerate() {
 		if vflag >= 2 {
 			out.extend_from_slice(format!("\n{:2}  ", i + 1).as_bytes());
@@ -245,11 +254,11 @@ pub fn pushd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let cwd = ctx.vp.cwd.clone();
 	if rest.is_empty() {
 		// Swap the current directory and the top of the stack.
-		let Some(top) = list.first().cloned() else {
+		let Some(slot) = list.first_mut() else {
 			ctx.usage("no other directory");
 			return done(1);
 		};
-		list[0] = cwd;
+		let top = std::mem::replace(slot, cwd);
 		let st = cd_to(ctx, &top)?;
 		store_entries(ctx.k, ctx.cx.store, ctx.vp, list);
 		if st == 0 {
@@ -361,8 +370,7 @@ pub fn popd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	if from_top == 0 {
 		// The top entry: change to it.
 		if !nocd {
-			let top = list[0].clone();
-			let st = cd_to(ctx, &top)?;
+			let st = cd_to(ctx, &list[0])?;
 			if st != 0 {
 				return done(st);
 			}
