@@ -612,7 +612,9 @@ fn resolve_flag(repo: &GitRepo, flag: Option<bool>, key: &str) -> omp_vcs::Resul
 /// Reads a git boolean; valueless and unparsable entries count as unset.
 fn config_true(repo: &GitRepo, key: &str) -> omp_vcs::Result<bool> {
 	Ok(repo.config_get(key)?.is_some_and(|value| {
-		matches!(value.to_ascii_lowercase().as_str(), "true" | "yes" | "on")
+		["true", "yes", "on"]
+			.iter()
+			.any(|on| value.eq_ignore_ascii_case(on))
 			|| value.parse::<i64>().is_ok_and(|number| number != 0)
 	}))
 }
