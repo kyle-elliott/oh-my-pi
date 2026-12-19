@@ -171,8 +171,12 @@ pub(crate) fn may_have_sent<T>(result: &CoreResult<T>) -> bool {
 	) {
 		return false;
 	}
-	let message = error.message.to_ascii_lowercase();
-	!NOTHING_SENT.iter().any(|said| message.contains(said))
+	let message = error.message.as_bytes();
+	!NOTHING_SENT.iter().any(|said| {
+		message
+			.windows(said.len())
+			.any(|window| window.eq_ignore_ascii_case(said.as_bytes()))
+	})
 }
 
 /// When a wait for input that returned `sent` must end: `cap` after it, and
