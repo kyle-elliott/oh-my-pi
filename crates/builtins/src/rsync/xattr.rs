@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use md5::{Digest, Md5};
 
@@ -749,21 +750,61 @@ struct KeyItem {
 	datum: Vec<u8>,
 }
 
-fn key_of(set: &XattrSet) -> Vec<KeyItem> {
+/// A [`KeyItem`] borrowed from its set; hashes and compares like the owned item.
+struct KeyRef<'a> {
+	name: &'a [u8],
+	len: u64,
+	datum: KeyDatum<'a>,
+}
+
+/// The value of a short item, or the digest standing in for a long one.
+enum KeyDatum<'a> {
+	Full(&'a [u8]),
+	Digest([u8; XATTR_SUM_LEN]),
+}
+
+impl KeyDatum<'_> {
+	fn as_slice(&self) -> &[u8] {
+		match self {
+			Self::Full(value) => value,
+			Self::Digest(sum) => sum,
+		}
+	}
+}
+
+impl Hash for KeyRef<'_> {
+	fn hash<H: Hasher>(&self, state: &mut H) {
+		self.name.hash(state);
+		self.len.hash(state);
+		self.datum.as_slice().hash(state);
+	}
+}
+
+impl KeyRef<'_> {
+	fn matches(&self, item: &KeyItem) -> bool {
+		self.name == item.name.as_slice() && self.len == item.len && self.datum.as_slice() == item.datum.as_slice()
+	}
+
+	fn to_item(&self) -> KeyItem {
+		KeyItem { name: self.name.to_vec(), len: self.len, datum: self.datum.as_slice().to_vec() }
+	}
+}
+
+fn key_of(set: &XattrSet) -> Vec<KeyRef<'_>> {
 	(0..set.items.len())
 		.map(|i| {
 			let len = set.full_len(i);
 			let datum = if len > MAX_FULL_DATUM as u64 {
-				item_digest(set, i).to_vec()
+				KeyDatum::Digest(item_digest(set, i))
 			} else {
-				set.items[i].1.clone()
+				KeyDatum::Full(&set.items[i].1)
 			};
-			KeyItem { name: set.items[i].0.clone(), len, datum }
+			KeyRef { name: &set.items[i].0, len, datum }
 		})
 		.collect()
 }
 
-fn hash_key(key: &[KeyItem]) -> u64 {
+fn hash_key<K: Hash>(key: &[K]) -> u64 {
 	let mut hasher = DefaultHasher::new();
 	key.hash(&mut hasher);
 	hasher.finish()
@@ -874,22 +915,22 @@ impl XattrSender {
 			w.write_varint(varint_len(item.len)?)?;
 			w.write_all(&wire)?;
 			w.write_u8(0)?;
-			w.write_all(&item.datum)?;
+			w.write_all(item.datum.as_slice())?;
 		}
 		let ndx = u32::try_from(self.sets.len())
 			.map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many xattr sets"))?;
 		let states = initial_states(key.iter().map(|item| item.len));
-		self.sets.push(SentSet { key, states });
+		self.sets.push(SentSet { key: key.iter().map(KeyRef::to_item).collect(), states });
 		self.lookup.entry(hash).or_default().push(ndx);
 		Ok(ndx)
 	}
 
-	fn find(&self, hash: u64, key: &[KeyItem]) -> Option<u32> {
-		self.lookup
-			.get(&hash)?
-			.iter()
-			.copied()
-			.find(|&ndx| self.sets.get(ndx as usize).is_some_and(|sent| sent.key == key))
+	fn find(&self, hash: u64, key: &[KeyRef<'_>]) -> Option<u32> {
+		self.lookup.get(&hash)?.iter().copied().find(|&ndx| {
+			self.sets.get(ndx as usize).is_some_and(|sent| {
+				sent.key.len() == key.len() && key.iter().zip(&sent.key).all(|(r, item)| r.matches(item))
+			})
+		})
 	}
 
 	/// send_xattr_request, sender side: reads the generator's request for cache entry
@@ -965,7 +1006,7 @@ impl XattrSender {
 // Receiver
 
 struct RecvSet {
-	set: XattrSet,
+	set: Arc<XattrSet>,
 	/// Each item's 1-based position in the sender's list.
 	nums: Vec<u32>,
 	states: Vec<XState>,
@@ -1095,11 +1136,11 @@ impl XattrReceiver {
 		}
 		let ndx = self.sets.len() as u32;
 		let states = initial_states((0..set.items.len()).map(|i| set.full_len(i)));
-		self.sets.push(RecvSet { set, nums, states });
+		self.sets.push(RecvSet { set: Arc::new(set), nums, states });
 		Ok(ndx)
 	}
 
-	pub(crate) fn get(&self, ndx: u32) -> Option<&XattrSet> {
+	pub(crate) fn get(&self, ndx: u32) -> Option<&Arc<XattrSet>> {
 		self.sets.get(ndx as usize).map(|entry| &entry.set)
 	}
 
@@ -1187,7 +1228,7 @@ impl XattrReceiver {
 			let name_len = entry.set.items[i].0.len() as u64 + 1;
 			alloc_check(max_alloc, len as u64 + name_len, 1, role, "xattrs.c", 788)?;
 			let value = read_exact_vec(r, len)?;
-			entry.set.set_resolved(i, value);
+			Arc::make_mut(&mut entry.set).set_resolved(i, value);
 			got = true;
 		}
 		Ok(got)
@@ -1213,7 +1254,7 @@ impl XattrReceiver {
 		let applied = apply_ns(tree, rel, &entry.set, follow, &opts, ns, ctx)?;
 		if !ctx.am_generator {
 			for (i, value) in &applied.resolved {
-				entry.set.set_resolved(*i, value.clone());
+				Arc::make_mut(&mut entry.set).set_resolved(*i, value.clone());
 			}
 		}
 		Ok(applied)
@@ -1336,7 +1377,7 @@ mod tests {
 		assert_eq!(answer, golden_answer());
 
 		assert!(recv.recv_values_named(&mut Cursor::new(answer), 1, b"a").unwrap());
-		assert_eq!(recv.get(1).unwrap(), &local_a);
+		assert_eq!(**recv.get(1).unwrap(), local_a);
 
 		// File `b` shares the set: nothing left to request, and the sender answers `00`.
 		assert!(recv.diff(Some(1), None, true));

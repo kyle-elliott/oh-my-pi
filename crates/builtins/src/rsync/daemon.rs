@@ -69,18 +69,18 @@ impl AuthDigest {
 
 	/// `base64(digest(password ‖ challenge))` without padding.
 	pub(crate) fn response(self, password: &[u8], challenge: &[u8]) -> String {
-		fn hash<D: Digest>(prefix: &[u8], password: &[u8], challenge: &[u8]) -> Vec<u8> {
-			D::new().chain_update(prefix).chain_update(password).chain_update(challenge).finalize().to_vec()
+		use base64::engine::general_purpose::STANDARD_NO_PAD;
+		fn hash<D: Digest>(prefix: &[u8], password: &[u8], challenge: &[u8]) -> String {
+			STANDARD_NO_PAD.encode(D::new().chain_update(prefix).chain_update(password).chain_update(challenge).finalize())
 		}
-		let sum = match self {
+		match self {
 			Self::Sha512 => hash::<sha2::Sha512>(&[], password, challenge),
 			Self::Sha256 => hash::<sha2::Sha256>(&[], password, challenge),
 			Self::Sha1 => hash::<sha1::Sha1>(&[], password, challenge),
 			Self::Md5 => hash::<md5::Md5>(&[], password, challenge),
-			Self::Md4 => md4::md4(&[&[], password, challenge]).to_vec(),
-			Self::Md4Old => md4::md4(&[&[0; 4], password, challenge]).to_vec(),
-		};
-		base64::engine::general_purpose::STANDARD_NO_PAD.encode(sum)
+			Self::Md4 => STANDARD_NO_PAD.encode(md4::md4(&[&[], password, challenge])),
+			Self::Md4Old => STANDARD_NO_PAD.encode(md4::md4(&[&[0; 4], password, challenge])),
+		}
 	}
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn daemon_handshake(
 	let role = logger.role();
 	let empty = OsString::new();
 	let first = cfg.args.first().unwrap_or(&empty);
-	let first = os_bytes_lossy(first).into_owned();
+	let first = os_bytes_lossy(first);
 	if first.first() == Some(&b'/') {
 		return Err(startclient("ERROR: The remote path must start with a module name"));
 	}
@@ -215,7 +215,7 @@ pub(crate) fn daemon_handshake(
 	let Some(greeting) = read_line(conn, role)? else {
 		return Err(startclient("rsync: did not see server greeting"));
 	};
-	let shown = String::from_utf8_lossy(&greeting).into_owned();
+	let shown = String::from_utf8_lossy(&greeting);
 	let Some((remote_protocol, remote_sub)) = parse_greeting(&greeting) else {
 		return Err(startclient(format!("rsync: server sent \"{shown}\" rather than greeting")));
 	};
@@ -410,14 +410,14 @@ fn auth_reply(
 ) -> Result<(AuthDigest, Vec<u8>), RsyncError> {
 	let user = user.filter(|u| !u.is_empty()).unwrap_or("nobody");
 	let (list, implied) = match choices {
-		Some(list) => (truncate(list, MAX_NSTR).to_owned(), false),
-		None => ((if protocol >= 30 { "md5" } else { "md4" }).to_owned(), true),
+		Some(list) => (truncate(list, MAX_NSTR), false),
+		None => (if protocol >= 30 { "md5" } else { "md4" }, true),
 	};
 	if logger.levels().debug(Debug::Nstr) >= 2 {
 		let line = format!("Server daemon auth checksum list (on client): {list}\n");
 		logger.rprintf(LogCode::Info, line.as_bytes());
 	}
-	let Some(mut digest) = negotiate_digest(&list) else {
+	let Some(mut digest) = negotiate_digest(list) else {
 		return Err(RsyncError::new(
 			RERR_UNSUPPORTED,
 			format!(

@@ -15,6 +15,7 @@
 //! so blocked reads on sibling threads end promptly. The first failure decides
 //! the exit code; later errors caused by the abort are ignored.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -729,7 +730,7 @@ impl Shared {
 				}
 			}
 			MSG_DELETED => {
-				let name = match &self.iconv {
+				let name: Cow<'_, [u8]> = match &self.iconv {
 					Some(ic) => {
 						let (body, dir) = match msg.payload.strip_suffix(b"\0") {
 							Some(body) => (body, true),
@@ -739,9 +740,9 @@ impl Shared {
 						if dir {
 							conv.push(0);
 						}
-						conv
+						Cow::Owned(conv)
 					}
-					None => msg.payload.clone(),
+					None => Cow::Borrowed(&msg.payload),
 				};
 				self.logger.from_peer_deleted(&name);
 			}
@@ -981,7 +982,7 @@ fn client_filters(io: &HostIo, opts: &Options, argv: &[OsString], cfg: FilterCon
 /// The partial-dir rule setup_protocol adds (`--partial-dir` relative and not a remote server).
 fn add_partial_dir_rule(filters: &mut Filters, opts: &Options, am_sender: bool, proto: u32) -> Result<(), RsyncError> {
 	let Some(dir) = opts.partial_dir.as_deref() else { return Ok(()) };
-	let dir = os_bytes_lossy(dir).into_owned();
+	let dir = os_bytes_lossy(dir);
 	if dir.first() == Some(&b'/') {
 		return Ok(());
 	}
@@ -1006,7 +1007,7 @@ fn no_files(_: &Path) -> io::Result<Vec<u8>> {
 /// get the failure the kernel would report to upstream.
 fn become_copy_as_user(opts: &Options, logger: &Logger) -> Result<(), RsyncError> {
 	let Some(spec) = opts.copy_as.as_deref() else { return Ok(()) };
-	let spec = os_bytes_lossy(spec).into_owned();
+	let spec = os_bytes_lossy(spec);
 	if logger.levels().debug(log::Debug::Cmd) >= 2 {
 		let line = format!("[{}] copy_as={}\n", logger.role().name(), String::from_utf8_lossy(&spec));
 		logger.rprintf(LogCode::Info, line.as_bytes());
@@ -1117,10 +1118,10 @@ fn open_files_from(io: &HostIo, opts: &Options) -> Result<Option<Box<dyn Read + 
 		FilesFromFd::None => Ok(None),
 		FilesFromFd::Stdin => Ok(Some(Box::new(io.stdin.clone()))),
 		FilesFromFd::File => {
-			let name = opts.files_from.clone().unwrap_or_default();
+			let name = opts.files_from.as_deref().unwrap_or_default();
 			// The list file itself is not confined by --confine-root; the names it
 			// selects are (scan.rs).
-			let path = io.resolve(&name);
+			let path = io.resolve(name);
 			match paths::open_operator_file(&io.fs, &path, opts.insecure_links) {
 				Ok(f) => Ok(Some(Box::new(io::BufReader::new(f)))),
 				Err(err) => Err(options::files_from_open_error(&name, &err)),
@@ -1208,7 +1209,7 @@ fn client_inputs(
 		opts.dry_run = true;
 	}
 	let vfs = |p: &OsStr| io.is_local_vfs(p);
-	let ff_host = opts.filesfrom_host.as_deref().map(|h| h.to_string_lossy().into_owned());
+	let ff_host = opts.filesfrom_host.as_deref().map(OsStr::to_string_lossy);
 	let ocfg = OperandConfig {
 		port: opts.rsync_port,
 		shell_cmd: opts.shell_cmd.is_some(),
@@ -1429,12 +1430,12 @@ fn connect_remote(
 ) -> Result<(Connection, Option<i32>), RsyncError> {
 	let remote_args = ops.remote_args();
 	let getenv = |k: &str| io.getenv(k);
-	let rsh = opts
+	let rsh: Cow<'_, str> = opts
 		.shell_cmd
 		.as_deref()
-		.map(|s| s.to_string_lossy().into_owned())
-		.or_else(|| io.getenv("RSYNC_RSH"))
-		.unwrap_or_else(|| "ssh".to_string());
+		.map(OsStr::to_string_lossy)
+		.or_else(|| io.getenv("RSYNC_RSH").map(Cow::Owned))
+		.unwrap_or(Cow::Borrowed("ssh"));
 	let remote_is_sender = ops.remote_is_sender;
 	let (sargs, cut) = options::server_args_split(opts, remote_is_sender);
 	let secluded = opts.protect_args > 0;
@@ -1498,7 +1499,7 @@ fn connect_remote(
 				};
 				transport::spawn_shell(&io.child, &cfg, Arc::clone(&io.cancel))?
 			} else {
-				let bind = opts.bind_address.as_deref().map(|s| s.to_string_lossy().into_owned());
+				let bind = opts.bind_address.as_deref().map(OsStr::to_string_lossy);
 				let sockopts = opts.sockopts.as_deref().map(|s| s.to_string_lossy().into_owned());
 				let tcfg = TcpConfig {
 					host,
@@ -1659,14 +1660,18 @@ impl ClientRun<'_> {
 			}
 			let text = batch::shell_script(&raw, &opts.args, &filters.script_lines(), opts.eol_nulls, neg.proto.version, &vfs);
 			setup_err = match text {
-				Ok(text) => batch::write_shell_file(&self.io.fs, script, &text, &opts.batch_name.clone().unwrap_or_default(), opts.insecure_links).err(),
+				Ok(text) => {
+					let no_name = OsString::new();
+					let batch_name = opts.batch_name.as_ref().unwrap_or(&no_name);
+					batch::write_shell_file(&self.io.fs, script, &text, batch_name, opts.insecure_links).err()
+				},
 				Err(e) => Some(e),
 			};
 		}
 		let iconv = match (&opts.iconv_opt, setup_err.is_none()) {
 			(Some(spec), true) => {
 				let locale = iconv::locale_charset(&getenv);
-				match iconv::Iconv::with_locale(&os_bytes_lossy(spec), false, Some(&locale)) {
+				match iconv::Iconv::with_locale(&os_bytes_lossy(spec), false, Some(&*locale)) {
 					Ok(ic) => {
 						if logger.levels().debug(log::Debug::Iconv) >= 1 {
 							logger.rprintf(LogCode::Info, ic.debug_line(logger.role().name()).as_bytes());
@@ -1945,7 +1950,9 @@ fn server_main(io: &HostIo, opts: Options, local: Option<LocalServer>) -> i32 {
 			Err(err) => return server_setup_failed(io, local_server, &startup, None, &err),
 		}
 		if opts.args.is_empty() {
-			let err = RsyncError::new(RERR_SYNTAX, usage::help_text().trim_end().to_string()).at("main.c", 1968);
+			let mut text = usage::help_text();
+			text.truncate(text.trim_end().len());
+			let err = RsyncError::new(RERR_SYNTAX, text).at("main.c", 1968);
 			return server_setup_failed(io, local_server, &startup, None, &err);
 		}
 	}
@@ -2042,7 +2049,7 @@ fn server_main(io: &HostIo, opts: Options, local: Option<LocalServer>) -> i32 {
 	let iconv = match (&opts.iconv_opt, setup_err.is_none()) {
 		(Some(spec), true) => {
 			let locale = iconv::locale_charset(&getenv);
-			match iconv::Iconv::with_locale(&os_bytes_lossy(spec), true, Some(&locale)) {
+			match iconv::Iconv::with_locale(&os_bytes_lossy(spec), true, Some(&*locale)) {
 				Ok(ic) => {
 					if logger.levels().debug(log::Debug::Iconv) >= 1 {
 						logger.rprintf(LogCode::Info, ic.debug_line(logger.role().name()).as_bytes());
@@ -2062,13 +2069,13 @@ fn server_main(io: &HostIo, opts: Options, local: Option<LocalServer>) -> i32 {
 	}
 
 	// The transfer directory (argv[0]) and the remaining operands.
-	let args = opts.args.clone();
-	let mut parts = io.parts(Arc::clone(&abort), streams.counters.clone());
-	let dir = args.first().cloned();
-	let rest: Vec<OsString> = args.iter().skip(1).cloned().collect();
 	let opts = Arc::new(opts);
+	let args = &opts.args;
+	let mut parts = io.parts(Arc::clone(&abort), streams.counters.clone());
+	let dir = args.first();
+	let rest: Vec<OsString> = args.iter().skip(1).cloned().collect();
 	let ctx_logger = logger.with_role(role);
-	if let Some(dir) = &dir
+	if let Some(dir) = dir
 		&& (!am_sender || opts.relative_paths <= 0)
 	{
 		let path = io.resolve(dir);
@@ -2120,13 +2127,13 @@ fn server_main(io: &HostIo, opts: Options, local: Option<LocalServer>) -> i32 {
 		Arc::new(Mutex::new(ImpliedFilters::new(opts.relative_paths > 0, opts.recurse > 0, opts.xfer_dirs > 0)))
 	});
 	let (sources, dest) = if am_sender {
-		let mut sources = rest.clone();
+		let mut sources = rest;
 		if sources.is_empty() && (opts.recurse > 0 || opts.xfer_dirs > 0 || opts.list_only != 0) {
 			sources.push(OsString::from("."));
 		}
 		(sources, None)
 	} else {
-		(Vec::new(), rest.first().cloned())
+		(Vec::new(), rest.into_iter().next())
 	};
 	let (outcome, reader) = if shared.failed() {
 		(None, Some(streams.reader))

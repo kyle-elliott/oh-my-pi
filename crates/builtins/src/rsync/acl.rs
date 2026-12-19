@@ -815,9 +815,14 @@ pub(crate) fn default_perms_for_dir(tree: &Tree, dir: &Path, umask: u32, dry_run
 	}
 }
 
-fn dir_name(dir: &Path) -> String {
-	let name = crate::host::os_bytes_lossy(dir.as_os_str());
-	if name.is_empty() { ".".to_owned() } else { String::from_utf8_lossy(&name).into_owned() }
+fn dir_name(dir: &Path) -> std::borrow::Cow<'_, str> {
+	use std::borrow::Cow;
+	match crate::host::os_bytes_lossy(dir.as_os_str()) {
+		Cow::Borrowed(name) if name.is_empty() => Cow::Borrowed("."),
+		Cow::Borrowed(name) => String::from_utf8_lossy(name),
+		Cow::Owned(name) if name.is_empty() => Cow::Borrowed("."),
+		Cow::Owned(name) => Cow::Owned(String::from_utf8_lossy_owned(name)),
+	}
 }
 
 /// Errors that mean "this filesystem/platform has no (such) ACLs".

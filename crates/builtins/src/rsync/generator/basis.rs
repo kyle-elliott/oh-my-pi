@@ -13,7 +13,7 @@ use super::{
 };
 use crate::rsync::{
 	backup,
-	checksum::{SumHead, Strong, checksum1},
+	checksum::{MAX_CSUM_LEN, SumHead, Strong, checksum1},
 	consts::{
 		COMPARE_DEST, COPY_DEST, FLAG_HLINKED, ITEM_LOCAL_CHANGE, ITEM_MATCHED,
 		ITEM_XNAME_FOLLOWS, LINK_DEST, mode_is_device, mode_is_lnk, mode_is_special,
@@ -331,7 +331,8 @@ impl Gen<'_> {
 	/// get_dirlist for every fuzzy directory: the entry's own directory, then the same
 	/// directory inside each alt dir (with -yy).
 	pub(super) fn load_fuzzy_dirlists(&mut self, file: &FileEntry) {
-		let dn: Vec<u8> = if file.dirname.is_empty() { b".".to_vec() } else { file.dirname.to_vec() };
+		let dn: &[u8] = if file.dirname.is_empty() { b"." } else { &file.dirname };
+		let rel = rel_path(dn).ok();
 		for i in 0..self.fuzzy_dirlist.len() {
 			let tree = if i == 0 {
 				self.trees.dest.clone()
@@ -341,7 +342,7 @@ impl Gen<'_> {
 					None => continue,
 				}
 			};
-			let list = rel_path(&dn).ok().and_then(|rel| self.read_dirlist(&tree, &rel));
+			let list = rel.as_ref().and_then(|rel| self.read_dirlist(&tree, rel));
 			self.fuzzy_dirlist[i] = list.filter(|l| !l.is_empty());
 		}
 	}
@@ -406,8 +407,8 @@ impl Gen<'_> {
 		let mut out = if i == 0 {
 			dn
 		} else {
-			let root = self.trees.alt_dirs.get(i - 1).map(|t| crate::rsync::paths::path_bytes(t.root()).into_owned());
-			[&root.unwrap_or_default()[..], b"/", &dn].concat()
+			let root = self.trees.alt_dirs.get(i - 1).map(|t| crate::rsync::paths::path_bytes(t.root()));
+			[root.as_deref().unwrap_or_default(), b"/", &dn].concat()
 		};
 		out.push(b'/');
 		out.extend_from_slice(name);
@@ -466,7 +467,8 @@ impl Gen<'_> {
 				}
 			}
 			let sum1 = checksum1(block);
-			let sum2 = strong.block(block);
+			let mut sum2 = [0u8; MAX_CSUM_LEN];
+			let sum2_len = strong.block_into(block, &mut sum2);
 			if self.debug(DebugFlag::Deltasum) >= 3 {
 				let text = format!(
 					"chunk[{}] offset={} len={} sum1={:08x}\n",
@@ -477,7 +479,7 @@ impl Gen<'_> {
 				);
 				self.say(LogCode::Info, text.as_bytes());
 			}
-			let s2 = (sum.s2length as usize).min(sum2.len());
+			let s2 = (sum.s2length as usize).min(sum2_len);
 			self.out.write_int(sum1 as i32).map_err(RsyncError::from_stream)?;
 			self.out.write_all(&sum2[..s2]).map_err(RsyncError::from_stream)?;
 		}
@@ -581,7 +583,7 @@ impl Gen<'_> {
 			&& paths::bytes_path(&info.display).is_ok_and(|p| !p.is_absolute());
 		let loc = match relative.then(|| self.dest_loc(&info.display)) {
 			Some(Ok(loc)) => loc,
-			_ => Loc { tree: info.tree.clone(), rel: info.rel.clone(), disp: info.display.clone() },
+			_ => Loc { tree: info.tree, rel: info.rel, disp: info.display.clone() },
 		};
 		self.set_attrs(i32::MIN, &loc, &info.entry, None, 0, false)?;
 		if self.info(Info::Backup) >= 1 {
@@ -636,15 +638,15 @@ fn read_dirlist_with(
 	let names = tree.read_dir(dir).ok()?;
 	let mut out = Vec::with_capacity(names.len());
 	for name in names {
-		let Some(bytes) = crate::host::os_bytes(&name) else {
+		if crate::host::os_bytes(&name).is_none() {
 			continue;
-		};
+		}
 		let rel = dir.join(&name);
 		let Ok(st) = stat(&rel) else {
 			continue;
 		};
 		out.push(FuzzyCand {
-			name: bytes.to_vec(),
+			name: name.into_encoded_bytes(),
 			mode: st.mode(),
 			size: st.len(),
 			mtime: st.mtime().unwrap_or(0),

@@ -397,11 +397,13 @@ fn negotiate_the_strings(
 	}
 
 	let mut recv = |kind: &str, ours: &[&'static str], fallback: &str| -> Result<String, RsyncError> {
-		let theirs = if negotiated {
-			r.read_vstring(MAX_NSTR_STRLEN, RERR_UNSUPPORTED, ("compat.c", 406))
-				.map_err(RsyncError::from_stream)?
+		let theirs: std::borrow::Cow<'_, [u8]> = if negotiated {
+			std::borrow::Cow::Owned(
+				r.read_vstring(MAX_NSTR_STRLEN, RERR_UNSUPPORTED, ("compat.c", 406))
+					.map_err(RsyncError::from_stream)?,
+			)
 		} else {
-			fallback.as_bytes().to_vec()
+			std::borrow::Cow::Borrowed(fallback.as_bytes())
 		};
 		if debug_nstr >= send_level {
 			let line = format!("{peer} {kind} list (on {on}): {}\n", String::from_utf8_lossy(&theirs));
@@ -571,8 +573,8 @@ fn glob_match(fs: &omp_vfs::BlockingFs, cwd: &Path, arg: &[u8], mut prefix: Vec<
 		let Ok(dir) = fs.read_dir(local_path(cwd, &prefix)) else { return };
 		for entry in dir.flatten() {
 			let name = entry.file_name();
-			let name = crate::host::os_bytes_lossy(&name).into_owned();
-			if name == b"." || name == b".." {
+			let name = crate::host::os_bytes_lossy(&name);
+			if *name == *b"." || *name == *b".." {
 				continue;
 			}
 			if !crate::rsync::wildmatch::wildmatch(part, &name) {

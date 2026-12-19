@@ -1081,7 +1081,7 @@ impl<'e> Parser<'e> {
 	// ---- option actions needing more than a field store ----
 
 	fn output_words(&mut self, debug: bool, v: &Val) -> Step {
-		let words = String::from_utf8_lossy(v.as_bytes()).into_owned();
+		let words = String::from_utf8_lossy(v.as_bytes());
 		let am_server = self.o.am_server;
 		let res = if debug {
 			self.o.levels.parse_debug(&words, Priority::User, am_server)
@@ -1116,7 +1116,7 @@ impl<'e> Parser<'e> {
 
 	fn chmod(&mut self, v: Val) -> Step {
 		let spec = v.os();
-		let text = spec.to_string_lossy().into_owned();
+		let text = spec.to_string_lossy();
 		match ChmodRules::parse(&text, self.o.chmod_modes.take()) {
 			Ok(rules) => {
 				self.o.chmod_modes = Some(rules);
@@ -1253,8 +1253,8 @@ impl<'e> Parser<'e> {
 		if self.o.max_alloc_arg.is_none() {
 			self.o.max_alloc_arg = self.getenv_set("RSYNC_MAX_ALLOC").map(OsString::from);
 		}
-		if let Some(arg) = self.o.max_alloc_arg.clone() {
-			let size = parse_size_arg(&os_bytes_lossy(&arg), b'B', "max-alloc", 1024 * 1024, -1, true)
+		if let Some(arg) = &self.o.max_alloc_arg {
+			let size = parse_size_arg(&os_bytes_lossy(arg), b'B', "max-alloc", 1024 * 1024, -1, true)
 				.map_err(|t| self.option_error(t))?;
 			self.o.max_alloc = size as u64;
 		}
@@ -1347,8 +1347,8 @@ impl<'e> Parser<'e> {
 	}
 
 	fn checksum_choice(&mut self) -> Step {
-		let Some(choice) = self.o.checksum_choice.clone() else { return Ok(()) };
-		let text = choice.to_string_lossy().into_owned();
+		let Some(choice) = &self.o.checksum_choice else { return Ok(()) };
+		let text = choice.to_string_lossy();
 		if text.eq_ignore_ascii_case("auto") || text.eq_ignore_ascii_case("auto,auto") {
 			self.o.checksum_choice = None;
 			return Ok(());
@@ -1371,8 +1371,8 @@ impl<'e> Parser<'e> {
 		if self.o.compress_choice.is_none() && self.o.do_compression > 1 {
 			self.o.compress_choice = Some("zlibx".into());
 		}
-		let Some(choice) = self.o.compress_choice.clone() else { return Ok(()) };
-		let text = choice.to_string_lossy().into_owned();
+		let Some(choice) = &self.o.compress_choice else { return Ok(()) };
+		let text = choice.to_string_lossy();
 		let kind = match crate::rsync::token::parse_compress_choice(&text) {
 			Err(msg) => return Err(Stop::Err(RsyncError::new(RERR_UNSUPPORTED, msg).at("compat.c", 190))),
 			Ok(None) => {
@@ -1504,15 +1504,15 @@ impl<'e> Parser<'e> {
 			));
 		}
 
-		if let Some(root) = self.o.confine_root.clone() {
+		if let Some(root) = &self.o.confine_root {
 			if self.o.am_daemon {
 				self.o.confine_root = None;
-			} else if !is_absolute_operator_path(&os_bytes_lossy(&root), cfg!(windows)) {
+			} else if !is_absolute_operator_path(&os_bytes_lossy(root), cfg!(windows)) {
 				return Err(self.option_error("--confine-root must be an absolute path"));
 			} else if self.o.insecure_links {
 				return Err(self.option_error("--insecure-links cannot be combined with --confine-root"));
 			} else {
-				let bytes = crate::rsync::paths::path_bytes(std::path::Path::new(&root));
+				let bytes = crate::rsync::paths::path_bytes(std::path::Path::new(root));
 				let clean = crate::rsync::paths::clean_fname(&bytes, true);
 				self.o.confine_root = Some(vec_os_lossy(clean));
 			}
@@ -1590,7 +1590,7 @@ impl<'e> Parser<'e> {
 		let mut dir_state = None;
 		if let Some(dir) = self.o.backup_dir.take() {
 			self.o.make_backups = true;
-			let dir_bytes = os_bytes_lossy(&dir).into_owned();
+			let dir_bytes = os_bytes_lossy(&dir);
 			let mut bytes: &[u8] = &dir_bytes;
 			while bytes.starts_with(b"./") {
 				bytes = &bytes[2..];
@@ -1684,12 +1684,12 @@ impl<'e> Parser<'e> {
 	}
 
 	fn finish_files_from(&mut self, argc: usize) -> Step {
-		let Some(files_from) = self.o.files_from.clone() else { return Ok(()) };
+		let Some(files_from) = &self.o.files_from else { return Ok(()) };
 		let o = &self.o;
 		if argc > 2 || (!o.am_daemon && !o.am_server && argc == 1) {
 			return Err(self.usage_error(("options.c", 2621)));
 		}
-		let name_bytes = os_bytes_lossy(&files_from).into_owned();
+		let name_bytes = os_bytes_lossy(files_from);
 		let name: &[u8] = &name_bytes;
 		if name == b"-" {
 			self.o.filesfrom_fd = FilesFromFd::Stdin;

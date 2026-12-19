@@ -200,8 +200,8 @@ pub(crate) fn parse_operands(
 		} else {
 			None
 		};
-		let probe = dest_arg.clone().unwrap_or_else(|| OsString::from("."));
-		match hostspec(&probe, Some(&mut rsync_port), vfs) {
+		let probe = dest_arg.as_deref().unwrap_or(OsStr::new("."));
+		match hostspec(probe, Some(&mut rsync_port), vfs) {
 			Some(found) => {
 				if let Some(ff) = cfg.files_from_host
 					&& !ff.is_empty()
@@ -256,7 +256,7 @@ pub(crate) fn parse_operands(
 	let (user, host) = split_user(&machine);
 
 	let remote = if daemon && !cfg.shell_cmd {
-		let module_path = remote_args.first().map(|a| os_bytes_lossy(a).into_owned());
+		let module_path = remote_args.first().map(|a| os_bytes_lossy(a));
 		if module_path.as_deref().and_then(<[u8]>::first) == Some(&b'/') {
 			return Err(RsyncError::new(
 				RERR_STARTCLIENT,

@@ -37,21 +37,21 @@ pub(crate) fn side_charset(spec: &[u8], am_server: bool) -> &[u8] {
 /// `LANG`), the way `nl_langinfo(CODESET)` reports it after
 /// `setlocale(LC_CTYPE, "")`: the codeset after `.` (without an `@modifier`),
 /// ASCII for the C/POSIX locale, and `""` (iconv's own default) otherwise.
-pub(crate) fn locale_charset(env: &dyn Fn(&str) -> Option<String>) -> String {
+pub(crate) fn locale_charset(env: &dyn Fn(&str) -> Option<String>) -> std::borrow::Cow<'static, str> {
 	let value = ["LC_ALL", "LC_CTYPE", "LANG"]
 		.iter()
 		.find_map(|key| env(key).filter(|v| !v.is_empty()));
 	let Some(value) = value else {
-		return ascii_codeset().to_owned();
+		return ascii_codeset().into();
 	};
 	if value == "C" || value == "POSIX" {
-		return ascii_codeset().to_owned();
+		return ascii_codeset().into();
 	}
 	let value = value.split('@').next().unwrap_or("");
 	match value.split_once('.') {
-		Some((_, codeset)) if !codeset.is_empty() => codeset.to_owned(),
-		_ if value.eq_ignore_ascii_case("UTF-8") => "UTF-8".to_owned(),
-		_ => String::new(),
+		Some((_, codeset)) if !codeset.is_empty() => codeset.to_owned().into(),
+		_ if value.eq_ignore_ascii_case("UTF-8") => "UTF-8".into(),
+		_ => "".into(),
 	}
 }
 

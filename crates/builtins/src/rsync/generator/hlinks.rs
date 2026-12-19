@@ -89,14 +89,14 @@ impl Gen<'_> {
 	fn named_loc(&self, name: &[u8]) -> Option<Loc> {
 		if name.first() == Some(&b'/') {
 			let path = crate::rsync::paths::bytes_path(name).ok()?;
-			let parent = path.parent()?.to_path_buf();
+			let parent = path.parent()?;
 			let leaf = path.file_name()?.to_owned();
 			let opts = crate::rsync::tree::TreeOpts {
 				insecure_links: self.opts.insecure_links,
 				operator_named: true,
 				confine: None,
 			};
-			let tree = crate::rsync::tree::Tree::open(&self.ctx.fs, &parent, &opts).ok()?;
+			let tree = crate::rsync::tree::Tree::open(&self.ctx.fs, parent, &opts).ok()?;
 			return Some(Loc { tree, rel: leaf.into(), disp: name.to_vec() });
 		}
 		self.dest_loc(name).ok()
@@ -362,7 +362,7 @@ impl Gen<'_> {
 		let our = if alt_dest >= 0 && self.dry_run && (alt_dest as usize) < self.trees.alt_dirs.len() {
 			self.alt_loc(alt_dest as usize, fname).ok()
 		} else {
-			loc.clone()
+			loc
 		};
 		let Some(our) = our else {
 			return Ok(());
@@ -419,7 +419,7 @@ impl Gen<'_> {
 					return Err(RsyncError::new(RERR_MESSAGEIO, message).at("hlink.c", 560));
 				},
 				Some(PriorHlink::Pending(_)) => {
-					let recorded = if alt_dest >= 0 && self.dry_run { our.disp.clone() } else { fname.to_vec() };
+					let recorded = if alt_dest >= 0 && self.dry_run { our.disp } else { fname.to_vec() };
 					matcher.set_done(gnum, recorded);
 				},
 			}

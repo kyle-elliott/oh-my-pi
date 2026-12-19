@@ -38,7 +38,7 @@ fn local_name(ic: Option<&Iconv>, name: &[u8]) -> Vec<u8> {
 
 /// Receiver of the sender's file lists.
 pub(crate) struct FlistReceiver {
-	ctx: Ctx,
+	ctx: Arc<Ctx>,
 	dec: FlistDecoder,
 	ids: IdLists,
 	filters: Option<Arc<Mutex<Filters>>>,
@@ -71,7 +71,7 @@ impl FlistReceiver {
 		let mut acls = AclReceiver::new(ctx.acl_opts, max_alloc);
 		acls.set_role(ctx.logger.role());
 		Self {
-			ctx: ctx.clone(),
+			ctx: Arc::new(ctx.clone()),
 			dec,
 			ids,
 			filters,
@@ -208,12 +208,12 @@ impl FlistReceiver {
 	}
 
 	fn recv_list(&mut self, input: &mut MuxReader, flists: &Flists, dir_idx: Option<usize>) -> Result<(), RsyncError> {
-		let ctx = self.ctx.clone();
+		let ctx = Arc::clone(&self.ctx);
 		let o = Arc::clone(&ctx.opts);
 		let logger = ctx.logger.clone();
 		let proto = ctx.proto;
 		let inc = ctx.inc_recurse;
-		let fo = ctx.flist_opts.clone();
+		let fo = &ctx.flist_opts;
 		let show_progress = shows_filelist_progress(&ctx);
 		self.install_checks();
 
@@ -234,7 +234,7 @@ impl FlistReceiver {
 				None => None,
 			};
 			if usermap.is_some() || groupmap.is_some() {
-				self.ids.set_maps(proto, &fo, usermap, groupmap);
+				self.ids.set_maps(proto, fo, usermap, groupmap);
 			}
 		}
 
@@ -409,7 +409,7 @@ impl FlistReceiver {
 		};
 
 		if !inc {
-			self.ids.recv_lists(r, proto, &fo)?;
+			self.ids.recv_lists(r, proto, fo)?;
 			self.ids.map_entries(&mut list);
 			if fo.preserve_acls && !fo.numeric_ids {
 				lock(&self.acls).remap_ids(&mut self.ids);
@@ -452,7 +452,9 @@ impl FlistReceiver {
 		}
 
 		if logger.levels().debug(DebugFlag::Flist) >= 3 {
-			let root = |i: usize| list.entries.get(i).map_or(0, FileEntry::depth).to_string().into_bytes();
+			let root = |i: usize, line: &mut Vec<u8>| {
+				let _ = std::io::Write::write_fmt(line, format_args!("{}", list.entries.get(i).map_or(0, FileEntry::depth)));
+			};
 			output_flist(&logger, &list, &root, ctx.am_root && fo.preserve_uid, fo.preserve_gid);
 		}
 		if logger.levels().debug(DebugFlag::Flist) >= 2 {

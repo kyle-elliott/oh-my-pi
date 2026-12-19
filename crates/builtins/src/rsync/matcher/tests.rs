@@ -390,7 +390,7 @@ fn short_file_reads_as_zeros_and_reports_enodata() {
 	// Blocks 0..=11 match (8400 bytes), then 1600 bytes of literal (600 real + zeros).
 	assert_eq!(ints, expand("B0-11 L1600 E"));
 	let sum = file_sum_trailer(digest, 16, true);
-	assert_eq!(sum, vec![0u8; 16]);
+	assert_eq!(sum[..], [0u8; 16]);
 }
 
 #[test]
@@ -398,12 +398,12 @@ fn bad_checksum_after_read_error() {
 	let ctx = test_ctx();
 	let strong = Strong { kind: ctx.xfer_sum, seed: ctx.seed, proto: ctx.proto };
 	let good = file_sum_trailer(strong.file(), 16, false);
-	assert_ne!(good, vec![0u8; 16]);
-	assert_eq!(file_sum_trailer(strong.file(), 16, true), vec![0u8; 16]);
+	assert_ne!(good[..], [0u8; 16]);
+	assert_eq!(file_sum_trailer(strong.file(), 16, true)[..], [0u8; 16]);
 	// CSUM_NONE's digest is a single zero byte: the error form must still differ.
 	let none = Strong { kind: CsumType::None, seed: 0, proto: ctx.proto };
-	assert_eq!(file_sum_trailer(none.file(), 1, false), vec![0]);
-	assert_eq!(file_sum_trailer(none.file(), 1, true), vec![1]);
+	assert_eq!(file_sum_trailer(none.file(), 1, false)[..], [0]);
+	assert_eq!(file_sum_trailer(none.file(), 1, true)[..], [1]);
 }
 
 #[test]

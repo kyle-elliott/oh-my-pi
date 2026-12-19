@@ -79,6 +79,21 @@ const REMOTE_RULE: u8 = 2;
 
 const MAX_MERGE_DEPTH: usize = 32;
 
+/// `head`, the decimal `n` and `tail` concatenated in one allocation.
+fn with_number(head: &[&[u8]], n: impl std::fmt::Display, tail: &[&[u8]]) -> Vec<u8> {
+	// 20 bytes hold any 64-bit integer.
+	let len = head.iter().chain(tail).map(|part| part.len()).sum::<usize>() + 20;
+	let mut out = Vec::with_capacity(len);
+	for part in head {
+		out.extend_from_slice(part);
+	}
+	let _ = write!(out, "{n}");
+	for part in tail {
+		out.extend_from_slice(part);
+	}
+	out
+}
+
 /// The `--cvs-exclude` default list (rsync(1), `--cvs-exclude`).
 const DEFAULT_CVSIGNORE: &[u8] = b"RCS SCCS CVS CVS.adm RCSLOG cvslog.* tags TAGS .make.state \
 .nse_depinfo *~ #* .#* ,* _$* *$ *.old *.bak *.BAK *.orig *.rej .del-* *.a *.olb *.o *.obj \
@@ -816,7 +831,7 @@ impl Filters {
 				Some(at) => [&b"a file named at "[..], at].concat(),
 			},
 			Some(file) if self.src.line < 0 => file.clone(),
-			Some(file) => [&file[..], b" line ", self.src.line.to_string().as_bytes()].concat(),
+			Some(file) => with_number(&[&file[..], b" line "], self.src.line, &[]),
 		}
 	}
 
@@ -1227,15 +1242,7 @@ impl Filters {
 			let debug_type = [&b" [per-dir "[..], &self.rule_text(rflags, name), b"]"].concat();
 			let index = self.slots.len();
 			if level >= 2 {
-				let msg = [
-					&b"["[..],
-					self.who().as_bytes(),
-					b"] activating mergelist #",
-					index.to_string().as_bytes(),
-					&debug_type,
-					b"\n",
-				]
-				.concat();
+				let msg = with_number(&[b"[", self.who().as_bytes(), b"] activating mergelist #"], index, &[&debug_type, b"\n"]);
 				self.info(&msg);
 			}
 			self.slots.push(Some(Slot {
@@ -1277,15 +1284,7 @@ impl Filters {
 				continue;
 			};
 			if self.debug_level() >= 2 {
-				let msg = [
-					&b"["[..],
-					self.who().as_bytes(),
-					b"] deactivating mergelist #",
-					self.slots.len().saturating_sub(1).to_string().as_bytes(),
-					&slot.debug_type,
-					b"\n",
-				]
-				.concat();
+				let msg = with_number(&[b"[", self.who().as_bytes(), b"] deactivating mergelist #"], self.slots.len().saturating_sub(1), &[&slot.debug_type, b"\n"]);
 				self.info(&msg);
 			}
 			while matches!(self.slots.last(), Some(None)) {
@@ -1328,15 +1327,11 @@ impl Filters {
 		}
 		let named_by_file = self.text_from_file(template);
 		if self.merge_depth >= MAX_MERGE_DEPTH {
-			let msg = [
-				&b"["[..],
-				self.who().as_bytes(),
-				b"] merge-file include depth limit (",
-				MAX_MERGE_DEPTH.to_string().as_bytes(),
-				b") exceeded at ",
-				&self.rule_text(template, fname),
-			]
-			.concat();
+			let msg = with_number(
+				&[b"[", self.who().as_bytes(), b"] merge-file include depth limit ("],
+				MAX_MERGE_DEPTH,
+				&[b") exceeded at ", &self.rule_text(template, fname)],
+			);
 			if xflags & XFLG_FATAL_ERRORS != 0 {
 				let msg = String::from_utf8_lossy_owned(msg);
 				return Err(RsyncError::new(RERR_FILEIO, msg).at("exclude.c", 1626));
@@ -1490,7 +1485,7 @@ impl Filters {
 				self.parse_file(ListRef::Cvs, &path, rflags, 0, rd)?;
 			}
 		}
-		if let Some(env) = self.cfg.cvsignore_env.clone() {
+		if let Some(env) = self.cfg.cvsignore_env.take() {
 			self.parse_str(ListRef::Cvs, &env, rflags, 0, rd)?;
 		}
 		Ok(())
@@ -1500,15 +1495,15 @@ impl Filters {
 
 	/// Sets the absolute filter directory (always ending in `/`).
 	fn set_filter_dir(&mut self, dir: &[u8]) {
-		let joined = if dir.first() == Some(&b'/') {
-			dir.to_vec()
+		let joined: std::borrow::Cow<'_, [u8]> = if dir.first() == Some(&b'/') {
+			std::borrow::Cow::Borrowed(dir)
 		} else {
 			let mut buf = self.curr_dir.clone();
 			buf.push(b'/');
 			if buf.len() + dir.len() < MAXPATHLEN {
 				buf.extend_from_slice(dir);
 			}
-			buf
+			std::borrow::Cow::Owned(buf)
 		};
 		let mut d = paths::clean_fname(&joined, true);
 		if d.len() > 1 && d.ends_with(b"/.") {
@@ -1556,15 +1551,7 @@ impl Filters {
 			let needs_setup = slot.rflags & FILTRULE_FINISH_SETUP != 0;
 			slot.rflags &= !FILTRULE_FINISH_SETUP;
 			if level >= 2 {
-				let msg = [
-					&b"["[..],
-					self.who().as_bytes(),
-					b"] pushing mergelist #",
-					i.to_string().as_bytes(),
-					&self.list_type(ListRef::Slot(i)),
-					b"\n",
-				]
-				.concat();
+				let msg = with_number(&[b"[", self.who().as_bytes(), b"] pushing mergelist #"], i, &[&self.list_type(ListRef::Slot(i)), b"\n"]);
 				self.info(&msg);
 			}
 			if needs_setup && self.setup_merge_file(i, rd)? {
@@ -1601,8 +1588,8 @@ impl Filters {
 		let Some(slot) = self.slots.get(index).and_then(Option::as_ref) else {
 			return Ok(false);
 		};
-		let (pattern, rflags) = (slot.pattern.clone(), slot.rflags);
-		let Some(full) = self.parse_merge_name(rflags, &pattern, 0) else {
+		let (pattern, rflags) = (&slot.pattern, slot.rflags);
+		let Some(full) = self.parse_merge_name(rflags, pattern, 0) else {
 			return Ok(false);
 		};
 		if full.first() != Some(&b'/') {
@@ -1611,15 +1598,7 @@ impl Filters {
 		let level = self.debug_level();
 		let list_type = self.list_type(ListRef::Slot(index));
 		if level >= 2 {
-			let msg = [
-				&b"["[..],
-				self.who().as_bytes(),
-				b"] performing parent_dirscan for mergelist #",
-				index.to_string().as_bytes(),
-				&list_type,
-				b"\n",
-			]
-			.concat();
+			let msg = with_number(&[b"[", self.who().as_bytes(), b"] performing parent_dirscan for mergelist #"], index, &[&list_type, b"\n"]);
 			self.info(&msg);
 		}
 		let cut = full.iter().rposition(|&b| b == b'/').unwrap_or(0);
@@ -1668,15 +1647,7 @@ impl Filters {
 		self.dirbuf = dirbuf;
 		result?;
 		if level >= 2 {
-			let msg = [
-				&b"["[..],
-				self.who().as_bytes(),
-				b"] completed parent_dirscan for mergelist #",
-				index.to_string().as_bytes(),
-				&list_type,
-				b"\n",
-			]
-			.concat();
+			let msg = with_number(&[b"[", self.who().as_bytes(), b"] completed parent_dirscan for mergelist #"], index, &[&list_type, b"\n"]);
 			self.info(&msg);
 		}
 		Ok(true)
@@ -1697,26 +1668,10 @@ impl Filters {
 			let leftover = i >= old_count && slot.list.has_visible();
 			if level >= 2 {
 				let list_type = self.list_type(ListRef::Slot(i));
-				let msg = [
-					&b"["[..],
-					self.who().as_bytes(),
-					b"] popping mergelist #",
-					i.to_string().as_bytes(),
-					&list_type,
-					b"\n",
-				]
-				.concat();
+				let msg = with_number(&[b"[", self.who().as_bytes(), b"] popping mergelist #"], i, &[&list_type, b"\n"]);
 				self.info(&msg);
 				if leftover {
-					let msg = [
-						&b"["[..],
-						self.who().as_bytes(),
-						b"] freeing parent_dirscan filters of mergelist #",
-						i.to_string().as_bytes(),
-						&list_type,
-						b"\n",
-					]
-					.concat();
+					let msg = with_number(&[b"[", self.who().as_bytes(), b"] freeing parent_dirscan filters of mergelist #"], i, &[&list_type, b"\n"]);
 					self.info(&msg);
 				}
 			}

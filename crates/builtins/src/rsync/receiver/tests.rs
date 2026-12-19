@@ -147,7 +147,7 @@ fn md5(seed: i32, parts: &[&[u8]]) -> Vec<u8> {
 	for part in parts {
 		digest.update(part);
 	}
-	digest.finish()
+	digest.finish().to_vec()
 }
 
 enum Tok<'a> {

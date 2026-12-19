@@ -415,7 +415,7 @@ impl AttrHooks for Hooks<'_> {
 		let set = {
 			let cache = lock(&xattrs);
 			match cache.get(ndx) {
-				Some(set) => set.clone(),
+				Some(set) => Arc::clone(set),
 				None => return,
 			}
 		};
@@ -820,7 +820,9 @@ impl<'a> Gen<'a> {
 			return Ok(());
 		}
 		let wire = self.flists.to_wire(ndx);
-		let mut payload = wire.to_le_bytes().to_vec();
+		let mut payload = [0u8; 20];
+		payload[..4].copy_from_slice(&wire.to_le_bytes());
+		let mut len = 4;
 		if self.ctx.local_server {
 			let (dev, ino) = rel_path(name)
 				.ok()
@@ -828,10 +830,11 @@ impl<'a> Gen<'a> {
 				.and_then(|rel| self.trees.dest.stat(&rel).ok())
 				.and_then(|st| st.file_id())
 				.map_or((0, 0), |id| (id.dev(), id.ino()));
-			payload.extend_from_slice(&dev.to_le_bytes());
-			payload.extend_from_slice(&ino.to_le_bytes());
+			payload[4..12].copy_from_slice(&dev.to_le_bytes());
+			payload[12..20].copy_from_slice(&ino.to_le_bytes());
+			len = 20;
 		}
-		self.out.send_msg(MSG_SUCCESS, &payload).map_err(RsyncError::from_stream)
+		self.out.send_msg(MSG_SUCCESS, &payload[..len]).map_err(RsyncError::from_stream)
 	}
 
 	/// Upstream's loop-check keepalive / maybe_flush_socket(0) between entries. Without

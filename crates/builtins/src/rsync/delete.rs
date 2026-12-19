@@ -856,10 +856,10 @@ fn merge_reader<'a>(
 ) -> impl Fn(&[u8]) -> io::Result<Option<Vec<u8>>> + 'a {
 	move |name: &[u8]| {
 		let path = bytes_path(name)?;
-		let full = if name.first() == Some(&b'/') || path.is_absolute() {
-			path.to_path_buf()
+		let full: std::borrow::Cow<'_, std::path::Path> = if name.first() == Some(&b'/') || path.is_absolute() {
+			std::borrow::Cow::Borrowed(path)
 		} else {
-			base.join(path)
+			std::borrow::Cow::Owned(base.join(path))
 		};
 		let opened = paths::open_operator_file_with(fs, &full, &opts);
 		let mut file = match opened {

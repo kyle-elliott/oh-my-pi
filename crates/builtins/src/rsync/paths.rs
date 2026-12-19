@@ -774,7 +774,7 @@ pub(crate) fn owner_walk_open(
 		if comp_len >= MAXPATHLEN {
 			return Err(sys::errno(libc::ENAMETOOLONG));
 		}
-		let comp = remaining[..comp_len].to_vec();
+		let comp = &remaining[..comp_len];
 		let is_last = slash.is_none();
 		let name = sys::cstr(&comp)?;
 		let at = dir.as_ref().map(AsFd::as_fd);

@@ -1,6 +1,7 @@
 //! recv_generator: the per-entry decision for every kind of file.
 
 use std::{
+	borrow::Cow,
 	io::{self, Read, Seek, SeekFrom},
 	path::Path,
 };
@@ -72,16 +73,17 @@ impl Gen<'_> {
 
 		self.accurate_time = if self.t.always_checksum != 0 { ATTRS_ACCURATE_TIME } else { 0 };
 
-		if let Some(skip) = self.skip_dir.clone() {
-			if self.is_below(&file, &skip) {
+		match self.skip_dir.as_ref().map(|skip| self.is_below(&file, skip)) {
+			Some(true) => {
 				if is_dir != 0 {
 					self.add_flags(key, FLAG_MISSING_DIR);
 				} else if file.flags & FLAG_HLINKED != 0 {
 					self.handle_skipped_hlink(key)?;
 				}
 				return Ok(());
-			}
-			self.skip_dir = None;
+			},
+			Some(false) => self.skip_dir = None,
+			None => {},
 		}
 
 		let loc = match self.dest_loc(fname) {
@@ -183,7 +185,7 @@ impl Gen<'_> {
 				if is_dir < 0 {
 					return Ok(());
 				}
-				self.skip_dir = Some(file.clone());
+				self.skip_dir = Some(file);
 				self.add_flags(key, FLAG_MISSING_DIR);
 			} else if file.flags & FLAG_HLINKED != 0 {
 				self.handle_skipped_hlink(key)?;
@@ -251,11 +253,11 @@ impl Gen<'_> {
 		let file = self.file(key).unwrap_or(file);
 
 		if self.opts.preserve_links && ftype == Ftype::Symlink {
-			let sl: Vec<u8> = file.link.as_deref().unwrap_or_default().to_vec();
-			if self.opts.safe_symlinks && crate::rsync::paths::unsafe_symlink(&sl, fname) {
+			let sl: &[u8] = file.link.as_deref().unwrap_or_default();
+			if self.opts.safe_symlinks && crate::rsync::paths::unsafe_symlink(sl, fname) {
 				if self.info(Info::Name) >= 1 {
-					let shown = if self.solo { file.name() } else { fname.to_vec() };
-					let text = [&b"ignoring unsafe symlink \""[..], &shown, b"\" -> \"", &sl, b"\"\n"].concat();
+					let shown: Cow<'_, [u8]> = if self.solo { Cow::Owned(file.name()) } else { Cow::Borrowed(fname) };
+					let text = [&b"ignoring unsafe symlink \""[..], &shown, b"\" -> \"", sl, b"\"\n"].concat();
 					self.say(LogCode::Info, &text);
 				}
 				return Ok(());
@@ -293,15 +295,16 @@ impl Gen<'_> {
 				}
 			}
 			let del_for = if statret == 0 { DEL_FOR_SYMLINK } else { 0 };
-			if self.atomic_create(key, &file, fname, &loc, Create::Symlink(&sl), &sx, del_for)? {
+			if self.atomic_create(key, &file, fname, &loc, Create::Symlink(sl), &sx, del_for)? {
 				self.set_attrs(key, &loc, &file, None, 0, true)?;
-				let file = self.file(key).unwrap_or(file);
+				let refreshed = self.file(key);
+				let file = refreshed.as_ref().unwrap_or(&file);
 				if itemizing {
 					let ret = if statret == 0 && stype != Ftype::Symlink { -1 } else { statret };
-					self.itemize(&file, ndx, ret, &mut sx, ITEM_LOCAL_CHANGE | ITEM_REPORT_CHANGE, 0, None)?;
+					self.itemize(file, ndx, ret, &mut sx, ITEM_LOCAL_CHANGE | ITEM_REPORT_CHANGE, 0, None)?;
 				}
 				if code.is_some() && self.info(Info::Name) >= 1 {
-					self.say_code(code, &[fname, b" -> ", &sl, b"\n"].concat());
+					self.say_code(code, &[fname, b" -> ", sl, b"\n"].concat());
 				}
 				if self.hard_links() && file.flags & FLAG_HLINKED != 0 {
 					self.finish_hard_link(key, fname, ndx, None, itemizing, code, -1)?;
@@ -322,7 +325,7 @@ impl Gen<'_> {
 
 		if ftype != Ftype::Reg {
 			if self.info(Info::Nonreg) >= 1 {
-				let shown = if self.solo { file.name() } else { fname.to_vec() };
+				let shown: Cow<'_, [u8]> = if self.solo { Cow::Owned(file.name()) } else { Cow::Borrowed(fname) };
 				let text = [&b"skipping non-regular file \""[..], &shown, b"\"\n"].concat();
 				self.say(LogCode::Info, &text);
 			}
@@ -645,7 +648,7 @@ impl Gen<'_> {
 		itemizing: bool,
 		code: Code,
 	) -> Result<(), RsyncError> {
-		let shown = || if self.solo { file.name() } else { fname.to_vec() };
+		let shown = || if self.solo { Cow::<[u8]>::Owned(file.name()) } else { Cow::Borrowed(fname) };
 		if self.t.max_size >= 0 && file.size as i64 > self.t.max_size {
 			if self.info(Info::Skip) >= 1 {
 				self.say(LogCode::Info, &[&shown()[..], b" is over max-size\n"].concat());
