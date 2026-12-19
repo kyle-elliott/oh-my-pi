@@ -208,7 +208,7 @@ impl MinimizerConfig {
 	/// Fetch a per-command TOML table, if any.
 	#[must_use]
 	pub fn per_command(&self, program: &str) -> Option<&toml::Value> {
-		self.per_command.get(&program.to_lowercase())
+		self.per_command.get(&*lowercase_key(program))
 	}
 
 	/// Whether opted-in filters should fall back to pre-PR legacy behavior.
