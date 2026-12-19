@@ -4,7 +4,7 @@
 //! Threading and callbacks live in the napi layer; this type is single
 //! threaded and pure apart from file reads and the writer trait.
 
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use async_trait::async_trait;
 
@@ -518,8 +518,16 @@ fn recorded_view(file: &StagedFile, written: &str) -> String {
 		return file.after.clone();
 	}
 	if file.location.is_notebook() {
-		return notebook::notebook_to_editable_text(written, &file.display)
-			.map_or_else(|_| file.after.clone(), |text| normalize_to_lf(&text).into_owned());
+		return notebook::notebook_to_editable_text(written, &file.display).map_or_else(
+			|_| file.after.clone(),
+			|text| {
+				if let Cow::Owned(lf) = normalize_to_lf(&text) {
+					lf
+				} else {
+					text
+				}
+			},
+		);
 	}
 	normalize_to_lf(strip_bom(written).1).into_owned()
 }

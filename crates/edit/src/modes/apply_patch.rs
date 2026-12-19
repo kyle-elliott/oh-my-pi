@@ -3,6 +3,7 @@
 //! `modes/apply-patch.ts`.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	sync::Arc,
 };
@@ -397,7 +398,14 @@ impl FileSource for VirtualFiles<'_> {
 				let (bom, text) = if is_notebook {
 					let text = notebook_to_editable_text(&raw, &resolved.display)
 						.map_err(|error| EditError::apply(error.to_string()))?;
-					("", normalize_to_lf(&text).into_owned())
+					// A notebook's editable text is already LF unless a cell
+					// carries CR: keep the owned text then.
+					let text = if let Cow::Owned(lf) = normalize_to_lf(&text) {
+						lf
+					} else {
+						text
+					};
+					("", text)
 				} else {
 					(bom, normalize_to_lf(body).into_owned())
 				};

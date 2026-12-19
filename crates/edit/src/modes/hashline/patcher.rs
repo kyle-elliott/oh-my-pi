@@ -1039,7 +1039,7 @@ fn stage_section(
 				resolved,
 				&original.path,
 				tag,
-				parsed.warnings.clone(),
+				parsed.warnings,
 				canonical_paths,
 				&clipboard.fork(),
 			);
