@@ -635,10 +635,11 @@ fn sgr(interp: &mut Interp<'_>, args: &[Sv]) -> PResult<Option<PStr>> {
 		let pstr = interp.stringify(&value)?;
 		for name in pstr.to_string_lossy().split_whitespace() {
 			if let Some(attr) = ansi_attr(name) { sgr_component(&mut out, attr); continue; }
-			let name = name.to_ascii_lowercase();
-			if let Some(alias) = aliases.entries().get(&HKey::new(&PStr::from_str(&name))) {
+			let mut key = PStr::from_str(name);
+			key.bytes.make_ascii_lowercase();
+			if let Some(alias) = aliases.entries().get(&key) {
 				for attr in alias.get().to_pstr().to_string_lossy().split_whitespace().filter_map(ansi_attr) { sgr_component(&mut out, attr); }
-			} else { return Err(interp.die_msg(format!("Invalid attribute name {name}"))); }
+			} else { return Err(interp.die_msg(format!("Invalid attribute name {}", key.to_string_lossy()))); }
 		}
 	}
 	Ok(if out.is_empty() { None } else { out.push('m'); Some(PStr::new(out.into_bytes(), false)) })
