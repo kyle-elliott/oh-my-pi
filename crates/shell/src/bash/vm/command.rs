@@ -1316,8 +1316,14 @@ fn zsh_magic_word(
 	if !super::builtins::zsh_args::magic_assign_arg(name, kt, t) {
 		return Ok(false);
 	}
-	let magic = ir::Word { kind: ir::WordKind::DeclArg, ..word.clone() };
-	ex.fields_glob(unit, &magic, argv, globs)?;
+	if word.braces.is_some() {
+		// Brace alternatives are words of their own kinds.
+		let magic = ir::Word { kind: ir::WordKind::DeclArg, ..word.clone() };
+		ex.fields_glob(unit, &magic, argv, globs)?;
+	} else {
+		// `fields_glob` of a declaration argument: one field, the scalar.
+		argv.push(ex.scalar_as(unit, word, ir::WordKind::DeclArg)?);
+	}
 	Ok(true)
 }
 

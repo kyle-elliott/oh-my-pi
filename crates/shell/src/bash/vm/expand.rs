@@ -451,6 +451,11 @@ impl<'e, 'c> Expander<'e, 'c> {
 
 	/// Expand `w` without splitting (assignments, here-strings, `case`).
 	pub fn scalar(&mut self, unit: &Arc<Unit>, w: &Word) -> X<BString> {
+		self.scalar_as(unit, w, w.kind)
+	}
+
+	/// [`Self::scalar`] of `w` expanded as a word of `kind`.
+	pub fn scalar_as(&mut self, unit: &Arc<Unit>, w: &Word, kind: WordKind) -> X<BString> {
 		if w.fixed {
 			return Ok(BString::from(fixed_text(w).into_owned()));
 		}
@@ -461,7 +466,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 			return Ok(value);
 		}
 		let mut sink = Sink::Scalar(Vec::with_capacity(lit_len(w)));
-		self.word(unit, w, &mut sink, false, false)?;
+		let mode = self.tilde_mode(kind)?;
+		self.word_tilde_as(unit, w, &mut sink, false, false, mode, kind)?;
 		match sink {
 			Sink::Scalar(b) => Ok(BString::from(b)),
 			_ => unreachable!(),
@@ -805,6 +811,20 @@ impl<'e, 'c> Expander<'e, 'c> {
 		rhs: bool,
 		mode: Tilde,
 	) -> X<()> {
+		self.word_tilde_as(unit, w, sink, quoted, rhs, mode, w.kind)
+	}
+
+	/// [`Self::word_tilde`] of `w` as a word of `kind`.
+	fn word_tilde_as(
+		&mut self,
+		unit: &Arc<Unit>,
+		w: &Word,
+		sink: &mut Sink<'_>,
+		quoted: bool,
+		rhs: bool,
+		mode: Tilde,
+		kind: WordKind,
+	) -> X<()> {
 		let mut eq_seen = false;
 		for (i, part) in w.parts.iter().enumerate() {
 			match part {
@@ -815,7 +835,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 				// `name=(…)` as an argument of an ordinary command (`eval`):
 				// bash expands it as plain text, `(`, the elements' words with
 				// their `[key]=`, spaces between, `)`.
-				Part::Compound(elems) if w.kind != WordKind::DeclArg => {
+				Part::Compound(elems) if kind != WordKind::DeclArg => {
 					sink.lit(b"(", false);
 					for (j, e) in elems.iter().enumerate() {
 						if j > 0 {
@@ -830,7 +850,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					}
 					sink.lit(b")", false);
 				},
-				Part::Zsh(t) => self.zsh_word(t, w.kind, sink)?,
+				Part::Zsh(t) => self.zsh_word(t, kind, sink)?,
 				_ => self.part(unit, part, sink, quoted, rhs)?,
 			}
 		}
