@@ -1082,9 +1082,14 @@ fn call_output(file: u32, row: &CallRow<'_>, texts: &[Utterance<'_>]) -> Transcr
 		result: outcome.map(|outcome| excerpt(&outcome.text, RESULT_EDGE).into_owned()),
 		result_chars: outcome.map(|outcome| clamp_u32(outcome.text.encode_utf16().count() as u64)),
 		is_error: outcome.map(|outcome| outcome.is_error),
-		reasoning: row
-			.reasoning
-			.map(|anchor| tail(&reasoning_text(texts, anchor), REASONING_CHARS).into_owned()),
+		reasoning: row.reasoning.map(|anchor| {
+			let text = reasoning_text(texts, anchor);
+			let cut = match tail(&text, REASONING_CHARS) {
+				Cow::Owned(cut) => Some(cut),
+				Cow::Borrowed(_) => None,
+			};
+			cut.unwrap_or(text)
+		}),
 		model: row.call.model.as_deref().map(str::to_owned),
 		version: row.call.version.as_deref().map(str::to_owned),
 	}
