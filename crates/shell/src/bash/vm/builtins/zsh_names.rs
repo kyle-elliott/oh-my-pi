@@ -1753,11 +1753,10 @@ fn xsymlinks(
 		xbuf.truncate(dir);
 		if link.first() == Some(&b'/') {
 			xbuf.clear();
-			xbuf.extend_from_slice(link);
 		} else {
 			xbuf.push(b'/');
-			xbuf.extend_from_slice(link);
 		}
+		xbuf.extend_from_slice(link);
 		for rest in &comps[i + 1..] {
 			xbuf.push(b'/');
 			xbuf.extend_from_slice(rest);

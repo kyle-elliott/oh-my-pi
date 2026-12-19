@@ -990,13 +990,12 @@ pub fn read(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		}
 		return done(status);
 	}
-	let (data, _, timed_out): (Cow<'_, [u8]>, _, _) = match &zbuf {
-		Some(z) => (Cow::Borrowed(z), true, false),
-		None => {
-			let (d, e, t) =
-				read_input(ctx, fd, Some(&delim), None, cs.utf8, raw, timeout_ns, prompt.as_deref())?;
-			(Cow::Owned(d), e, t)
-		},
+	let (data, _, timed_out): (Cow<'_, [u8]>, _, _) = if let Some(z) = &zbuf {
+		(Cow::Borrowed(z), true, false)
+	} else {
+		let (d, e, t) =
+			read_input(ctx, fd, Some(&delim), None, cs.utf8, raw, timeout_ns, prompt.as_deref())?;
+		(Cow::Owned(d), e, t)
 	};
 	if timed_out && data.is_empty() {
 		return done(1);

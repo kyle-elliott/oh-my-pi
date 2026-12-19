@@ -692,7 +692,7 @@ fn chpwd_hooks(ctx: &mut Ctx<'_, '_>) -> R {
 		}
 		// The name as one single-quoted word.
 		src.push(b'\'');
-		for &c in name.iter() {
+		for &c in name {
 			if c == b'\'' {
 				src.extend_from_slice(b"'\\''");
 			} else {

@@ -64,7 +64,7 @@ pub fn run(ctx: &mut Ctx<'_, '_>, id: IntrinsicId, ops: &Ops, args: &[BString]) 
 			match q.op(req)? {
 				Ok(()) => done(0),
 				Err(e) => {
-					ctx.usage(format!("{}: {}", nice(cs, file), errmsg(&e)));
+					ctx.usage(format!("{}: {}", nice(cs, file), errmsg(e)));
 					done(1)
 				},
 			}
@@ -74,7 +74,7 @@ pub fn run(ctx: &mut Ctx<'_, '_>, id: IntrinsicId, ops: &Ops, args: &[BString]) 
 			for name in &args[1..] {
 				let req = FsReq::RemoveXattr { path: path.clone(), name: name.clone(), follow };
 				if let Err(e) = q.op(req)? {
-					ctx.usage(format!("{}: {}", nice(cs, file), errmsg(&e)));
+					ctx.usage(format!("{}: {}", nice(cs, file), errmsg(e)));
 					return done(1);
 				}
 			}

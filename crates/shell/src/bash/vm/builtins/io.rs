@@ -871,6 +871,9 @@ fn terminal_size(k: &Kernel, cx: &mut Cx<'_>, vp: &Vproc, name: &[u8], default: 
 		.unwrap_or(default)
 }
 
+/// A `select` pass: the loop variable's name and the chosen word.
+type SelectChoice = (std::sync::Arc<[u8]>, BString);
+
 /// The next `select` choice: print the menu (first time, or after an
 /// empty reply) and `$PS3`, read a line into `REPLY`. `Ok(None)` at end of
 /// input; `Err` parks the loop op.
@@ -879,7 +882,7 @@ pub fn select_next(
 	vp: &mut Vproc,
 	cx: &mut Cx<'_>,
 	_line: u32,
-) -> Result<Option<(std::sync::Arc<[u8]>, BString)>, Flow> {
+) -> Result<Option<SelectChoice>, Flow> {
 	let Some(rec) = vp.frames.last().and_then(|f| f.loops.last()) else {
 		return Ok(None);
 	};

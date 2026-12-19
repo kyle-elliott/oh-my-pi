@@ -1009,7 +1009,7 @@ impl CodeKind {
 }
 
 impl FrameKind {
-	pub fn script(src: BString, pos: Pos, what: ScriptKind) -> Self {
+	pub const fn script(src: BString, pos: Pos, what: ScriptKind) -> Self {
 		Self::Script { src, pos: (pos.offset, pos.line), aux: None, what, stdin: false }
 	}
 }

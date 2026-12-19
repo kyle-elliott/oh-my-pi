@@ -431,7 +431,7 @@ fn rmdir(
 	for arg in args {
 		let path = host_path(ctx, arg);
 		if let Err(e) = q.op(FsReq::Rmdir { path })? {
-			ctx.usage(format!("cannot remove directory `{}': {}", nice(cs, arg), errmsg(&e)));
+			ctx.usage(format!("cannot remove directory `{}': {}", nice(cs, arg), errmsg(e)));
 			err = 1;
 		}
 	}
@@ -534,7 +534,7 @@ impl Recursive<'_, '_> {
 		// zsh changes into the directory first.
 		if let Err(e) = self.q.op(FsReq::Access { path: rp.into(), mode: 4 })? {
 			if !self.noerr {
-				ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(&e)));
+				ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(e)));
 			}
 			return Ok(1);
 		}
@@ -598,7 +598,7 @@ impl Recursive<'_, '_> {
 		if let Err(e) = self.q.op(FsReq::Rmdir { path: rp.into() })?
 			&& !force
 		{
-			ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(&e)));
+			ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(e)));
 			return Ok(1);
 		}
 		Ok(0)
@@ -664,7 +664,7 @@ impl Recursive<'_, '_> {
 		match res {
 			Ok(()) => Ok(0),
 			Err(e) => {
-				ctx.usage(format!("{}: {}", nice(cs, arg), errmsg(&e)));
+				ctx.usage(format!("{}: {}", nice(cs, arg), errmsg(e)));
 				Ok(1)
 			},
 		}
@@ -1024,7 +1024,7 @@ fn domove(
 		} else {
 			p
 		};
-		ctx.usage(format!("`{}': {}", nice(cs, errfile), errmsg(&e)));
+		ctx.usage(format!("`{}': {}", nice(cs, errfile), errmsg(e)));
 		return Ok(1);
 	}
 	Ok(0)

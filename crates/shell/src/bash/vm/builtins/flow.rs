@@ -106,12 +106,11 @@ pub fn source(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	}
 	// bash's `_evalfile` names the file it found.
 	let abs;
-	let found: &BString = match &path {
-		Some(p) => p,
-		None => {
-			abs = absolute(&ctx.vp.cwd, file);
-			&abs
-		},
+	let found: &BString = if let Some(p) = &path {
+		p
+	} else {
+		abs = absolute(&ctx.vp.cwd, file);
+		&abs
 	};
 	let shown: &BString = path.as_ref().unwrap_or(file);
 	let text = match ctx.probe(Probe::Read { path: found.clone() })? {

@@ -1192,7 +1192,7 @@ pub fn typeset(
 			}
 		}
 		for asg in &asgs {
-			let Some(pat) = pattern_arg(ctx, &asg.name)? else {
+			let Some(pat) = pattern_arg(ctx, asg.name)? else {
 				returnval = 1;
 				continue;
 			};
@@ -1220,7 +1220,7 @@ pub fn typeset(
 		return done(returnval);
 	}
 	for asg in &asgs {
-		let Some(pm) = px(ctx, |ex| params::getparam(ex, &asg.name))? else {
+		let Some(pm) = px(ctx, |ex| params::getparam(ex, asg.name))? else {
 			return Ok(Outcome { status: 1, control: Control::DiscardAll });
 		};
 		if ops.isset(b'p') {
@@ -1241,7 +1241,7 @@ pub fn typeset(
 			}
 			continue;
 		}
-		match typeset_single(ctx, &ts, &asg.name, pm, asg, ts.on, ts.off)? {
+		match typeset_single(ctx, &ts, asg.name, pm, asg, ts.on, ts.off)? {
 			Single::Ok => {},
 			Single::Fail => returnval = 1,
 			Single::Abort => return Ok(Outcome { status: 1, control: Control::DiscardAll }),

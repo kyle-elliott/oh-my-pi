@@ -2709,6 +2709,7 @@ pub fn scope_var(
 ///
 /// # Errors
 /// [`StoreError`] when the store cannot be read.
+#[expect(clippy::option_option, reason = "as `scope_var`: unbound, bound unset, bound")]
 pub fn scope_var_ref<'a>(
 	store: &'a mut dyn StateStore,
 	vp: &'a Vproc,

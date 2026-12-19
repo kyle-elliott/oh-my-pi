@@ -308,7 +308,7 @@ fn execute_with_pids(ctx: &mut Ctx<'_, '_>, words: &[BString]) -> R {
 		};
 		match pid {
 			Some(pid) => {
-				src.extend_from_slice(pid.format_into(&mut std::fmt::NumBuffer::new()).as_bytes())
+				src.extend_from_slice(pid.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 			},
 			None => src.extend_from_slice(&quote::sh_single_quote(word)),
 		}
