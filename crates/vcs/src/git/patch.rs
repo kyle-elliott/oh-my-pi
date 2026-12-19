@@ -9,6 +9,7 @@
 //! preflighted so a rejected restore leaves no trace (issue #4175).
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet},
 	fs,
 	ops::Bound,
@@ -838,16 +839,16 @@ fn split_diff_paths(paths: &str) -> std::result::Result<(String, String, bool), 
 		// the second name and the split cannot be ambiguous.
 		let (old, rest) = parse_quoted_path(quoted)?;
 		let rest = rest.trim_start_matches(' ');
-		let new = if let Some(quoted) = rest.strip_prefix('"') {
+		let new: Cow<'_, str> = if let Some(quoted) = rest.strip_prefix('"') {
 			let (new, tail) = parse_quoted_path(quoted)?;
 			if !tail.is_empty() {
 				return Err(ApplyFailure::Invalid("trailing bytes after quoted path".into()));
 			}
-			new
+			Cow::Owned(new)
 		} else if rest.is_empty() {
 			return Err(ApplyFailure::Invalid("diff header lacks the second path".into()));
 		} else {
-			rest.to_owned()
+			Cow::Borrowed(rest)
 		};
 		return Ok((strip_side_path(&old, 'a'), strip_side_path(&new, 'b'), false));
 	}
@@ -920,7 +921,8 @@ fn parse_quoted_path(quoted: &str) -> std::result::Result<(String, &str), ApplyF
 	while index < bytes.len() {
 		match bytes[index] {
 			b'"' => {
-				let path = String::from_utf8_lossy(&decoded).into_owned();
+				let path = String::from_utf8(decoded)
+					.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
 				return Ok((path, &quoted[index + 1..]));
 			},
 			b'\\' => {
@@ -1380,7 +1382,8 @@ fn ensure_binary_preimage(
 	if source.as_ref() == Some(&expected) {
 		return Ok(());
 	}
-	let actual = source.map_or_else(|| "absent".to_owned(), |id| id.to_hex().to_string());
+	let actual: Cow<'_, str> =
+		source.map_or(Cow::Borrowed("absent"), |id| Cow::Owned(id.to_hex().to_string()));
 	Err(ApplyFailure::Context(format!(
 		"binary patch for '{path}' expects {preimage}, which does not match the current contents \
 		 ({actual})"
@@ -1810,7 +1813,7 @@ fn previous_stash_from_log(log: &[u8]) -> Option<(gix::ObjectId, &[u8])> {
 fn blob_bytes(repo: &gix::Repository, id: gix::ObjectId) -> Result<Vec<u8>> {
 	repo
 		.find_blob(id)
-		.map(|blob| blob.data.clone())
+		.map(|mut blob| blob.take_data())
 		.map_err(|err| Error::backend("git read blob", err))
 }
 
@@ -2013,8 +2016,8 @@ fn read_worktree_entry(
 		let target = fs::read_link(path)?;
 		#[cfg(unix)]
 		let bytes = {
-			use std::os::unix::ffi::OsStrExt;
-			target.as_os_str().as_bytes().to_vec()
+			use std::os::unix::ffi::OsStringExt;
+			target.into_os_string().into_vec()
 		};
 		#[cfg(not(unix))]
 		let bytes = target.to_string_lossy().as_bytes().to_vec();
