@@ -77,7 +77,7 @@ pub fn filter(ctx: &MinimizerCtx<'_>, input: &str, exit_code: i32) -> MinimizerO
 	if exit_code == 0
 		&& let Some(message) = success_up_to_date_short_circuit(ctx, &cleaned)
 	{
-		return MinimizerOutput::transformed(message.to_string(), input.len());
+		return MinimizerOutput::transformed(message, input.len());
 	}
 
 	let text = if exit_code == 0 && is_package_lock_command(ctx) {

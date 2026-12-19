@@ -460,13 +460,13 @@ fn apply_pipeline_overlay(
 		return inner.labeled(primary_label);
 	}
 	let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(&inner.text).into_owned()))
-		.unwrap_or_else(|_| inner.text.clone());
+		.unwrap_or_else(|_| inner.text.to_string());
 	if text == inner.text {
 		return inner.labeled(primary_label);
 	}
 	let output_bytes = text.len();
 	MinimizerOutput {
-		text,
+		text: text.into(),
 		changed: true,
 		input_bytes: inner.input_bytes,
 		output_bytes,

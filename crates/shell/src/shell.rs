@@ -1676,7 +1676,7 @@ async fn run_shell_command_single(
 				let output_bytes = u32::try_from(minimized.text.len()).unwrap_or(u32::MAX);
 				minimized_out = Some(MinimizerResult {
 					filter: minimized.filter.to_string(),
-					text: minimized.text,
+					text: minimized.text.into_owned(),
 					original_text,
 					input_bytes: u32::try_from(minimized.input_bytes).unwrap_or(u32::MAX),
 					output_bytes,
@@ -1827,7 +1827,7 @@ async fn run_shell_command_segmented_chain(
 			);
 			MinimizerResult {
 				filter:        minimized.filter.to_string(),
-				text:          minimized.text,
+				text:          minimized.text.into_owned(),
 				original_text: minimized.original_text.unwrap_or_default(),
 				input_bytes:   u32::try_from(minimized.input_bytes).unwrap_or(u32::MAX),
 				output_bytes:  u32::try_from(minimized.output_bytes).unwrap_or(u32::MAX),
