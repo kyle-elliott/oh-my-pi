@@ -179,8 +179,8 @@ fn get_hostname() -> std::io::Result<OsString> {
 fn display_hostname(matches: &ArgMatches, host: &mut Host) -> Result<(), String> {
 	let hostname = get_hostname()
 		.map_err(|err| format!("failed to get hostname: {err}"))?
-		.to_string_lossy()
-		.into_owned();
+		.into_string()
+		.unwrap_or_else(|hostname| hostname.to_string_lossy().into_owned());
 
 	if matches.get_flag(OPT_IP_ADDRESS) {
 		let addresses;

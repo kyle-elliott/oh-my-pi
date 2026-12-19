@@ -190,9 +190,9 @@ impl Utility for Strings {
 				Err(ScanError::Read(err)) if omp_vfs::is_cancelled(&err) => return 130,
 				Err(ScanError::Read(err)) => {
 					let display = if name == "-" {
-						String::from_utf8_lossy(STDIN_NAME).into_owned()
+						String::from_utf8_lossy(STDIN_NAME)
 					} else {
-						name.to_string_lossy().into_owned()
+						name.to_string_lossy()
 					};
 					host.error(format!("{display}: {}", strip_errno(&err)), 1);
 				},

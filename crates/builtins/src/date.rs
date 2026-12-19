@@ -1570,10 +1570,10 @@ fn date_main(host: &mut Host, matches: &ArgMatches) -> Result<(), DateError> {
 				// Treat empty string or 'J' as midnight today (00:00:00) in local time
 				let date_part =
 					strtime::format("%F", &now).unwrap_or_else(|_| String::from("1970-01-01"));
-				let offset = if settings.utc {
-					String::from("+00:00")
+				let offset: Cow<str> = if settings.utc {
+					Cow::Borrowed("+00:00")
 				} else {
-					strtime::format("%:z", &now).unwrap_or_default()
+					Cow::Owned(strtime::format("%:z", &now).unwrap_or_default())
 				};
 				let composed = if offset.is_empty() {
 					format!("{date_part} 00:00")
@@ -1633,10 +1633,10 @@ fn date_main(host: &mut Host, matches: &ArgMatches) -> Result<(), DateError> {
 					let date_part =
 						strtime::format("%F", &now).unwrap_or_else(|_| String::from("1970-01-01"));
 					// If -u, force +00:00; otherwise use the local offset of 'now'.
-					let offset = if settings.utc {
-						String::from("+00:00")
+					let offset: Cow<str> = if settings.utc {
+						Cow::Borrowed("+00:00")
 					} else {
-						strtime::format("%:z", &now).unwrap_or_default()
+						Cow::Owned(strtime::format("%:z", &now).unwrap_or_default())
 					};
 					let composed = if offset.is_empty() {
 						format!("{date_part} {hh:02}:{mm:02}")

@@ -49,19 +49,11 @@ impl Utility for Combine {
 	const NAME: &'static str = "combine";
 
 	fn run(self, host: &mut Host) -> i32 {
-		let file1 = self
-			.matches
-			.get_one::<OsString>(ARG_FILE1)
-			.expect("required")
-			.clone();
+		let file1 = self.matches.get_one::<OsString>(ARG_FILE1).expect("required");
 		let op = self.matches.get_one::<String>(ARG_OP).expect("required");
-		let file2 = self
-			.matches
-			.get_one::<OsString>(ARG_FILE2)
-			.expect("required")
-			.clone();
+		let file2 = self.matches.get_one::<OsString>(ARG_FILE2).expect("required");
 
-		match execute(&file1, op, &file2, host) {
+		match execute(file1, op, file2, host) {
 			Ok(()) => 0,
 			Err(Error::Cancelled) => 130,
 			Err(Error::Msg(message)) => {

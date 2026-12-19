@@ -2439,9 +2439,8 @@ fn copy_file(
 	{
 		// A matching identity in the source tree becomes a hard link between
 		// the corresponding names in the destination tree.
-		let new_source = new_source.clone();
 		filesystem
-			.hard_link(host.resolve(&new_source), &dest_fs)
+			.hard_link(host.resolve(new_source), &dest_fs)
 			.map_err(|e| {
 				CpError::IoErrContext(
 					e,

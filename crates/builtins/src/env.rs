@@ -616,16 +616,15 @@ impl Run<'_> {
 	/// shell-escape.
 	fn output_style(&mut self) -> QuotingStyle {
 		let default = QuotingStyle::SHELL_ESCAPE.show_control(true);
-		let Some(value) = self.host.var("QUOTING_STYLE").map(str::to_owned) else {
+		let Some(value) = self.host.var("QUOTING_STYLE") else {
 			return default;
 		};
-		if let Some(style) = quoting_style_by_name(&value) {
+		if let Some(style) = quoting_style_by_name(value) {
 			return style;
 		}
-		self.error(&format!(
-			"ignoring invalid value of environment variable QUOTING_STYLE: {}",
-			value.quote()
-		));
+		let message =
+			format!("ignoring invalid value of environment variable QUOTING_STYLE: {}", value.quote());
+		self.error(&message);
 		default
 	}
 

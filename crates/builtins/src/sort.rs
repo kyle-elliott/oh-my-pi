@@ -5714,9 +5714,9 @@ fn uu_sort(host: &mut Host, matches: &ArgMatches, legacy_warnings: &[LegacyKeyWa
 	let mut files: Vec<OsString> = if matches.contains_id(options::FILES0_FROM) {
 		let files0_arg = matches
 			.get_one::<OsString>(options::FILES0_FROM)
-			.cloned()
+			.map(OsString::as_os_str)
 			.unwrap_or_default();
-		let files0_from = host.resolve(&files0_arg);
+		let files0_from = host.resolve(files0_arg);
 
 		// Cannot combine FILES with FILES0_FROM
 		if let Some(s) = matches.get_one::<OsString>(options::FILES) {

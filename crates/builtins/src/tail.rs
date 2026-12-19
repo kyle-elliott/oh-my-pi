@@ -2921,7 +2921,7 @@ fn uu_tail(settings: &Settings, host: &mut Host) -> TailResult<()> {
 
 	// Do an initial tail print of each path's content.
 	// Add `path` and `reader` to `files` map if `--follow` is selected.
-	for input in &settings.inputs.clone() {
+	for input in &settings.inputs {
 		match input.kind() {
 			InputKind::Stdin => {
 				tail_stdin(settings, &mut printer, input, &mut observer, &mut host.stdin)?;

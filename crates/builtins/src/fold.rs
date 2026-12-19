@@ -3,7 +3,7 @@
 //! Wraps by display columns for multibyte input and supports `-c`.
 
 use std::{
-	ffi::OsString,
+	ffi::{OsStr, OsString},
 	io::{self, Read, Write},
 };
 
@@ -56,7 +56,7 @@ impl Utility for Fold {
 			let number = argv.remove(index + 1);
 			let mut width = OsString::from("-w");
 			// SAFETY: dropping the leading ASCII `-` keeps a valid OS string.
-			width.push(unsafe { OsString::from_encoded_bytes_unchecked(number.as_encoded_bytes()[1..].to_vec()) });
+			width.push(unsafe { OsStr::from_encoded_bytes_unchecked(&number.as_encoded_bytes()[1..]) });
 			argv.insert(1, width);
 		}
 		Ok(argv)

@@ -39,8 +39,7 @@ impl Utility for Paste {
 		let delimiters = self
 			.matches
 			.get_one::<OsString>(options::DELIMITER)
-			.expect("delimiter has a default")
-			.clone();
+			.expect("delimiter has a default");
 		let files = self
 			.matches
 			.get_many::<OsString>(options::FILE)
@@ -53,7 +52,7 @@ impl Utility for Paste {
 			b'\n'
 		};
 
-		match paste(host, files, serial, &delimiters, line_ending) {
+		match paste(host, files, serial, delimiters, line_ending) {
 			Ok(()) => host.exit_code(),
 			Err(err) => {
 				host.error(err, 1);

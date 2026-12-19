@@ -711,7 +711,7 @@ fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, op
 			},
 			Ok(()) => (),
 		}
-		moved_destinations.insert(targetpath.clone());
+		moved_destinations.insert(targetpath);
 	}
 	Ok(())
 }

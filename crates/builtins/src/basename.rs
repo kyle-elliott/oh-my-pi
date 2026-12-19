@@ -46,12 +46,13 @@ impl Utility for Basename {
 		// A suffix operand (or -a) switches from the two-operand "simple format"
 		// (`basename PATH SUFFIX`) to "strip this suffix from every operand".
 		let explicit_suffix = self.matches.get_one::<OsString>(options::SUFFIX);
+		let empty = OsString::new();
 		let suffix = if explicit_suffix.is_some() || self.matches.get_flag(options::MULTIPLE) {
-			explicit_suffix.cloned().unwrap_or_default()
+			explicit_suffix.unwrap_or(&empty)
 		} else {
 			match names.len() {
-				1 => OsString::default(),
-				2 => names.pop().cloned().unwrap_or_default(),
+				1 => &empty,
+				2 => names.pop().unwrap_or(&empty),
 				_ => {
 					host.error(format!("extra operand {}", names[2].quote()), 1);
 					return 1;
@@ -60,7 +61,7 @@ impl Utility for Basename {
 		};
 
 		for name in names {
-			let Some(stripped) = basename(name, &suffix) else {
+			let Some(stripped) = basename(name, suffix) else {
 				host.error(format!("invalid argument {}", name.quote()), 1);
 				return 1;
 			};

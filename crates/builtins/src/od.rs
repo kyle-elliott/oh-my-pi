@@ -8,6 +8,7 @@
 //! byte for byte, which uutils does not reproduce.
 
 use std::{
+	borrow::Cow,
 	ffi::OsString,
 	io::{self, Read, Seek, Write},
 };
@@ -307,13 +308,13 @@ fn parse_offset_operand(arg: &str) -> Result<Option<i64>, ()> {
 		return Ok(None);
 	}
 	let decimal = s.find('.').filter(|&dot| matches!(&s[dot + 1..], "" | "b" | "B"));
-	let text = match decimal {
-		Some(dot) => format!("{}{}", &s[..dot], &s[dot + 1..]),
-		None => s.to_owned(),
+	let text: Cow<str> = match decimal {
+		Some(dot) => format!("{}{}", &s[..dot], &s[dot + 1..]).into(),
+		None => s.into(),
 	};
 	let (digits, radix) = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
 		Some(hex) if decimal.is_none() => (hex, 16),
-		_ => (text.as_str(), if decimal.is_some() { 10 } else { 8 }),
+		_ => (&*text, if decimal.is_some() { 10 } else { 8 }),
 	};
 	let len = digits.find(|c: char| !c.is_digit(radix)).unwrap_or(digits.len());
 	let multiplier: u64 = match &digits[len..] {

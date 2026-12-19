@@ -5065,6 +5065,7 @@ pub mod matchers {
 }
 
 use std::{
+	borrow::Cow,
 	error::Error,
 	io::Write,
 	path::{Path, PathBuf},
@@ -5585,14 +5586,14 @@ impl AsyncUtility for Find {
 
 	async fn run(self, host: &mut Host) -> i32 {
 		let deps = StandardDependencies::new(host);
-		let owned: Vec<String> = self
+		let owned: Vec<Cow<str>> = self
 			.matches
 			.get_many::<std::ffi::OsString>("args")
 			.into_iter()
 			.flatten()
-			.map(|arg| arg.to_string_lossy().into_owned())
+			.map(|arg| arg.to_string_lossy())
 			.collect();
-		let raw: Vec<&str> = owned.iter().map(String::as_str).collect();
+		let raw: Vec<&str> = owned.iter().map(AsRef::as_ref).collect();
 		let rewritten = rewrite_bsd_invocation(&raw, deps.now(), host).await;
 		let args: Vec<&str> = match &rewritten {
 			Some(args) => args.iter().map(String::as_str).collect(),

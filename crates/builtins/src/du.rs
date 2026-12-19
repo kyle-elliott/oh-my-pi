@@ -842,15 +842,15 @@ fn size_error(error: &ParseSizeError, option: &str, value: &str) -> String {
 /// `+FORMAT` ignored), else `long-iso`. Styles may be abbreviated.
 fn time_format(host: &Host, style: Option<&str>) -> Result<String, String> {
 	let style = match style {
-		Some(style) => style.to_owned(),
+		Some(style) => style,
 		None => match host.var("TIME_STYLE") {
-			None | Some("locale") => "long-iso".to_owned(),
-			Some(style) if style.starts_with('+') => style.split('\n').next().unwrap_or_default().to_owned(),
+			None | Some("locale") => "long-iso",
+			Some(style) if style.starts_with('+') => style.split('\n').next().unwrap_or_default(),
 			Some(mut style) => {
 				while let Some(rest) = style.strip_prefix("posix-") {
 					style = rest;
 				}
-				style.to_owned()
+				style
 			},
 		},
 	};
@@ -863,7 +863,7 @@ fn time_format(host: &Host, style: Option<&str>) -> Result<String, String> {
 		("iso", "%Y-%m-%d"),
 	];
 	let prefixed: Vec<&str> =
-		STYLES.iter().filter(|(name, _)| name.starts_with(style.as_str())).map(|(_, format)| *format).collect();
+		STYLES.iter().filter(|(name, _)| name.starts_with(style)).map(|(_, format)| *format).collect();
 	let exact = STYLES.iter().find(|(name, _)| *name == style).map(|(_, format)| *format);
 	match (exact, prefixed.as_slice()) {
 		(Some(format), _) | (None, &[format]) => Ok(format.to_owned()),

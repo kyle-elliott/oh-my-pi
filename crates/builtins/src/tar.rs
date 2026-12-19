@@ -1652,7 +1652,7 @@ fn read_archive(host: &mut Host, config: &Config) -> i32 {
 
 	let extractor = (config.mode == Mode::Extract).then(|| {
 		let fs = host.fs().clone();
-		let root = base.clone().unwrap_or_else(|| host.cwd().to_path_buf());
+		let root = base.unwrap_or_else(|| host.cwd().to_path_buf());
 		let root_canon = fs.canonicalize(&root).unwrap_or_else(|_| root.clone());
 		Extractor {
 			fs,
