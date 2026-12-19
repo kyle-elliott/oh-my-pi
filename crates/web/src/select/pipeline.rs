@@ -1292,8 +1292,8 @@ fn promo_bar(tree: &Tree, dropped: &[bool]) -> Option<usize> {
 				.split_ascii_whitespace()
 				.any(|token| token == "sticky" || token == "fixed")
 		}) || tag.attr("style").is_some_and(|style| {
-			let style: String = style.chars().filter(|ch| !ch.is_whitespace()).collect();
-			let style = style.to_ascii_lowercase();
+			let mut style: String = style.chars().filter(|ch| !ch.is_whitespace()).collect();
+			style.make_ascii_lowercase();
 			style.contains("position:sticky") || style.contains("position:fixed")
 		});
 		let inner = &nodes[tag.children.clone()];
