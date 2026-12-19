@@ -33,12 +33,12 @@ impl DesktopSession {
 	/// Conditional backend description; does not open a device or ask for OS
 	/// grants.
 	#[napi]
-	pub fn system_audio_backend(&self) -> String {
+	pub fn system_audio_backend(&self) -> &'static str {
 		#[cfg(target_os = "macos")]
 		if let Some(reason) = macos_unavailable() {
-			return reason.into();
+			return reason;
 		}
-		omp_voice::loopback::backend_status().to_owned()
+		omp_voice::loopback::backend_status()
 	}
 
 	/// Record the system render mix in memory. The buffer is a complete stereo
