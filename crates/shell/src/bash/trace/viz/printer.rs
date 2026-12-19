@@ -1521,29 +1521,31 @@ impl<S: VizSource> Printer<'_, S> {
 			seg.execution_seq = o.execution_seq;
 		}
 		if inline {
-			seg.expanded = Some(
-				c.analysis
-					.variables
-					.values()
-					.filter(|v| v.inline)
-					.filter_map(|v| v.setter)
-					.filter_map(|key| {
-						let span = c.analysis.spans.get(&key)?;
-						if c.source > 0 {
-							return Some(c.text(*span));
-						}
-						let unit = self.source.unit(key.unit as usize)?;
-						Some(
-							String::from_utf8_lossy(
-								source_map(self.source, &unit).raw(unit.source.as_ref(), *span),
-							)
-							.into_owned(),
-						)
-					})
-					.chain(std::iter::once(c.text(w.span())))
-					.collect::<Vec<_>>()
-					.join("\n"),
-			);
+			// Each inline variable's setter, then the word, one per line.
+			let mut expanded = String::new();
+			for key in c
+				.analysis
+				.variables
+				.values()
+				.filter(|v| v.inline)
+				.filter_map(|v| v.setter)
+			{
+				let Some(span) = c.analysis.spans.get(&key) else {
+					continue;
+				};
+				if c.source > 0 {
+					expanded.push_str(&String::from_utf8_lossy(c.map.raw(c.bytes, *span)));
+				} else if let Some(unit) = self.source.unit(key.unit as usize) {
+					expanded.push_str(&String::from_utf8_lossy(
+						source_map(self.source, &unit).raw(unit.source.as_ref(), *span),
+					));
+				} else {
+					continue;
+				}
+				expanded.push('\n');
+			}
+			expanded.push_str(&String::from_utf8_lossy(c.map.raw(c.bytes, w.span())));
+			seg.expanded = Some(expanded);
 			seg.tip = Some(
 				c.analysis
 					.variables
