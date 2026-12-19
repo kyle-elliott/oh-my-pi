@@ -1194,7 +1194,7 @@ fn check_autoload(ctx: &mut Ctx<'_, '_>, ops: &Ops, name: &[u8]) -> Result<i32, 
 	if !file.is_empty() {
 		let found = {
 			let mut ask = |p: Probe| ctx.probe(p);
-			crate::bash::vm::command::getfpfunc::<Need>(
+			crate::bash::vm::command::getfpfunc::<Need, _>(
 				&mut ask,
 				&cwd,
 				name,
@@ -1215,7 +1215,7 @@ fn check_autoload(ctx: &mut Ctx<'_, '_>, ops: &Ops, name: &[u8]) -> Result<i32, 
 	}
 	let dir = {
 		let mut ask = |p: Probe| ctx.probe(p);
-		match crate::bash::vm::command::getfpfunc::<Need>(&mut ask, &cwd, name, &fpath, false)? {
+		match crate::bash::vm::command::getfpfunc::<Need, _>(&mut ask, &cwd, name, &fpath, false)? {
 			crate::bash::vm::command::FpFound::None => None,
 			crate::bash::vm::command::FpFound::File { dir, .. } => {
 				Some(crate::bash::vm::command::load_dir::<Need>(&mut ask, &cwd, &dir)?)

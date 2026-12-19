@@ -3158,11 +3158,11 @@ pub enum FpFound {
 ///
 /// # Errors
 /// What `ask` fails with (a probe in flight).
-pub fn getfpfunc<E>(
+pub fn getfpfunc<E, D: AsRef<[u8]>>(
 	ask: &mut super::builtins::zsh_zcompile::Ask<'_, E>,
 	cwd: &[u8],
 	name: &[u8],
-	dirs: &[BString],
+	dirs: &[D],
 	read: bool,
 ) -> Result<FpFound, E> {
 	use super::builtins::zsh_zcompile::{fpath_dump, fpath_stat_paths};
@@ -3171,7 +3171,7 @@ pub fn getfpfunc<E>(
 	let mut spans = Vec::with_capacity(dirs.len());
 	for d in dirs {
 		let start = paths.len();
-		paths.extend(fpath_stat_paths(cwd, d, name));
+		paths.extend(fpath_stat_paths(cwd, d.as_ref(), name));
 		spans.push(start..paths.len());
 	}
 	// A definition file ends the search; a word code file it passes does
@@ -3183,6 +3183,7 @@ pub fn getfpfunc<E>(
 	let mut search =
 		StatSearch { paths: &paths, ends: &ends, known: hashbrown::HashMap::new(), asked: 0 };
 	for (dir, span) in dirs.iter().zip(spans) {
+		let dir = dir.as_ref();
 		let path = &paths[span.start];
 		let regular = matches!(
 			search.stat(ask, Probe::Stat { path: path.clone(), follow: true })?,
@@ -3205,10 +3206,10 @@ pub fn getfpfunc<E>(
 			continue;
 		}
 		if !read {
-			return Ok(FpFound::File { dir: dir.clone(), text: BString::default() });
+			return Ok(FpFound::File { dir: dir.into(), text: BString::default() });
 		}
 		if let ProbeResult::Bytes(Ok(text)) = ask(Probe::Read { path: path.clone() })? {
-			return Ok(FpFound::File { dir: dir.clone(), text });
+			return Ok(FpFound::File { dir: dir.into(), text });
 		}
 	}
 	Ok(FpFound::None)
@@ -3274,7 +3275,7 @@ pub fn find_autoload<E>(
 	current_fpath: bool,
 ) -> Result<FpFound, E> {
 	if dir.first() == Some(&b'/') {
-		let found = getfpfunc(ask, cwd, name, &[BString::from(dir)], true)?;
+		let found = getfpfunc(ask, cwd, name, &[dir], true)?;
 		if !matches!(found, FpFound::None) || !(current_fpath || attrs.contains(Attrs::ZSH_CUR_FPATH))
 		{
 			return Ok(found);
