@@ -477,6 +477,27 @@ impl<const N: usize> ToNapiValue for InlineStr<N> {
 	}
 }
 
+/// A literal returned to JS as a `string` without first copying it into a
+/// `String`; it also fits results that need [`TypeName`], such as Promises.
+pub struct StaticStr(pub &'static str);
+
+impl TypeName for StaticStr {
+	fn type_name() -> &'static str {
+		"String"
+	}
+
+	fn value_type() -> napi::ValueType {
+		napi::ValueType::String
+	}
+}
+
+impl ToNapiValue for StaticStr {
+	unsafe fn to_napi_value(env: sys::napi_env, val: Self) -> Result<sys::napi_value> {
+		// SAFETY: `env` is the live callback environment.
+		unsafe { ToNapiValue::to_napi_value(env, val.0) }
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
