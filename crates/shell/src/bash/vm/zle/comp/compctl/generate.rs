@@ -280,7 +280,24 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 		ctx.usage("no loaded module provides read for completion context");
 		return done(1);
 	}
-	let Some(c) = comp(ctx.vp).filter(|c| c.incompctlfunc).cloned() else {
+	let (l, n) = (ops.isset(b'l'), ops.isset(b'n'));
+	// What the options read, copied out before `ctx` is used again: the
+	// cursor, the line (-l), the word position, the words (neither).
+	let Some((cs, line, clwpos, words)) = comp(ctx.vp).filter(|c| c.incompctlfunc).map(|c| {
+		let t = &c.tricky;
+		let line = if l && !n {
+			c.line.bytes().to_vec()
+		} else {
+			Vec::new()
+		};
+		let words: Vec<BString> = if l || n {
+			Vec::new()
+		} else {
+			let clwnum = usize::try_from(t.clwnum).unwrap_or(0).min(t.clwords.len());
+			t.clwords[..clwnum].to_vec()
+		};
+		(c.line.cs, line, t.clwpos, words)
+	}) else {
 		ctx.usage("option valid only in functions called via compctl");
 		return done(1);
 	};
@@ -291,9 +308,9 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 	let set = |ctx: &mut Ctx<'_, '_>, failed: &mut bool, name: &[u8], val: &[u8]| {
 		super::super::computil::setsparam(ctx, failed, name, &unmetafy(val))
 	};
-	if ops.isset(b'l') {
-		if ops.isset(b'n') {
-			let n = format!("{}", c.line.cs + 1);
+	if l {
+		if n {
+			let n = format!("{}", cs + 1);
 			if e || big_e {
 				out.extend_from_slice(n.as_bytes());
 				out.push(b'\n');
@@ -304,7 +321,6 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 			}
 			return done(0);
 		}
-		let line = c.line.bytes().to_vec();
 		if e || big_e {
 			out.extend_from_slice(&unmetafy(&line));
 			out.push(b'\n');
@@ -315,9 +331,8 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 		}
 		return done(0);
 	}
-	let t = &c.tricky;
-	if ops.isset(b'n') {
-		let n = format!("{}", t.clwpos + 1);
+	if n {
+		let n = format!("{}", clwpos + 1);
 		if e || big_e {
 			out.extend_from_slice(n.as_bytes());
 			out.push(b'\n');
@@ -328,8 +343,7 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 		}
 		return done(0);
 	}
-	let clwnum = usize::try_from(t.clwnum).unwrap_or(0).min(t.clwords.len());
-	let words = &t.clwords[..clwnum];
+	let words = &words[..];
 	if ops.isset(b'A') && !e {
 		let vals = words.iter().map(|w| BString::from(unmetafy(w))).collect();
 		super::super::computil::setaparam(ctx, &mut failed, reply, vals)?;
