@@ -378,8 +378,8 @@ impl<'a, 'c> Ctx<'a, 'c> {
 	}
 
 	/// A variable as this vproc sees it.
-	pub fn var(&mut self, name: &[u8]) -> Result<Option<Var>, Need> {
-		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, name)?.cloned())
+	pub fn var(&mut self, name: &[u8]) -> Result<Option<&Var>, Need> {
+		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, name)?)
 	}
 
 	/// A variable's scalar value.
