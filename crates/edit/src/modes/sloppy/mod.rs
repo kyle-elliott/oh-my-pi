@@ -26,7 +26,7 @@ use crate::{
 };
 
 fn update_diff(read: &FileRead, after: &str, streaming: bool) -> DiffOutput {
-	generate_diff_string(&read.text, after, None, &BlockContextSource {
+	generate_diff_string(read.text(), after, None, &BlockContextSource {
 		path: Some(&read.resolved.display),
 		lang: None,
 		streaming,
@@ -48,7 +48,7 @@ fn staged_file(read: &FileRead, op: FileOp) -> StagedFile {
 	let mut file =
 		StagedFile::new(read.resolved.display.clone(), read.resolved.location.clone(), op);
 	file.before_raw = Some(read.raw.clone());
-	file.before.clone_from(&read.text);
+	read.text().clone_into(&mut file.before);
 	file
 }
 
@@ -56,7 +56,7 @@ fn stage_update(read: &FileRead, text: String) -> Result<StagedFile, EditError> 
 	let output = update_diff(read, &text, false);
 	let mut file = staged_file(read, FileOp::Update);
 	file.persisted = Some(read.persist(&text)?);
-	file.after = text;
+	file.after = Some(text);
 	file.diff = output.diff;
 	file.first_changed_line = output.first_changed_line;
 	Ok(file)
@@ -156,7 +156,7 @@ impl ModeEngine for SloppyEngine {
 					},
 				};
 				let mut notes = Vec::new();
-				match apply_sloppy(&read.text, &section.body, ApplyContext {
+				match apply_sloppy(read.text(), &section.body, ApplyContext {
 					path: &read.resolved.display,
 					notes: &mut notes,
 					store,
@@ -223,9 +223,9 @@ impl ModeEngine for SloppyEngine {
 			// A section that does not parse fails a single-file payload; in a
 			// multi-file one it is that file's rejection.
 			let applied = if multi_file {
-				apply_section(&read.text, &section.body, context)
+				apply_section(read.text(), &section.body, context)
 			} else {
-				apply_sloppy(&read.text, &section.body, context)?
+				apply_sloppy(read.text(), &section.body, context)?
 			};
 			let file = match applied {
 				Applied::Changed { text, rejected } => {
@@ -241,8 +241,9 @@ impl ModeEngine for SloppyEngine {
 					file
 				},
 				Applied::Unchanged(error) => {
+					// `staged_file` set `before` to the read text, which is also
+					// the unchanged `after`.
 					let mut file = staged_file(&read, FileOp::Noop);
-					file.after.clone_from(&read.text);
 					let message = error.to_string();
 					file
 						.after_preview

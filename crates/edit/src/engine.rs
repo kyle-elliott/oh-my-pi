@@ -158,8 +158,9 @@ pub struct StagedFile {
 	pub before_raw:         Option<String>,
 	/// LF-normalized, BOM-stripped pre-edit text (editable notebook text).
 	pub before:             String,
-	/// LF-normalized post-edit text. Equals `before` for `Noop`/`Delete`.
-	pub after:              String,
+	/// LF-normalized post-edit text; `None` when the op wrote none, so it
+	/// equals `before` (`Noop`/`Delete`). Read it through [`Self::after_text`].
+	pub after:              Option<String>,
 	/// Bytes to persist: BOM + original line endings restored; notebook JSON
 	/// serialized. `None` for `Delete`/`Noop`.
 	pub persisted:          Option<String>,
@@ -192,6 +193,11 @@ pub struct StagedFile {
 }
 
 impl StagedFile {
+	/// LF-normalized post-edit text: `before` when the op wrote none.
+	pub fn after_text(&self) -> &str {
+		self.after.as_deref().unwrap_or(&self.before)
+	}
+
 	/// Minimal staged update; callers fill in the optional fields.
 	pub fn new(display: impl Into<String>, location: impl Into<Location>, op: FileOp) -> Self {
 		Self {
@@ -202,7 +208,7 @@ impl StagedFile {
 			existed: true,
 			before_raw: None,
 			before: String::new(),
-			after: String::new(),
+			after: None,
 			persisted: None,
 			diff: String::new(),
 			preview_diff: None,

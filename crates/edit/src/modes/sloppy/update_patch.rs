@@ -199,7 +199,7 @@ pub(super) fn map_files<T>(
 			if updates.len() > 1 && !seen.insert(read.canonical.clone()) {
 				return Err(EditError::parse(format!("Repeated patch target: {}.", update.path)));
 			}
-			map(&read, update.apply(&read.text)?)
+			map(&read, update.apply(read.text())?)
 		})
 		.collect()
 }

@@ -133,7 +133,7 @@ impl ModeEngine for ReplaceEngine {
 			Err(error) => return vec![Self::preview_error(path, error.to_string())],
 		};
 		let display = read.resolved.display.clone();
-		let before = read.text.as_str();
+		let before = read.text();
 		// Owned only once a replacement lands.
 		let mut after: Option<String> = None;
 		for entry in entries {
@@ -198,7 +198,7 @@ impl ModeEngine for ReplaceEngine {
 		for entry in entries {
 			let old_string = entry.old_string.unwrap_or_default();
 			let new_string = entry.new_string.unwrap_or_default();
-			let current = after.as_deref().unwrap_or(&read.text);
+			let current = after.as_deref().unwrap_or_else(|| read.text());
 			after = Some(
 				self
 					.replace(
@@ -211,8 +211,8 @@ impl ModeEngine for ReplaceEngine {
 					.content,
 			);
 		}
-		let after = after.unwrap_or_else(|| read.text.clone());
-		if read.text == after {
+		let after = after.unwrap_or_else(|| read.text().to_owned());
+		if read.text() == after {
 			return Err(EditError::rejected(
 				Rejection::NoChange,
 				format!("Edits to {display} resulted in no changes being made."),
@@ -220,15 +220,15 @@ impl ModeEngine for ReplaceEngine {
 		}
 
 		let persisted = read.persist(&after)?;
-		let output = generate_diff_string(&read.text, &after, None, &BlockContextSource {
+		let output = generate_diff_string(read.text(), &after, None, &BlockContextSource {
 			path:      Some(&display),
 			lang:      None,
 			streaming: false,
 		});
 		let mut staged = StagedFile::new(display, read.resolved.location.clone(), FileOp::Update);
 		staged.before_raw = Some(read.raw.clone());
-		staged.before.clone_from(&read.text);
-		staged.after = after;
+		read.text().clone_into(&mut staged.before);
+		staged.after = Some(after);
 		staged.persisted = Some(persisted);
 		staged.diff = output.diff;
 		staged.first_changed_line = output.first_changed_line;

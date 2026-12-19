@@ -374,8 +374,11 @@ fn config_has_reftable(content: &str) -> bool {
 		if let Some(inner) = value.strip_circumfix('"', '"') {
 			value = inner.trim();
 		}
-		let value = value.to_ascii_lowercase();
-		if value == "reftable" || value.starts_with("reftable:") {
+		if value.eq_ignore_ascii_case("reftable")
+			|| value
+				.get(..9)
+				.is_some_and(|prefix| prefix.eq_ignore_ascii_case("reftable:"))
+		{
 			return true;
 		}
 	}

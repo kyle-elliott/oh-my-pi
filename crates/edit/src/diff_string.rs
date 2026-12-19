@@ -1,6 +1,6 @@
 //! Model-facing diff rendering and unified-diff hunk parsing.
 
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 
 use omp_ast::block::{EnclosingBoundaryOptions, LineRange, enclosing_block_boundaries};
 use omp_diff::HunkLine;
@@ -329,7 +329,7 @@ impl<'a> LineDiff<'a> {
 					let mut leading_skip = 0;
 					let mut middle_skip = 0;
 					let mut trailing_skip = 0;
-					let lines_to_show;
+					let lines_to_show: Cow<'_, [&str]>;
 
 					if last_was_change && next_part_is_change {
 						if raw.len() > context_lines * 2 {
@@ -338,16 +338,17 @@ impl<'a> LineDiff<'a> {
 								.iter()
 								.chain(&raw[raw.len() - context_lines..])
 								.copied()
-								.collect::<Vec<_>>();
+								.collect::<Vec<_>>()
+								.into();
 						} else {
-							lines_to_show = raw.to_vec();
+							lines_to_show = Cow::Borrowed(raw);
 						}
 					} else if next_part_is_change {
 						leading_skip = raw.len().saturating_sub(context_lines);
-						lines_to_show = raw[leading_skip..].to_vec();
+						lines_to_show = Cow::Borrowed(&raw[leading_skip..]);
 					} else {
 						trailing_skip = raw.len().saturating_sub(context_lines);
-						lines_to_show = raw[..raw.len().min(context_lines)].to_vec();
+						lines_to_show = Cow::Borrowed(&raw[..raw.len().min(context_lines)]);
 					}
 
 					old_line_number += u32::try_from(leading_skip).unwrap_or(u32::MAX);

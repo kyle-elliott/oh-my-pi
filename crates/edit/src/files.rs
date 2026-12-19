@@ -16,6 +16,7 @@
 //! the answer: the engine itself never walks.
 
 use std::{
+	borrow::Cow,
 	collections::HashMap,
 	fs::FileType,
 	path::{Path, PathBuf},
@@ -41,12 +42,22 @@ pub struct FileRead {
 	pub raw:         String,
 	pub bom:         &'static str,
 	pub ending:      LineEnding,
-	/// LF-normalized, BOM-stripped editable text (notebook cell projection).
-	pub text:        String,
+	/// The editable text when it differs from the raw body after the BOM
+	/// (CRLF line endings, notebook cell projection); `None` when that body
+	/// already is it. Read it through [`Self::text`].
+	pub(crate) lf:   Option<String>,
 	pub is_notebook: bool,
 }
 
 impl FileRead {
+	/// LF-normalized, BOM-stripped editable text (notebook cell projection).
+	pub fn text(&self) -> &str {
+		self
+			.lf
+			.as_deref()
+			.unwrap_or_else(|| &self.raw[self.bom.len()..])
+	}
+
 	/// Encode LF-normalized post-edit text back to the bytes this file
 	/// persists with: BOM and line endings restored, notebooks re-serialized.
 	pub fn persist(&self, after_lf: &str) -> EditResult<String> {
@@ -262,13 +273,25 @@ impl FileCache {
 			valid_up_to: err.utf8_error().valid_up_to(),
 		})?;
 		let is_notebook = notebook::is_notebook_path(path);
-		let (bom, text) = if is_notebook {
+		let (bom, lf) = if is_notebook {
 			let editable = notebook::notebook_to_editable_text(&raw, &resolved.display)
 				.map_err(|err| EditError::apply(err.to_string()))?;
-			("", normalize_to_lf(&editable).into_owned())
+			let editable = if let Cow::Owned(lf) = normalize_to_lf(&editable) {
+				lf
+			} else {
+				editable
+			};
+			("", Some(editable))
 		} else {
 			let (bom, body) = strip_bom(&raw);
-			(bom, normalize_to_lf(body).into_owned())
+			(
+				bom,
+				if let Cow::Owned(lf) = normalize_to_lf(body) {
+					Some(lf)
+				} else {
+					None
+				},
+			)
 		};
 		let ending = if is_notebook {
 			LineEnding::Lf
@@ -281,7 +304,7 @@ impl FileCache {
 			raw,
 			bom,
 			ending,
-			text,
+			lf,
 			is_notebook,
 		});
 		self

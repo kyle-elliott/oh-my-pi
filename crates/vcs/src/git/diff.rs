@@ -1,6 +1,7 @@
 //! Git-compatible patch generation.
 
 use std::{
+	borrow::Cow,
 	fmt::{NumBuffer, Write as _},
 	io::Write as _,
 	path::Path,
@@ -927,11 +928,12 @@ fn render_changes(
 						} else {
 							format!("{input_limit} B")
 						};
-					let display_path = if change.new_path.bytes().any(|b| b < 0x20 || b == 0x7f) {
-						format!("\"{}\"", change.new_path.escape_default())
-					} else {
-						change.new_path.clone()
-					};
+					let display_path: Cow<'_, str> =
+						if change.new_path.bytes().any(|b| b < 0x20 || b == 0x7f) {
+							Cow::Owned(format!("\"{}\"", change.new_path.escape_default()))
+						} else {
+							Cow::Borrowed(&change.new_path)
+						};
 					let _ = writeln!(
 						text,
 						"File {display_path} exceeds input diff limit ({limit_label}); skipped"
@@ -1186,12 +1188,10 @@ fn append_metadata(out: &mut String, change: &FileChange, similarity: Option<u8>
 	// mode-only change). `git apply` rejects a binary patch without that line,
 	// and the applier compares it with the blob it is about to replace.
 	if change.old_id != change.new_id || full_ids {
-		let old = display_id(change.old_id, full_ids);
-		let new = display_id(change.new_id, full_ids);
 		out.push_str("index ");
-		out.push_str(&old);
+		push_display_id(out, change.old_id, full_ids);
 		out.push_str("..");
-		out.push_str(&new);
+		push_display_id(out, change.new_id, full_ids);
 		if let (true, Some(mode)) = (change.old_mode == change.new_mode, change.old_mode) {
 			let _ = write!(out, " {:06o}", mode.value());
 		}
@@ -1847,17 +1847,16 @@ fn path_string(path: &BStr) -> String {
 	String::from_utf8_lossy(path).into_owned()
 }
 
-fn display_id(id: gix::ObjectId, full: bool) -> String {
+/// Append `id` as an `index` line shows it: abbreviated to 7 digits unless
+/// `full`, all zeros for the null id.
+fn push_display_id(out: &mut String, id: gix::ObjectId, full: bool) {
 	if id.is_null() {
-		if full {
-			"0".repeat(id.kind().len_in_hex())
-		} else {
-			"0000000".to_owned()
-		}
+		let len = if full { id.kind().len_in_hex() } else { 7 };
+		out.extend(std::iter::repeat_n('0', len));
 	} else if full {
-		id.to_string()
+		let _ = write!(out, "{id}");
 	} else {
-		id.to_string().chars().take(7).collect()
+		let _ = write!(out, "{}", id.to_hex_with_len(7));
 	}
 }
 

@@ -180,9 +180,11 @@ fn inspect_input(input: &str) -> Inspection {
 		for section in patch.sections {
 			if let Ok(Some(op)) = section.file_op() {
 				match op {
-					FileOp::Rem => file_ops.push(FileOpIntent::Delete { path: section.path.clone() }),
-					FileOp::Move { dest } => file_ops
-						.push(FileOpIntent::Move { from: section.path.clone(), to: dest.clone() }),
+					FileOp::Rem => file_ops.push(FileOpIntent::Delete { path: section.path }),
+					FileOp::Move { dest } => {
+						let to = dest.clone();
+						file_ops.push(FileOpIntent::Move { from: section.path, to });
+					},
 				}
 			}
 		}

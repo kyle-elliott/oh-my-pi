@@ -937,7 +937,7 @@ impl RewriteJob {
 	async fn step(
 		&self,
 		candidate: &Candidate,
-		language: Result<SupportLang, String>,
+		language: Result<SupportLang, anyhow::Error>,
 		warnings: &mut Vec<String>,
 	) -> Result<Step, Error> {
 		let language = match language {
@@ -1063,7 +1063,8 @@ pub fn rewrite_source(
 /// A candidate with its language, or why it has none.
 struct Resolved {
 	candidate: Candidate,
-	language:  Result<SupportLang, String>,
+	/// Why the language is unknown; rendered only into warnings.
+	language:  Result<SupportLang, anyhow::Error>,
 }
 
 /// Candidates with their languages, the distinct languages to compile
@@ -1097,7 +1098,7 @@ fn resolve(candidates: Vec<Candidate>, lang: Option<&str>) -> Prepared {
 					.or_insert(language);
 				files.push(Resolved { candidate, language: Ok(language) });
 			},
-			Err(err) => files.push(Resolved { candidate, language: Err(err.to_string()) }),
+			Err(err) => files.push(Resolved { candidate, language: Err(err) }),
 		}
 	}
 	Prepared { files, languages, missing_grammars }

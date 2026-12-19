@@ -1,6 +1,6 @@
 //! `ast-grep --debug-query` dumps of a query's syntax tree.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use ast_grep_core::{Language, tree_sitter::LanguageExt};
 use tree_sitter::{Node, TreeCursor};
@@ -83,10 +83,10 @@ fn dump_pattern_node(
 	}
 	let text = node.utf8_text(source).unwrap_or_default();
 	let (expando, meta) = (lang.expando_char(), lang.meta_var_char());
-	let text = if expando == meta {
-		text.to_owned()
+	let text: Cow<'_, str> = if expando == meta {
+		Cow::Borrowed(text)
 	} else {
-		text.replace(expando, &meta.to_string())
+		Cow::Owned(text.replace(expando, meta.encode_utf8(&mut [0; 4])))
 	};
 	out.push_str(&"  ".repeat(depth));
 	if lang.extract_meta_var(&text).is_some() {

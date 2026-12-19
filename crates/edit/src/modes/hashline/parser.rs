@@ -1,6 +1,7 @@
 //! Token-driven parser for hashline section bodies.
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, HashMap, HashSet},
 	fmt,
 };
@@ -121,7 +122,10 @@ impl fmt::Display for ParseFailure {
 }
 impl From<ParseFailure> for EditError {
 	fn from(value: ParseFailure) -> Self {
-		Self::parse(value.to_string())
+		match value {
+			ParseFailure::InvalidAbsoluteRange(error) => Self::parse(error.message()),
+			ParseFailure::Other(message) => Self::parse(message),
+		}
 	}
 }
 
@@ -686,7 +690,10 @@ impl Executor {
 				.find(|line| owner.contains_key(line))
 				.copied()
 				.unwrap_or(0);
-			let prior = previous.map_or_else(|| "an earlier line".into(), |line| line.to_string());
+			let prior: &dyn fmt::Display = match &previous {
+				Some(line) => line,
+				None => &"an earlier line",
+			};
 			return fail_at(
 				line_num,
 				&format!(
@@ -808,8 +815,8 @@ fn contamination_message(text: &str) -> Option<String> {
 		.iter()
 		.any(|prefix| trimmed.starts_with(prefix))
 	{
-		let preview = if trimmed.chars().count() > 48 {
-			format!("{}…", trimmed.chars().take(48).collect::<String>())
+		let preview: Cow<'_, str> = if trimmed.chars().count() > 48 {
+			format!("{}…", trimmed.chars().take(48).collect::<String>()).into()
 		} else {
 			trimmed.into()
 		};
@@ -828,8 +835,8 @@ fn contamination_message(text: &str) -> Option<String> {
 					.to_string(),
 			);
 		}
-		let preview = if trimmed.chars().count() > 48 {
-			format!("{}…", trimmed.chars().take(48).collect::<String>())
+		let preview: Cow<'_, str> = if trimmed.chars().count() > 48 {
+			format!("{}…", trimmed.chars().take(48).collect::<String>()).into()
 		} else {
 			trimmed.into()
 		};

@@ -1,7 +1,7 @@
 //! `patch` mode: JSON `edits[]` of `{op, rename?, diff?}` hunks against one
 //! path. Port of `packages/coding-agent/src/edit/modes/patch.ts`.
 
-use std::{cell::OnceCell, collections::HashSet, fmt::Write, sync::Arc};
+use std::{borrow::Cow, cell::OnceCell, collections::HashSet, fmt::Write, sync::Arc};
 
 use crate::{
 	diff_string::{
@@ -534,16 +534,16 @@ fn sequence_preview(lines: &[&str], index: usize) -> String {
 		.iter()
 		.enumerate()
 		.map(|(offset, line)| {
-			let truncated = if line.chars().count() > MATCH_PREVIEW_MAX_LEN {
-				format!(
+			let truncated: Cow<'_, str> = if line.chars().count() > MATCH_PREVIEW_MAX_LEN {
+				Cow::Owned(format!(
 					"{}…",
 					line
 						.chars()
 						.take(MATCH_PREVIEW_MAX_LEN - 1)
 						.collect::<String>()
-				)
+				))
 			} else {
-				(*line).to_owned()
+				Cow::Borrowed(line)
 			};
 			format!("  {} | {truncated}", start + offset + 1)
 		})
@@ -1486,7 +1486,9 @@ fn stage_from_parts(
 	move_to: Option<Resolved>,
 	use_new_encoding: bool,
 ) -> Result<StagedFile, EditError> {
-	let before = read.as_ref().map_or_default(|value| value.text.clone());
+	let before = read
+		.as_ref()
+		.map_or_default(|value| value.text().to_owned());
 	let comparison_after = after.as_deref().unwrap_or("");
 	let source_path = move_to
 		.as_ref()
@@ -1500,7 +1502,7 @@ fn stage_from_parts(
 	let op = engine_op(input.op);
 	let persisted = match after.as_deref() {
 		Some(text) if use_new_encoding || read.is_none() => Some(persist_new(&resolved, text)?),
-		Some(text) if move_to.is_some() && read.as_ref().is_some_and(|read| read.text == text) => {
+		Some(text) if move_to.is_some() && read.as_ref().is_some_and(|read| read.text() == text) => {
 			Some(read.as_ref().unwrap().raw.clone())
 		},
 		Some(text) => Some(read.as_ref().unwrap().persist(text)?),
@@ -1511,7 +1513,7 @@ fn stage_from_parts(
 	staged.existed = read.is_some();
 	staged.before_raw = read.as_ref().map(|value| value.raw.clone());
 	staged.before = before;
-	staged.after = after.unwrap_or_else(|| staged.before.clone());
+	staged.after = after;
 	staged.persisted = persisted;
 	staged.diff = unified.diff;
 	staged.preview_diff = Some(preview.diff);
@@ -1628,7 +1630,7 @@ fn apply_entry(
 				&& move_to.is_some()
 				&& js_trim(diff).is_empty()
 			{
-				(read.text.clone(), Vec::new())
+				(read.text().to_owned(), Vec::new())
 			} else {
 				let hunks = if input.first_match {
 					parse_apply_patch_hunks(diff)?
@@ -1638,7 +1640,7 @@ fn apply_entry(
 				if hunks.is_empty() {
 					return Err(EditError::apply("Diff contains no hunks"));
 				}
-				apply_hunks(&read.text, input.path, &hunks, threshold, allow_fuzzy, input.first_match)?
+				apply_hunks(read.text(), input.path, &hunks, threshold, allow_fuzzy, input.first_match)?
 			};
 			Ok(AppliedEntry {
 				resolved: read.resolved.clone(),
@@ -1718,7 +1720,7 @@ fn preview_entry(
 			},
 		}
 	}
-	let before = entry.read.as_ref().map_or("", |read| read.text.as_str());
+	let before = entry.read.as_ref().map_or("", |read| read.text());
 	let source_path = entry
 		.move_to
 		.as_ref()
@@ -1831,7 +1833,9 @@ impl ModeEngine for PatchEngine {
 			Err(err) if err.is_invalid_utf8() && !needs_content => (None, true),
 			Err(err) => return Err(err),
 		};
-		let initial_before = initial.as_ref().map_or_default(|read| read.text.clone());
+		let initial_before = initial
+			.as_ref()
+			.map_or_default(|read| read.text().to_owned());
 		let mut current = initial_before;
 		let mut exists = initially_existed;
 		let mut final_op = FileOp::Update;

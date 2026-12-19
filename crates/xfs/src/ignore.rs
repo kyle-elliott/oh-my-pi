@@ -599,7 +599,13 @@ impl Ignorer {
 		sources: Sources,
 	) -> (Self, Option<Arc<Frame>>) {
 		let mut buf = Vec::new();
-		let cwd = std::env::current_dir().map_or_default(|cwd| match_spelling(&cwd).into_owned());
+		let cwd = std::env::current_dir().map_or_default(|cwd| {
+			if let Cow::Owned(spelled) = match_spelling(&cwd) {
+				spelled
+			} else {
+				cwd.into_os_string().into_encoded_bytes()
+			}
+		});
 		let root_spelling = match_spelling(root).into_owned();
 		let global = if sources.vcs {
 			global_excludes(session, &mut buf).await

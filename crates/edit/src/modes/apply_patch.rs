@@ -3,6 +3,7 @@
 //! `modes/apply-patch.ts`.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	sync::Arc,
 };
@@ -394,12 +395,26 @@ impl FileSource for VirtualFiles<'_> {
 				} else {
 					detect_line_ending(body)
 				};
-				let (bom, text) = if is_notebook {
+				let (bom, lf) = if is_notebook {
 					let text = notebook_to_editable_text(&raw, &resolved.display)
 						.map_err(|error| EditError::apply(error.to_string()))?;
-					("", normalize_to_lf(&text).into_owned())
+					// A notebook's editable text is already LF unless a cell
+					// carries CR: keep the owned text then.
+					let text = if let Cow::Owned(lf) = normalize_to_lf(&text) {
+						lf
+					} else {
+						text
+					};
+					("", Some(text))
 				} else {
-					(bom, normalize_to_lf(body).into_owned())
+					(
+						bom,
+						if let Cow::Owned(lf) = normalize_to_lf(body) {
+							Some(lf)
+						} else {
+							None
+						},
+					)
 				};
 				Arc::new(FileRead {
 					resolved: resolved.clone(),
@@ -407,7 +422,7 @@ impl FileSource for VirtualFiles<'_> {
 					raw,
 					bom,
 					ending,
-					text,
+					lf,
 					is_notebook,
 				})
 			},
@@ -575,11 +590,16 @@ fn inspect_entries(input: &str) -> (Vec<String>, Vec<(String, String)>, Vec<File
 					.or_insert(added);
 			}
 		}
-		if entry.op == Operation::Delete {
-			file_ops.push(FileOpIntent::Delete { path: entry.path.clone() });
-		}
-		if let Some(rename) = entry.rename {
-			file_ops.push(FileOpIntent::Move { from: entry.path, to: rename });
+		let delete = entry.op == Operation::Delete;
+		match entry.rename {
+			Some(to) => {
+				if delete {
+					file_ops.push(FileOpIntent::Delete { path: entry.path.clone() });
+				}
+				file_ops.push(FileOpIntent::Move { from: entry.path, to });
+			},
+			None if delete => file_ops.push(FileOpIntent::Delete { path: entry.path }),
+			None => {},
 		}
 	}
 	let matcher_entries = order

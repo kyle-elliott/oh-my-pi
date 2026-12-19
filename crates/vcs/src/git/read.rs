@@ -108,9 +108,11 @@ impl GitRepo {
 	/// (honoring `core.abbrev`), as `git rev-parse --short` does.
 	pub fn short_id(&self, rev: &str) -> Result<String> {
 		if self.is_reftable() {
-			return Ok(cli_text(self.root(), &["rev-parse", "--short", rev])?
-				.trim()
-				.to_owned());
+			let mut id = cli_text(self.root(), &["rev-parse", "--short", rev])?;
+			id.truncate(id.trim_end().len());
+			let lead = id.len() - id.trim_start().len();
+			id.drain(..lead);
+			return Ok(id);
 		}
 		let repo = self.gix()?;
 		let id = repo
@@ -563,9 +565,10 @@ impl GitRepo {
 			return Ok(None);
 		};
 		let remote = remote.map_err(|err| Error::backend("git remote", err))?;
-		Ok(remote
-			.url(gix::remote::Direction::Fetch)
-			.map(|url| url.to_bstring().to_str_lossy().into_owned()))
+		Ok(remote.url(gix::remote::Direction::Fetch).map(|url| {
+			String::from_utf8(url.to_bstring().into())
+				.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+		}))
 	}
 
 	/// List the primary and linked worktrees.
@@ -604,10 +607,10 @@ impl GitRepo {
 			let Ok(pointer) = std::fs::read_to_string(dir.join("gitdir")) else {
 				continue;
 			};
-			let dotgit = PathBuf::from(pointer.trim());
-			let Some(root) = dotgit.parent().map(Path::to_owned) else {
+			let mut root = PathBuf::from(pointer.trim());
+			if !root.pop() {
 				continue;
-			};
+			}
 			let head = parse_head_with_refs(&dir.join("HEAD"), &self.info().common_dir)?;
 			out.push(entry_from_head(root, &head));
 		}
@@ -793,6 +796,8 @@ impl GitRepo {
 			.map(|p| p.trim_matches('/'))
 			.filter(|p| !p.is_empty());
 		let mut out = Vec::new();
+		// Lowercased message, reused across the walk for ASCII messages.
+		let mut lowered = String::new();
 		for item in walk {
 			if cancel.is_cancelled() {
 				return Err(Error::Canceled);
@@ -805,9 +810,15 @@ impl GitRepo {
 				let message = commit
 					.message_raw()
 					.map_err(|err| Error::backend("git log", err))?
-					.to_str_lossy()
-					.to_lowercase();
-				if !message.contains(needle) {
+					.to_str_lossy();
+				if message.is_ascii() {
+					lowered.clear();
+					lowered.push_str(&message);
+					lowered.make_ascii_lowercase();
+				} else {
+					lowered = message.to_lowercase();
+				}
+				if !lowered.contains(needle.as_str()) {
 					continue;
 				}
 			}
@@ -906,7 +917,7 @@ impl GitRepo {
 		if self.is_reftable() {
 			// `git merge-base` exits 1 for unrelated histories but 128 for fatal
 			// failures (missing ref, corrupt object); only the former is `None`.
-			let args = ["merge-base".to_owned(), a.to_owned(), b.to_owned()];
+			let args = ["merge-base", a, b];
 			let out = super::cli::run_sync(self.root(), &args, super::cli::SYNC_TIMEOUT)?;
 			return match out.exit_code {
 				0 => Ok(nonempty(out.stdout.trim())),
@@ -1195,21 +1206,22 @@ impl GitRepo {
 
 	/// List checked-out submodule paths recursively.
 	pub fn submodule_paths(&self) -> Result<Vec<String>> {
-		let mut out = Vec::new();
-		let mut queue = VecDeque::from([(self.root().to_owned(), String::new())]);
+		let mut out: Vec<String> = Vec::new();
+		// Each queued checkout carries the index of its own path in `out`,
+		// which prefixes its submodules.
+		let mut queue = VecDeque::from([(self.root().to_owned(), None)]);
 		while let Some((root, prefix)) = queue.pop_front() {
 			for path in parse_gitmodules(&root.join(".gitmodules")) {
 				let full = root.join(&path);
 				if !full.join(".git").exists() {
 					continue;
 				}
-				let joined = if prefix.is_empty() {
-					path
-				} else {
-					format!("{prefix}/{path}")
+				let joined = match prefix {
+					None => path,
+					Some(index) => format!("{}/{path}", out[index]),
 				};
-				out.push(joined.clone());
-				queue.push_back((full, joined));
+				queue.push_back((full, Some(out.len())));
+				out.push(joined);
 			}
 		}
 		Ok(out)
@@ -1827,11 +1839,11 @@ fn commit_subject(commit: &gix::Commit<'_>) -> gix::Result<String> {
 		.trim_end_matches('\n')
 		.to_owned())
 }
-fn tree_entry_id(tree: &gix::Tree<'_>, path: &str) -> Result<Option<String>> {
+fn tree_entry_id(tree: &gix::Tree<'_>, path: &str) -> Result<Option<gix::ObjectId>> {
 	Ok(tree
 		.lookup_entry_by_path(path)
 		.map_err(|e| Error::backend("git rev-list", e))?
-		.map(|e| e.id().detach().to_string()))
+		.map(|e| e.object_id()))
 }
 fn tree_entry_id_and_mode(
 	tree: &gix::Tree<'_>,

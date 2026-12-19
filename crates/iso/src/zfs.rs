@@ -64,6 +64,7 @@ impl IsolationBackend for ZfsBackend {
 #[cfg(unix)]
 mod imp {
 	use std::{
+		borrow::Cow,
 		fs, io,
 		path::Path,
 		process::{Command, Output},
@@ -155,11 +156,12 @@ mod imp {
 	}
 
 	pub fn stop(merged: &Path) -> IsoResult<()> {
-		let merged = std::path::absolute(merged).unwrap_or_else(|_| merged.to_path_buf());
+		let absolute = std::path::absolute(merged);
+		let merged = absolute.as_deref().unwrap_or(merged);
 		if !merged.exists() {
 			return Ok(());
 		}
-		match dataset_for_mountpoint(&merged)? {
+		match dataset_for_mountpoint(merged)? {
 			Some(dataset) => {
 				let origin = zfs_get_value("origin", &dataset)?;
 				if !is_own_clone(&dataset, &origin) {
@@ -172,7 +174,7 @@ mod imp {
 				run_zfs_other(["destroy", origin.as_str()])?;
 				Ok(())
 			},
-			None => match fs::remove_dir_all(&merged) {
+			None => match fs::remove_dir_all(merged) {
 				Ok(()) => Ok(()),
 				Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
 				Err(err) => Err(IsoError::other(format!(
@@ -283,16 +285,16 @@ mod imp {
 	}
 
 	fn stderr_is_unavailable(stderr: &str) -> bool {
-		let stderr = stderr.to_ascii_lowercase();
-		stderr.contains("dataset does not exist")
-			|| stderr.contains("no datasets available")
-			|| stderr.contains("not a zfs filesystem")
-			|| stderr.contains("not a zfs file system")
-			|| stderr.contains("operation not supported")
-			|| stderr.contains("not supported")
-			|| stderr.contains("no such pool")
-			|| stderr.contains("modules are not loaded")
-			|| stderr.contains("failed to initialize libzfs")
+		let has = |needle| xutf::find_ignore_ascii_case_str(stderr, needle).is_some();
+		has("dataset does not exist")
+			|| has("no datasets available")
+			|| has("not a zfs filesystem")
+			|| has("not a zfs file system")
+			|| has("operation not supported")
+			|| has("not supported")
+			|| has("no such pool")
+			|| has("modules are not loaded")
+			|| has("failed to initialize libzfs")
 	}
 
 	fn sibling_dataset(source: &str, child: &str) -> String {
@@ -303,8 +305,8 @@ mod imp {
 	}
 
 	fn dataset_suffix(path: &Path) -> String {
-		let normalized =
-			normalize_path(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+		let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+		let normalized = normalize_path(&absolute);
 		let bytes = normalized.as_bytes();
 		let a = fnv1a64(bytes, 0xcbf29ce484222325);
 		let b = fnv1a64(bytes, 0x84222325cbf29ce4 ^ bytes.len() as u64);
@@ -341,8 +343,14 @@ mod imp {
 		is_own_name(name) && is_own_snapshot(origin)
 	}
 
-	fn normalize_path(path: &Path) -> String {
-		path.to_string_lossy().trim_end_matches('/').to_owned()
+	fn normalize_path(path: &Path) -> Cow<'_, str> {
+		match path.to_string_lossy() {
+			Cow::Borrowed(text) => Cow::Borrowed(text.trim_end_matches('/')),
+			Cow::Owned(mut text) => {
+				text.truncate(text.trim_end_matches('/').len());
+				Cow::Owned(text)
+			},
+		}
 	}
 
 	fn trim_stdout(output: &Output) -> &str {

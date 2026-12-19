@@ -20,6 +20,7 @@ use std::os::fd::AsRawFd as AsRawPipe;
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle as AsRawPipe;
 use std::{
+	borrow::Borrow,
 	ffi::OsStr,
 	path::Path,
 	process::Stdio,
@@ -103,7 +104,7 @@ pub(crate) struct CliOutput {
 
 impl CliOutput {
 	/// Convert a non-zero exit into [`Error::Cli`].
-	pub fn into_checked(self, args: &[String]) -> Result<Self> {
+	pub fn into_checked<S: Borrow<str>>(self, args: &[S]) -> Result<Self> {
 		if self.exit_code == 0 {
 			return Ok(self);
 		}
@@ -137,19 +138,19 @@ pub(crate) struct RunOptions {
 /// whole-worktree status on a large repo polled by every open session is far
 /// cheaper with both. Writes pin both off so a transient subprocess never
 /// mutates fsmonitor/untracked-cache state in the index.
-fn hardened_args(args: &[String], read_only: bool) -> Vec<String> {
+fn hardened_args<S: Borrow<str>>(args: &[S], read_only: bool) -> Vec<&str> {
 	let mut out = Vec::with_capacity(args.len() + 4);
 	if read_only {
-		if !args.iter().any(|arg| arg == "--no-optional-locks") {
-			out.push("--no-optional-locks".to_owned());
+		if !args.iter().any(|arg| arg.borrow() == "--no-optional-locks") {
+			out.push("--no-optional-locks");
 		}
 	} else {
 		for pin in ["core.fsmonitor=false", "core.untrackedCache=false"] {
-			out.push("-c".to_owned());
-			out.push(pin.to_owned());
+			out.push("-c");
+			out.push(pin);
 		}
 	}
-	out.extend(args.iter().cloned());
+	out.extend(args.iter().map(Borrow::borrow));
 	out
 }
 
@@ -209,7 +210,7 @@ fn apply_env(cmd: &mut impl EnvSink) {
 		cmd.unset(stripped);
 	}
 	if let Some(lc_all) = std::env::var_os("LC_ALL") {
-		let lc_all = lc_all.to_string_lossy().into_owned();
+		let lc_all = lc_all.to_string_lossy();
 		if is_utf8_locale(&lc_all) {
 			cmd.set("LC_CTYPE", &lc_all);
 		}
@@ -225,14 +226,19 @@ fn apply_env(cmd: &mut impl EnvSink) {
 
 /// Loose match for a UTF-8 character locale (`en_US.UTF-8`, `C.utf8`, …).
 fn is_utf8_locale(value: &str) -> bool {
-	let lower = value.to_ascii_lowercase();
-	["utf-8", "utf8"].iter().any(|needle| {
-		lower
-			.split(['.', '_', '-', '@'])
-			.any(|part| part == *needle)
-			|| lower.ends_with(needle)
-			|| lower.contains(&format!(".{needle}"))
-	})
+	let bytes = value.as_bytes();
+	[("utf-8", ".utf-8"), ("utf8", ".utf8")]
+		.iter()
+		.any(|(needle, dotted)| {
+			value
+				.split(['.', '_', '-', '@'])
+				.any(|part| part.eq_ignore_ascii_case(needle))
+				|| bytes
+					.len()
+					.checked_sub(needle.len())
+					.is_some_and(|start| bytes[start..].eq_ignore_ascii_case(needle.as_bytes()))
+				|| xutf::find_ignore_ascii_case_str(value, dotted).is_some()
+		})
 }
 
 /// Start `cmd` in a new session with no controlling terminal, the embedded
@@ -387,7 +393,11 @@ pub(crate) fn prefers_in_process(err: &Error) -> bool {
 /// [`SYNC_TIMEOUT`] so a stalled git cannot freeze the UI. Stdout/stderr are
 /// drained concurrently with capped retention, so output larger than the OS
 /// pipe buffer can never stall the child into a spurious timeout.
-pub(crate) fn run_sync(cwd: &Path, args: &[String], timeout: Duration) -> Result<CliOutput> {
+pub(crate) fn run_sync<S: Borrow<str>>(
+	cwd: &Path,
+	args: &[S],
+	timeout: Duration,
+) -> Result<CliOutput> {
 	run_sync_capped(cwd, args, timeout, OUTPUT_LIMIT_BYTES)
 }
 
@@ -414,9 +424,9 @@ pub(crate) fn run_sync_write(
 /// than a constant read inside the reader threads so a test can exercise the
 /// truncation contract on one call without lowering the limit for every other
 /// invocation in the process.
-pub(crate) fn run_sync_capped(
+pub(crate) fn run_sync_capped<S: Borrow<str>>(
 	cwd: &Path,
-	args: &[String],
+	args: &[S],
 	timeout: Duration,
 	limit: usize,
 ) -> Result<CliOutput> {
@@ -424,9 +434,9 @@ pub(crate) fn run_sync_capped(
 }
 
 /// Shared synchronous runner: read-only when `write` is `None`.
-fn run_sync_impl(
+fn run_sync_impl<S: Borrow<str>>(
 	cwd: &Path,
-	args: &[String],
+	args: &[S],
 	timeout: Duration,
 	limit: usize,
 	write: Option<&SyncWrite<'_>>,
@@ -481,7 +491,7 @@ fn run_sync_impl(
 
 /// Deadline loop and output collection for [`run_sync_impl`].
 fn wait_sync(
-	argv: &[String],
+	argv: &[&str],
 	mut child: std::process::Child,
 	stdout: Option<SyncReader>,
 	stderr: Option<SyncReader>,
@@ -738,10 +748,8 @@ pub async fn clone(
 	cancel: Option<CancellationToken>,
 ) -> Result<()> {
 	let absolute = std::path::absolute(target_dir)?;
-	let parent = absolute
-		.parent()
-		.map_or_else(|| absolute.clone(), Path::to_owned);
-	tokio::fs::create_dir_all(&parent).await?;
+	let parent = absolute.parent().unwrap_or(&absolute);
+	tokio::fs::create_dir_all(parent).await?;
 
 	let shallow = options.sha.is_none();
 	let mut args = vec!["clone".to_owned()];
@@ -764,7 +772,7 @@ pub async fn clone(
 		cancel: cancel.clone(),
 		..RunOptions::default()
 	};
-	let outcome = run_checked(&parent, &args, &run_options).await;
+	let outcome = run_checked(parent, &args, &run_options).await;
 	if let Err(err) = outcome {
 		let _ = tokio::fs::remove_dir_all(&absolute).await;
 		return Err(err);
@@ -858,8 +866,14 @@ mod tests {
 			let stderr = spawn_sync_reader("git-cli-stderr", child.stderr.take(), OUTPUT_LIMIT_BYTES)
 				.expect("stderr reader");
 			captures.extend([Arc::clone(&stdout.output), Arc::clone(&stderr.output)]);
-			let out = wait_sync(&args, child, Some(stdout), Some(stderr), SYNC_TIMEOUT)
-				.expect("wait for alias");
+			let out = wait_sync(
+				&args.each_ref().map(String::as_str),
+				child,
+				Some(stdout),
+				Some(stderr),
+				SYNC_TIMEOUT,
+			)
+			.expect("wait for alias");
 			assert_eq!(out.exit_code, 0, "alias failed: {out:?}");
 			assert_eq!(out.stdout, "out\n");
 			assert_eq!(out.stderr, "err\n");

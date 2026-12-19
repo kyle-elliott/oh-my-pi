@@ -16,6 +16,7 @@
 //! (for `Added`/`Modified`) or `lower` (for `Removed`).
 
 use std::{
+	borrow::Cow,
 	collections::BTreeMap,
 	fs::Metadata,
 	path::{Path, PathBuf},
@@ -149,14 +150,11 @@ const fn git_null_path() -> &'static str {
 
 /// Format a failed `git` invocation, rendering a signal death as `exit ?`.
 fn git_failure(args: &[&str], output: &std::process::Output) -> IsoError {
-	command_failed(
-		format_args!("git {}", args.join(" ")),
-		output
-			.status
-			.code()
-			.map_or_else(|| "?".into(), |c| c.to_string()),
-		&output.stderr,
-	)
+	let what = format_args!("git {}", args.join(" "));
+	match output.status.code() {
+		Some(code) => command_failed(what, code, &output.stderr),
+		None => command_failed(what, "?", &output.stderr),
+	}
 }
 
 async fn git_run(cwd: &Path, args: &[&str]) -> IsoResult<Vec<u8>> {
@@ -397,7 +395,11 @@ fn read_entry(path: &Path) -> IsoResult<(bool, Vec<u8>)> {
 	{
 		let target = std::fs::read_link(path)
 			.map_err(|err| IsoError::other(format!("readlink {}: {err}", path.display())))?;
-		return Ok((true, target.to_string_lossy().into_owned().into_bytes()));
+		let target = match target.into_os_string().into_string() {
+			Ok(target) => target.into_bytes(),
+			Err(target) => target.to_string_lossy().into_owned().into_bytes(),
+		};
+		return Ok((true, target));
 	}
 	let bytes = std::fs::read(path)
 		.map_err(|err| IsoError::other(format!("read {}: {err}", path.display())))?;
@@ -414,10 +416,12 @@ fn render_unified(
 ) -> String {
 	let rel_str = rel.to_string_lossy();
 	let mode = |link: bool| if link { 120000 } else { 100644 };
-	let (from_label, to_label) = match op {
-		ChangeKind::Added => (String::from("/dev/null"), format!("b/{rel_str}")),
-		ChangeKind::Removed => (format!("a/{rel_str}"), String::from("/dev/null")),
-		ChangeKind::Modified => (format!("a/{rel_str}"), format!("b/{rel_str}")),
+	let (from_label, to_label): (Cow<'_, str>, Cow<'_, str>) = match op {
+		ChangeKind::Added => (Cow::Borrowed("/dev/null"), Cow::Owned(format!("b/{rel_str}"))),
+		ChangeKind::Removed => (Cow::Owned(format!("a/{rel_str}")), Cow::Borrowed("/dev/null")),
+		ChangeKind::Modified => {
+			(Cow::Owned(format!("a/{rel_str}")), Cow::Owned(format!("b/{rel_str}")))
+		},
 	};
 	use std::fmt::Write as _;
 	let mut out = String::new();

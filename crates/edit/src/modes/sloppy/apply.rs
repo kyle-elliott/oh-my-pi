@@ -87,11 +87,13 @@ pub fn normalize_text(source: &str) -> NormalizedText {
 		if character.is_ascii_whitespace() {
 			continue;
 		}
-		let normalized = if character.is_ascii() {
-			character.to_string()
-		} else {
-			normalize_unicode(&character.to_string())
-		};
+		if character.is_ascii() {
+			text.push(character);
+			starts.push(start);
+			ends.push(end);
+			continue;
+		}
+		let normalized = normalize_unicode(character.encode_utf8(&mut [0; 4]));
 		text.push_str(&normalized);
 		starts.extend(iter::repeat_n(start, normalized.len()));
 		ends.extend(iter::repeat_n(end, normalized.len()));
@@ -874,17 +876,19 @@ fn no_match_error(
 	let offset = occurrences
 		.first()
 		.map_or(closest.1, |occurrence| source_start(normalized, occurrence.start, 0));
-	let correction = if occurrences.is_empty() && closest.2 < 0.35 && !closest.0.is_empty() {
-		let corrected = operation.pattern_text.replacen(literal, &closest.0, 1);
-		format!(
-			"Copy-ready corrected operation:\n{}",
-			operation_payload(operation, path, operation.all, Some(&corrected))
-		)
-	} else {
-		"No copy-ready correction — the closest current text is only a fuzzy match. Re-read the \
-		 region above and rebuild the old side from the exact current text."
-			.to_owned()
-	};
+	let correction: Cow<'static, str> =
+		if occurrences.is_empty() && closest.2 < 0.35 && !closest.0.is_empty() {
+			let corrected = operation.pattern_text.replacen(literal, &closest.0, 1);
+			Cow::Owned(format!(
+				"Copy-ready corrected operation:\n{}",
+				operation_payload(operation, path, operation.all, Some(&corrected))
+			))
+		} else {
+			Cow::Borrowed(
+				"No copy-ready correction — the closest current text is only a fuzzy match. Re-read \
+				 the region above and rebuild the old side from the exact current text.",
+			)
+		};
 	EditError::matched(format!(
 		"{first}\nCurrent file content near the closest match (no re-read needed):\n{}\n{correction}",
 		numbered_preview(content, offset)
@@ -1155,25 +1159,24 @@ fn covers_whole_lines(content: &str, start: usize, end: usize) -> bool {
 /// The one match among several that `find` states as typed: the only one
 /// spanning whole lines, else the only one (of the whole-line matches, when
 /// there are any) at the indentation `find` was typed with.
-fn preferred_candidate(content: &str, find: &str, candidates: &[Candidate]) -> Option<Candidate> {
-	let whole = candidates
-		.iter()
-		.filter(|candidate| covers_whole_lines(content, candidate.start, candidate.end))
+fn preferred_candidate(content: &str, find: &str, candidates: &[Candidate]) -> Option<usize> {
+	let whole = (0..candidates.len())
+		.filter(|&index| covers_whole_lines(content, candidates[index].start, candidates[index].end))
 		.collect::<Vec<_>>();
 	if let [only] = whole[..] {
-		return Some(only.clone());
+		return Some(only);
 	}
 	let pool = if whole.is_empty() {
-		candidates.iter().collect()
+		(0..candidates.len()).collect()
 	} else {
 		whole
 	};
 	let typed = indentation(find);
-	let mut same_depth = pool
-		.into_iter()
-		.filter(|candidate| indentation(&content[line_start(content, candidate.start)..]) == typed);
+	let mut same_depth = pool.into_iter().filter(|&index| {
+		indentation(&content[line_start(content, candidates[index].start)..]) == typed
+	});
 	match (same_depth.next(), same_depth.next()) {
-		(Some(only), None) => Some(only.clone()),
+		(Some(only), None) => Some(only),
 		_ => None,
 	}
 }
@@ -1214,7 +1217,9 @@ fn resolve_candidates(
 		&& !operation.pattern_text.trim().is_empty()
 		&& let Some(chosen) = preferred_candidate(content, &operation.pattern_text, &candidates)
 	{
-		return Ok(vec![chosen]);
+		candidates.swap(0, chosen);
+		candidates.truncate(1);
+		return Ok(candidates);
 	}
 	if candidates.is_empty() {
 		return Err(no_match_error(haystack, pattern, operation, operation_number, path));
