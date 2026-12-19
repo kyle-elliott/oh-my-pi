@@ -97,16 +97,15 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		);
 		fetch(Fetch::get(query), move |reply, _| {
 			// Labels are decoration; a failed query still leaves the entity read.
-			let labels = reply
-				.json_value()
-				.map_or_else(HashMap::new, |data| label_map(&data));
+			let label_data = reply.json_value();
+			let labels = label_data.as_ref().map_or_else(HashMap::new, label_map);
 			let entity = data.get("entities")?.get(&qid)?;
 			finish(&qid, entity, &labels)
 		})
 	})
 }
 
-fn finish(qid: &str, entity: &Value, labels: &HashMap<String, String>) -> Option<Action> {
+fn finish(qid: &str, entity: &Value, labels: &HashMap<&str, &str>) -> Option<Action> {
 	Done::new(render(qid, entity, labels), METHOD)
 		.note("Fetched via Wikidata EntityData API")
 		.finish()
@@ -158,7 +157,7 @@ fn wikibase_id(claim: &Value) -> Option<&str> {
 }
 
 /// `id` to English label from a `wbgetentities` reply.
-fn label_map(data: &Value) -> HashMap<String, String> {
+fn label_map(data: &Value) -> HashMap<&str, &str> {
 	data
 		.get("entities")
 		.and_then(Value::as_object)
@@ -169,7 +168,7 @@ fn label_map(data: &Value) -> HashMap<String, String> {
 				.pointer("/labels/en/value")
 				.and_then(Value::as_str)
 				.filter(|label| !label.is_empty())?;
-			Some((id.clone(), label.to_owned()))
+			Some((id.as_str(), label))
 		})
 		.collect()
 }
@@ -212,7 +211,7 @@ fn known(line: &str) -> bool {
 		.is_some_and(|(label, _)| PROPERTY_LABELS.iter().any(|(_, name)| *name == label))
 }
 
-fn render(qid: &str, entity: &Value, labels: &HashMap<String, String>) -> String {
+fn render(qid: &str, entity: &Value, labels: &HashMap<&str, &str>) -> String {
 	let label = localized(entity, "labels", "en").unwrap_or_else(|| qid.to_owned());
 	let description =
 		localized(entity, "descriptions", "en").filter(|description| !description.is_empty());
@@ -308,7 +307,7 @@ fn render(qid: &str, entity: &Value, labels: &HashMap<String, String>) -> String
 }
 
 /// A claim's main snak as display text.
-fn claim_value(claim: &Value, labels: &HashMap<String, String>) -> Option<String> {
+fn claim_value(claim: &Value, labels: &HashMap<&str, &str>) -> Option<String> {
 	let snak = claim.get("mainsnak")?;
 	if snak.get("snaktype")?.as_str()? != "value" {
 		return None;
@@ -318,7 +317,7 @@ fn claim_value(claim: &Value, labels: &HashMap<String, String>) -> Option<String
 	match datavalue.get("type")?.as_str()? {
 		"wikibase-entityid" => {
 			let id = value.get("id")?.as_str()?;
-			Some(labels.get(id).cloned().unwrap_or_else(|| id.to_owned()))
+			Some(labels.get(id).copied().unwrap_or(id).to_owned())
 		},
 		"string" => Some(value.as_str()?.to_owned()),
 		"time" => {
