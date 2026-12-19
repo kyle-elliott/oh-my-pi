@@ -1438,14 +1438,12 @@ const fn done(page: Page) -> Step {
 /// True when `to` is another page than `from`, not the same one under another
 /// scheme, `www.` host, trailing slash, query or fragment.
 fn moved(from: &Url, to: &Url) -> bool {
-	let host = |url: &Url| {
+	fn host(url: &Url) -> &str {
 		let host = url.host_str().unwrap_or_default();
-		host
-			.strip_prefix("www.")
-			.unwrap_or(host)
-			.to_ascii_lowercase()
-	};
-	host(from) != host(to) || from.path().trim_end_matches('/') != to.path().trim_end_matches('/')
+		host.strip_prefix("www.").unwrap_or(host)
+	}
+	!host(from).eq_ignore_ascii_case(host(to))
+		|| from.path().trim_end_matches('/') != to.path().trim_end_matches('/')
 }
 
 /// Cheap check before parsing a raw body for a meta refresh.
