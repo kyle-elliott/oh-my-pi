@@ -1,7 +1,7 @@
 //! Packagist (`packagist.org/packages/<vendor>/<name>`): package metadata and
 //! the latest stable version from the Packagist JSON API.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -80,7 +80,7 @@ fn markdown(pkg: &Value) -> String {
 	md.push('\n');
 
 	if let Some(version) = latest {
-		let authors: Vec<String> = arr_of(version, "authors").iter().map(author_line).collect();
+		let authors: Vec<Cow<'_, str>> = arr_of(version, "authors").iter().map(author_line).collect();
 		if !authors.is_empty() {
 			let _ = writeln!(md, "**Authors:** {}", authors.join(", "));
 		}
@@ -166,11 +166,11 @@ fn is_dev(key: &str) -> bool {
 }
 
 /// `name <email>` for one author entry.
-fn author_line(entry: &Value) -> String {
+fn author_line(entry: &Value) -> Cow<'_, str> {
 	let name = str_of(entry, "name").unwrap_or_default();
 	match str_of(entry, "email") {
-		Some(email) => format!("{name} <{email}>"),
-		None => name.to_owned(),
+		Some(email) => Cow::Owned(format!("{name} <{email}>")),
+		None => Cow::Borrowed(name),
 	}
 }
 
