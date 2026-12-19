@@ -816,14 +816,18 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 
 	/// zsh `multiquote(s, ign)`.
 	fn multiquote(&mut self, s: &[u8], ign: bool) -> G<BString> {
-		let c = &*self.c;
-		Ok(zx(self.ctx, |ex| Ok(compcore::multiquote(ex, c, s, ign)))?.unwrap_or_else(|_| s.into()))
+		Self::multiquote_in(self.ctx, self.c, s, ign)
+	}
+
+	/// [`Self::multiquote`] on the parts it reads, so `s` can borrow the
+	/// rest of the generator.
+	fn multiquote_in(ctx: &mut Ctx<'_, '_>, c: &Comp, s: &[u8], ign: bool) -> G<BString> {
+		Ok(zx(ctx, |ex| Ok(compcore::multiquote(ex, c, s, ign)))?.unwrap_or_else(|_| s.into()))
 	}
 
 	/// zsh `tildequote(s, ign)`.
-	fn tildequote(&mut self, s: &[u8], ign: bool) -> G<BString> {
-		let c = &*self.c;
-		Ok(zx(self.ctx, |ex| Ok(compcore::tildequote(ex, c, s, ign)))?.unwrap_or_else(|_| s.into()))
+	fn tildequote_in(ctx: &mut Ctx<'_, '_>, c: &Comp, s: &[u8], ign: bool) -> G<BString> {
+		Ok(zx(ctx, |ex| Ok(compcore::tildequote(ex, c, s, ign)))?.unwrap_or_else(|_| s.into()))
 	}
 
 	/// zsh `findcmd(arg0, docopy, 0)` (metafied).
@@ -3204,11 +3208,9 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			let filelike =
 				aw == i32::try_from(cc::FILES).unwrap_or(0) || aw == -6 || aw == -5 || aw == -8;
 			let (p, sf, qu) = if filelike {
-				let qfpre = self.qfpre.clone();
-				let qfsuf = self.qfsuf.clone();
 				(
-					self.tildequote(&qfpre, true)?,
-					self.multiquote(&qfsuf, true)?,
+					Self::tildequote_in(self.ctx, self.c, &self.qfpre, true)?,
+					Self::multiquote_in(self.ctx, self.c, &self.qfsuf, true)?,
 					if opt(self.ppre.as_ref()).is_empty() {
 						2
 					} else {
@@ -3216,9 +3218,11 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 					},
 				)
 			} else {
-				let fpre = self.fpre.clone();
-				let fsuf = self.fsuf.clone();
-				(self.multiquote(&fpre, true)?, self.multiquote(&fsuf, true)?, 0)
+				(
+					Self::multiquote_in(self.ctx, self.c, &self.fpre, true)?,
+					Self::multiquote_in(self.ctx, self.c, &self.fsuf, true)?,
+					0,
+				)
 			};
 			let fc = self.filecomp.clone();
 			let (bcp, bcs) = (i32::try_from(ppl).unwrap_or(0), i32::try_from(psl).unwrap_or(0));
