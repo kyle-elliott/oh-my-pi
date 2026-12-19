@@ -161,7 +161,7 @@ fn depth(ctx: &Ctx<'_, '_>) -> u32 {
 /// The waiting builtins.
 fn pending_load(ctx: &mut Ctx<'_, '_>) -> Result<Vec<Pending>, Need> {
 	Ok(match ctx.record(Key::Misc(MiscKey::ZshCodePending))? {
-		Some(Record::Misc(b)) => postcard::from_bytes(&b).unwrap_or_default(),
+		Some(Record::Misc(b)) => postcard::from_bytes(b).unwrap_or_default(),
 		_ => Vec::new(),
 	})
 }
@@ -408,7 +408,7 @@ fn weight(pat: &[u8]) -> u64 {
 /// The style table.
 fn styles_load(ctx: &mut Ctx<'_, '_>) -> Result<StyleTab, Need> {
 	Ok(match ctx.record(Key::Misc(MiscKey::ZshStyles))? {
-		Some(Record::Misc(b)) => postcard::from_bytes(&b).unwrap_or_default(),
+		Some(Record::Misc(b)) => postcard::from_bytes(b).unwrap_or_default(),
 		_ => StyleTab::default(),
 	})
 }

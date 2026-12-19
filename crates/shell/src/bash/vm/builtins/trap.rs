@@ -615,7 +615,7 @@ pub(super) fn trap(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		};
 	let hard_ignored = match ctx.vp.image {
 		Some(_) => match ctx.record(Key::Misc(MiscKey::HardIgnored))? {
-			Some(Record::Words(names)) => names,
+			Some(Record::Words(names)) => names.clone(),
 			_ => Vec::new(),
 		},
 		None => Vec::new(),

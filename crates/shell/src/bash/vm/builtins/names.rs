@@ -181,7 +181,7 @@ fn alias_line(name: &[u8], value: &[u8], out: &mut Vec<u8>) {
 /// The alias `name`, if defined.
 fn alias_of(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<Option<BString>, Need> {
 	Ok(match ctx.record(crate::bash::store::Key::Alias(BStr::new(name)))? {
-		Some(Record::Alias(v)) => Some(v),
+		Some(Record::Alias(v)) => Some(v.clone()),
 		_ => None,
 	})
 }
@@ -303,7 +303,7 @@ fn hashed(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<Option<BString>, Need> {
 	if name.contains(&b'/') {
 		return Ok(None);
 	}
-	match ctx.record(Key::CmdHash(BStr::new(name)))? {
+	match ctx.record(Key::CmdHash(BStr::new(name)))?.cloned() {
 		Some(Record::CmdHash { path, hits }) => {
 			let rec = Record::CmdHash { path: path.clone(), hits: hits.saturating_add(1) };
 			ctx.store_record(KeyBuf::CmdHash(name.into()), Some(rec));
@@ -874,7 +874,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 		for (name, path) in entries {
 			let hits = match ctx.record(Key::CmdHash(BStr::new(&name)))? {
-				Some(Record::CmdHash { hits, .. }) => hits,
+				Some(Record::CmdHash { hits, .. }) => *hits,
 				_ => 0,
 			};
 			let line = if reusable {
@@ -918,7 +918,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	for name in o.rest {
 		let found = ctx.record(Key::CmdHash(BStr::new(name)))?;
 		let found = match found {
-			Some(Record::CmdHash { path, .. }) => Some(path),
+			Some(Record::CmdHash { path, .. }) => Some(path.clone()),
 			_ => None,
 		};
 		if o.has(b'd') {

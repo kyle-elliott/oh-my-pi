@@ -178,7 +178,7 @@ impl State {
 			})
 			.collect();
 		let applied = match ctx.record(Key::Misc(MiscKey::ZshRlimits))? {
-			Some(Record::Words(w)) => decode(&w),
+			Some(Record::Words(w)) => decode(w),
 			_ => Vec::new(),
 		};
 		let current = RESINFO

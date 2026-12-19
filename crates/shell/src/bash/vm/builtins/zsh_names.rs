@@ -103,12 +103,14 @@ fn aliases(ctx: &mut Ctx<'_, '_>, suffix: bool) -> Result<Vec<Alias>, Need> {
 /// The alias `name` in zsh's `aliastab` (or `sufaliastab`).
 fn get_alias(ctx: &mut Ctx<'_, '_>, name: &[u8], suffix: bool) -> Result<Option<Alias>, Need> {
 	if !suffix && let Some(Record::Alias(text)) = ctx.record(Key::Alias(BStr::new(name)))? {
-		return Ok(Some(Alias { name: name.into(), text, kind: 0 }));
+		return Ok(Some(Alias { name: name.into(), text: text.clone(), kind: 0 }));
 	}
 	Ok(match ctx.record(Key::ZshAlias { suffix, name: BStr::new(name) })? {
-		Some(Record::Alias(text)) => {
-			Some(Alias { name: name.into(), text, kind: if suffix { b's' } else { b'g' } })
-		},
+		Some(Record::Alias(text)) => Some(Alias {
+			name: name.into(),
+			text: text.clone(),
+			kind: if suffix { b's' } else { b'g' },
+		}),
 		_ => None,
 	})
 }
@@ -116,7 +118,7 @@ fn get_alias(ctx: &mut Ctx<'_, '_>, name: &[u8], suffix: bool) -> Result<Option<
 /// Words of a [`MiscKey`] list record.
 fn words(ctx: &mut Ctx<'_, '_>, key: MiscKey) -> Result<Vec<BString>, Need> {
 	Ok(match ctx.record(Key::Misc(key))? {
-		Some(Record::Words(w)) => w,
+		Some(Record::Words(w)) => w.clone(),
 		_ => Vec::new(),
 	})
 }
@@ -308,7 +310,7 @@ enum Ht {
 
 /// zsh's named directory table.
 fn named_dirs(ctx: &mut Ctx<'_, '_>) -> Result<NamedDirs, Need> {
-	Ok(NamedDirs::from_record(ctx.record(Key::Misc(MiscKey::ZshNamedDirs))?.as_ref()))
+	Ok(NamedDirs::from_record(ctx.record(Key::Misc(MiscKey::ZshNamedDirs))?))
 }
 
 /// Store zsh's named directory table.
@@ -716,7 +718,9 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			if ops.isset(b'v') {
 				print_cmd(ctx, name, path, true, 0, &mut out)?;
 			}
-		} else if let Some(Record::CmdHash { path, .. }) = ctx.record(Key::CmdHash(BStr::new(arg)))? {
+		} else if let Some(Record::CmdHash { path, .. }) =
+			ctx.record(Key::CmdHash(BStr::new(arg)))?.cloned()
+		{
 			if ops.isset(b'v') {
 				print_cmd(ctx, arg, &path, true, 0, &mut out)?;
 			}
@@ -1618,7 +1622,9 @@ fn whence_one(
 				return Ok(true);
 			}
 		}
-		if let Some(Record::CmdHash { path, .. }) = ctx.record(Key::CmdHash(BStr::new(name)))? {
+		if let Some(Record::CmdHash { path, .. }) =
+			ctx.record(Key::CmdHash(BStr::new(name)))?.cloned()
+		{
 			print_cmd(ctx, name, &path, true, printflags, out)?;
 			informed = true;
 			if !all {

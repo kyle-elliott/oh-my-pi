@@ -281,7 +281,7 @@ pub(super) fn load<T: DeserializeOwned>(
 	key: MiscKey,
 ) -> Result<Option<T>, Need> {
 	Ok(match ctx.record(Key::Misc(key))? {
-		Some(Record::Misc(b)) => postcard::from_bytes(&b).ok(),
+		Some(Record::Misc(b)) => postcard::from_bytes(b).ok(),
 		_ => None,
 	})
 }

@@ -457,7 +457,7 @@ fn syserror(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	let pfx = ops.arg(b'p').map_or_default(<[u8]>::to_vec);
 	let num = match args.first() {
 		None => match ctx.record(Key::Misc(MiscKey::ZshErrno))? {
-			Some(Record::Misc(v)) => atoi(&v),
+			Some(Record::Misc(v)) => atoi(v),
 			_ => 0,
 		},
 		Some(a) if !a.is_empty() && a.iter().all(u8::is_ascii_digit) => atoi(a),
