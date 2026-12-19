@@ -396,12 +396,16 @@ pub fn pretty_json(text: &str) -> Option<String> {
 
 /// Lowercased extension of a file name (`.tar.gz` kept whole), or empty.
 fn extname(name: &str) -> String {
-	let base = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
-	if base.ends_with(".tar.gz") {
+	let base = name.rsplit('/').next().unwrap_or(name);
+	let tar_gz = base
+		.len()
+		.checked_sub(".tar.gz".len())
+		.is_some_and(|start| base.as_bytes()[start..].eq_ignore_ascii_case(b".tar.gz"));
+	if tar_gz {
 		return ".tar.gz".to_owned();
 	}
 	match base.rfind('.') {
-		Some(dot) if dot > 0 => base[dot..].to_owned(),
+		Some(dot) if dot > 0 => base[dot..].to_ascii_lowercase(),
 		_ => String::new(),
 	}
 }
