@@ -3506,7 +3506,7 @@ fn original_heredoc<'a>(
 			return (String::from_utf8_lossy(bytes), Some(full));
 		}
 	}
-	(String::from_utf8_lossy(doc.text()), None)
+	(String::from_utf8_lossy(doc.text()).into_owned().into(), None)
 }
 /// Each word's literal value; empty where it expands at run time.
 fn literal_words(simple: Simple<'_>) -> Vec<String> {

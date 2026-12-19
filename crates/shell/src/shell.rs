@@ -158,7 +158,7 @@ async fn requested_cwd(
 	}
 	let path = Path::new(cwd);
 	let target: std::borrow::Cow<'_, Path> = if omp_vfs::is_virtual_path(path) {
-		path.into()
+		path.to_path_buf().into()
 	} else if path.is_absolute() {
 		#[cfg(windows)]
 		{
