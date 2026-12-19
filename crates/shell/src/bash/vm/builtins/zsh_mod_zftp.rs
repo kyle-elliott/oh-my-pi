@@ -541,7 +541,8 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 	}
 
 	fn setiparam(&mut self, name: &str, val: i64) -> Z<()> {
-		self.setparam(name, val.to_string().as_bytes(), true, true, false)
+		let mut buf = std::fmt::NumBuffer::new();
+		self.setparam(name, val.format_into(&mut buf).as_bytes(), true, true, false)
 	}
 
 	/// zsh `zfunsetparam`: unset `name`, read-only or not.
@@ -1845,7 +1846,7 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 				out.extend_from_slice(arg);
 				out.push(b' ');
 			}
-			out.extend_from_slice(sz.to_string().as_bytes());
+			out.extend_from_slice(sz.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 			out.push(b' ');
 			match mt {
 				Some(m) => out.extend_from_slice(&m),
