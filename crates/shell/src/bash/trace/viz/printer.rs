@@ -346,6 +346,9 @@ fn physical_rows(rows: Vec<Row>) -> Vec<Row> {
 		let mut line = 0u32;
 		for mut segment in segments {
 			let text = std::mem::take(&mut segment.text);
+			// Only the first fragment keeps the segment's tip and expansion.
+			let mut tip = segment.tip.take();
+			let mut expanded = segment.expanded.take();
 			let direct = segment
 				.range
 				.filter(|range| range[1] - range[0] == text.encode_utf16().count() as u32);
@@ -360,9 +363,9 @@ fn physical_rows(rows: Vec<Row>) -> Vec<Row> {
 				}
 				let mut fragment = segment.clone();
 				part.clone_into(&mut fragment.text);
-				if index > 0 {
-					fragment.tip = None;
-					fragment.expanded = None;
+				if index == 0 {
+					fragment.tip = tip.take();
+					fragment.expanded = expanded.take();
 				}
 				if let Some(range) = direct {
 					fragment.range =
