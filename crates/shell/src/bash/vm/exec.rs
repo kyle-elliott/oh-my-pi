@@ -3152,7 +3152,7 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, unit: &Arc<Unit>, o
 				super::xtrace::emit(k, cx, vp, line, &body);
 			}
 			// `$?` stays the previous command's until an arm decides it.
-			top_frame(vp).cases.push((subject, false));
+			top_frame(vp).cases.push((Vec::from(subject).into(), false));
 			Flow::Next
 		},
 		Opcode::CaseArm => case_arm(k, vp, cx, unit, op, line),

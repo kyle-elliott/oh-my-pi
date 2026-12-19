@@ -1025,7 +1025,7 @@ pub struct Frame {
 	/// Open compound commands: (node, start time) for `CmdEnd`.
 	pub enters:            Vec<(u32, u64)>,
 	/// `case` subjects, and whether an arm matched yet.
-	pub cases:             Vec<(BString, bool)>,
+	pub cases:             Vec<(Arc<[u8]>, bool)>,
 	/// `time` starts.
 	pub times:             Vec<TimeMark>,
 	/// fds saved by `Redir` ops, innermost last.
