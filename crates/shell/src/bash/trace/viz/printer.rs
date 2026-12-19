@@ -3544,12 +3544,19 @@ fn heredoc_language(
 		&String::from_utf8_lossy(doc.text()),
 	)
 }
-fn fd_text(fd: Option<RedirFd<'_>>) -> String {
-	match fd {
-		None => String::new(),
-		Some(RedirFd::Num(n)) => n.to_string(),
-		Some(RedirFd::Var(v)) => format!("{{{}}}", String::from_utf8_lossy(v)),
+/// A redirection's explicit source as written: `2`, `{fd}`, or nothing.
+struct FdText<'a>(Option<RedirFd<'a>>);
+impl std::fmt::Display for FdText<'_> {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			None => Ok(()),
+			Some(RedirFd::Num(n)) => write!(f, "{n}"),
+			Some(RedirFd::Var(v)) => write!(f, "{{{}}}", String::from_utf8_lossy(v)),
+		}
 	}
+}
+const fn fd_text(fd: Option<RedirFd<'_>>) -> FdText<'_> {
+	FdText(fd)
 }
 const fn redir_operator(op: RedirOp) -> &'static str {
 	match op {
