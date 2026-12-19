@@ -235,8 +235,10 @@ fn noscript_gate(nodes: &[Node]) -> bool {
 				let Node::Text(text) = child else {
 					return false;
 				};
-				let lower = text.to_lowercase();
-				JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+				// No non-ASCII character lowercases into a match of these phrases.
+				JS_GATE_PHRASES
+					.iter()
+					.any(|phrase| crate::contains_ignore_ascii_case(text, phrase))
 			})
 	})
 }
