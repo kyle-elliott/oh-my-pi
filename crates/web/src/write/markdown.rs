@@ -2488,8 +2488,9 @@ fn has_class(el: &Element, token: &str) -> bool {
 fn class_contains(el: &Element, needles: &[&str]) -> bool {
 	el.attr("class").is_some_and(|class| {
 		class.split_ascii_whitespace().any(|token| {
-			let token = token.to_ascii_lowercase();
-			needles.iter().any(|needle| token.contains(needle))
+			needles
+				.iter()
+				.any(|needle| crate::contains_ignore_ascii_case(token, needle))
 		})
 	})
 }
