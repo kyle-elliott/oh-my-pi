@@ -655,7 +655,7 @@ fn group_variants(
 				if first_essential && fits && indent_columns(trail) > indent_columns(first) {
 					plans.push((None, Some(group.start), 1));
 				} else if first_essential && indent_columns(trail) == indent_columns(first) {
-					let replaced = [inserts.clone(), deletes.clone()].concat();
+					let replaced = [inserts.as_slice(), deletes.as_slice()].concat();
 					if !parses_cleanly(Some(path), &materialize(lines, &replaced).0) {
 						// Only a replacement that breaks the file on its own leaves
 						// the row's position in question (e.g. a closer swapped for a
