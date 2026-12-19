@@ -926,11 +926,13 @@ impl Parser<'_> {
 			return ParseWarning { line, bash_msg: b"unexpected EOF while looking for `]]'".to_vec() };
 		}
 		let mut msg = b"syntax error in conditional expression".to_vec();
-		let owned = self.last_cond_text.take();
-		let text: &[u8] = owned.as_deref().unwrap_or_else(|| tok.text());
+		let text = self
+			.last_cond_text
+			.take()
+			.unwrap_or_else(|| tok.text().to_vec());
 		if !text.is_empty() {
 			msg.extend_from_slice(b": unexpected token `");
-			msg.extend_from_slice(text);
+			msg.extend_from_slice(&text);
 			msg.push(b'\'');
 		}
 		ParseWarning { line, bash_msg: msg }
