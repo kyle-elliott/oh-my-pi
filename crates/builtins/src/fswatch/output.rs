@@ -343,8 +343,8 @@ impl Printer {
 	///
 	/// A filter that does not compile.
 	pub(super) fn new(options: &Options, filters: &[FilterSpec], zone: TimeZone) -> Result<Self, Exit> {
-		let format = match &options.format {
-			Some(format) => format.clone(),
+		let format: std::borrow::Cow<str> = match &options.format {
+			Some(format) => format.as_str().into(),
 			None => {
 				let mut format = String::new();
 				if options.timestamp {
@@ -354,7 +354,7 @@ impl Printer {
 				if options.event_flags {
 					format.push_str(" %f");
 				}
-				format
+				format.into()
 			},
 		};
 		let filters = filters
