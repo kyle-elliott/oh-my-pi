@@ -632,8 +632,9 @@ fn newptycmd(
 		parts: 0,
 		hold: Ctty(Some(hold)),
 	});
-	let reply = fd.to_string();
-	match zx(ctx, |ex| params::assignsparam(ex, b"REPLY", reply.as_bytes(), 0))? {
+	let mut buf = std::fmt::NumBuffer::new();
+	let reply = fd.format_into(&mut buf).as_bytes();
+	match zx(ctx, |ex| params::assignsparam(ex, b"REPLY", reply, 0))? {
 		Ok(()) => done(0),
 		Err(d) => zerr(ctx, d),
 	}
