@@ -158,12 +158,17 @@ fn expand(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> { tabs
 fn unexpand(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> { tabs_call(interp, args, cx, true) }
 
 fn anchored(interp: &mut Interp<'_>, delimiter: Value) -> PResult<Regex> {
-	let (pattern, flags) = match delimiter {
-		Value::Ref(Ref::Regexp(r)) => (r.regex.source().clone(), r.regex.flags()),
-		other => (interp.stringify(&other)?, RxFlags::default()),
-	};
 	let mut source = PStr::from_bytes(br"\G(?:");
-	source.push(&pattern);
+	let flags = match delimiter {
+		Value::Ref(Ref::Regexp(r)) => {
+			source.push(r.regex.source());
+			r.regex.flags()
+		}
+		other => {
+			source.push(&interp.stringify(&other)?);
+			RxFlags::default()
+		}
+	};
 	source.push_bytes(b")");
 	Regex::new(&source, flags).map_err(|e| interp.die_msg(e))
 }

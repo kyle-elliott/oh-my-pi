@@ -596,16 +596,17 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 			let mut pass = None;
 			loop {
 				let start = offset;
+				let bundled;
 				let (lookup, given, inline) = if bundle {
 					let lead = token.bytes[offset];
 					let next = if token.utf8 { (lead.leading_ones() as usize).max(1) } else { 1 };
 					offset = (offset + next).min(token.bytes.len());
 					let short = slice(&token, start, offset);
-					let given = normalize(&short.to_string_lossy(), flags & CASE_SHORT != 0);
-					(specs.short.get(&given).copied().map(|hit| (hit, given.clone())).ok_or_else(|| format!("Unknown option: {given}")), given, None)
+					bundled = normalize(&short.to_string_lossy(), flags & CASE_SHORT != 0);
+					(specs.short.get(&bundled).copied().map(|hit| (hit, bundled.clone())).ok_or_else(|| format!("Unknown option: {bundled}")), bundled.as_str(), None)
 				} else {
 					let inline = (name_end < token.bytes.len()).then(|| slice(&token, name_end + 1, token.bytes.len()));
-					(alias(&specs, &name, &original, flags), name.clone(), inline)
+					(alias(&specs, &name, &original, flags), name.as_str(), inline)
 				};
 				match lookup {
 					Err(msg) => {
@@ -629,7 +630,7 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 								ok &= sink.store(interp, av, &mut stream, None, Value::Int(i64::from(!negated)), spec.kind == Kind::Count)?;
 							}
 						} else {
-							let inline = inline.or_else(|| {
+							let mut inline = inline.or_else(|| {
 								if !bundle || offset == token.bytes.len() { return None; }
 								let start = offset;
 								let remaining = &token.bytes[start..];
@@ -646,7 +647,7 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 							for n in 0..spec.max {
 								let required = n < spec.min && (spec.optional.is_none() || spec.shape == Shape::Hash);
 								let from_inline = n == 0 && inline.is_some();
-								let candidate = if from_inline { inline.clone() }
+								let candidate = if from_inline { inline.take() }
 								else {
 									stream.front().map(|s| interp.read_sv(s).map(|v| v.to_pstr())).transpose()?.filter(|s| {
 										required || !(n == 0 && bundle && offset < token.bytes.len()) && s.bytes != b"--" &&
@@ -796,7 +797,8 @@ fn program_version(interp: &mut Interp<'_>, package: &str) -> (String, String) {
 fn version_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let package = caller(interp);
 	let (name, version) = program_version(interp, &package);
-	let message = if let Some(sv) = a.first() { interp.read_sv(sv)?.to_pstr().to_string_lossy().into_owned() } else { String::new() };
+	let text = if let Some(sv) = a.first() { interp.read_sv(sv)?.to_pstr() } else { PStr::default() };
+	let message = text.to_string_lossy();
 	let message = if message.starts_with('-') { "" } else { &message };
 	print_to(interp, "main::STDOUT", &format!("{message}{name} version {version}\n(Getopt::Long::GetOptions version 2.52; Perl version 5.34.1)\n"));
 	message_return(&a)
@@ -805,7 +807,11 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let package = caller(interp);
 	let (program, _) = program_version(interp, &package);
 	let input = message_option(&a, "-input");
-	let name = if input.is_undef() { program } else { input.to_pstr().to_string_lossy().into_owned() };
+	let input_text;
+	let name: std::borrow::Cow<str> = if input.is_undef() { program.into() } else {
+		input_text = input.to_pstr();
+		input_text.to_string_lossy()
+	};
 	let path = interp.resolve_path(name.as_bytes());
 	let bytes = match interp.host().fs().read(path) {
 		Ok(bytes) => bytes,
@@ -820,7 +826,11 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	};
 	let verbose = message_option(&a, "-verbose").to_i64();
 	let option = message_option(&a, "-message");
-	let message = if option.is_undef() && !text(&a, 0).starts_with('-') { text(&a, 0) } else { option.to_pstr().to_string_lossy().into_owned() };
+	let option_text;
+	let message: std::borrow::Cow<str> = if option.is_undef() && !text(&a, 0).starts_with('-') { text(&a, 0).into() } else {
+		option_text = option.to_pstr();
+		option_text.to_string_lossy()
+	};
 	let mut output = String::new();
 	if !message.is_empty() {
 		output.push_str(&message);

@@ -326,10 +326,10 @@ fn config_vars(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 fn myconfig(interp: &mut Interp<'_>, _: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let hv = interp.hv("Config::Config");
 	let map = hv.entries();
-	let prop = |name: &str| map.get(&key(name)).map_or_else(String::new, |s| config_value(s).to_string_lossy().into_owned());
+	let prop = |name: &str| map.get(&key(name)).map_or_else(PStr::default, config_value);
 	Ok(Ret::One(Value::str(&format!("Summary of my perl5 (revision 5 version 34 subversion 1) configuration:\n  Platform:\n    osname={}, osvers={}, archname={}\n    interpreter=omp, useithreads={}, usemultiplicity={}\n  Compiler:\n    cc='{}', ptrsize={}, ivsize={}, nvsize={}, byteorder={}\n",
-		prop("osname"), prop("osvers"), prop("archname"), prop("useithreads"), prop("usemultiplicity"),
-		prop("cc"), prop("ptrsize"), prop("ivsize"), prop("nvsize"), prop("byteorder")))))
+		prop("osname").to_string_lossy(), prop("osvers").to_string_lossy(), prop("archname").to_string_lossy(), prop("useithreads").to_string_lossy(), prop("usemultiplicity").to_string_lossy(),
+		prop("cc").to_string_lossy(), prop("ptrsize").to_string_lossy(), prop("ivsize").to_string_lossy(), prop("nvsize").to_string_lossy(), prop("byteorder").to_string_lossy()))))
 }
 
 fn compile_date(_: &mut Interp<'_>, _: Vec<Sv>, _: Cx) -> PResult<Ret> {

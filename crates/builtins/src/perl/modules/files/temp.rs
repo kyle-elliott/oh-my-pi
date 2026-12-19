@@ -355,8 +355,9 @@ fn cleanup(interp: &mut Interp<'_>, include_objects: bool) {
 
 fn remove(interp: &mut Interp<'_>, state: &Av, force: bool) -> bool {
 	if !force && (!at(state, 3).truthy() || interp.sv("File::Temp::KEEP_ALL").get().truthy()) { return false; }
-	let path = at(state, 0).to_pstr();
-	let path = Path::new(&*os(&path.bytes)).to_path_buf();
+	let bytes = at(state, 0).to_pstr();
+	let os_path = os(&bytes.bytes);
+	let path = Path::new(&*os_path);
 	let dir = at(state, 2).truthy();
 	let device = at(state, 4);
 	let inode = at(state, 5);

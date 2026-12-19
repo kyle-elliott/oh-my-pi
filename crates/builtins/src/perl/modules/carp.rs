@@ -101,10 +101,10 @@ fn message(i: &mut Interp<'_>, args: &[Sv], long: bool) -> PResult<Value> {
 	let max_nums = number(i, "MaxArgNums");
 	let max_eval = number(i, "MaxEvalLen");
 	for frame in frames.iter().skip(start) {
-		let call = if is_eval(frame) {
+		let call: std::borrow::Cow<str> = if is_eval(frame) {
 			if let Some(code) = &frame.eval_text {
-				format!("{} {}", if frame.is_require { "require" } else { "eval" }, quote(code, max_eval))
-			} else { "eval {...}".to_owned() }
+				format!("{} {}", if frame.is_require { "require" } else { "eval" }, quote(code, max_eval)).into()
+			} else { "eval {...}".into() }
 		} else {
 			let name = frame.sub.as_deref().unwrap_or("__ANON__");
 			let mut args = String::new();
@@ -115,7 +115,7 @@ fn message(i: &mut Interp<'_>, args: &[Sv], long: bool) -> PResult<Value> {
 					args.push_str(&format_arg(i, value, max_len)?);
 				}
 			}
-			format!("{name}({args})")
+			format!("{name}({args})").into()
 		};
 		msg.push_bytes(format!("\t{call} called at {} line {}\n", frame.file, frame.line).as_bytes());
 	}

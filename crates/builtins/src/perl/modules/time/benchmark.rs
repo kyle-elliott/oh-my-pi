@@ -168,7 +168,8 @@ fn show(interp: &mut Interp<'_>, t: [f64; 6], style: &str, format: &str) -> Stri
 	let [wall, u, s, cu, cs, iters] = t;
 	let cpu = if style == "noc" { u + s } else if style == "nop" { cu + cs } else { u + s + cu + cs };
 	let style = if style.is_empty() || style == "auto" { if cu != 0.0 || cs != 0.0 { "all" } else { "noc" } } else { style };
-	let wall = format_float(wall).to_string_lossy().into_owned();
+	let wall = format_float(wall);
+	let wall = wall.to_string_lossy();
 	let mut out = match style {
 		"all" => format!("{wall:>2} wallclock secs ({} usr {} sys + {} cusr {} csys = {} CPU)", fmt(interp, u, &fmt_code), fmt(interp, s, &fmt_code),
 			fmt(interp, cu, &fmt_code), fmt(interp, cs, &fmt_code), fmt(interp, cpu, &fmt_code)),

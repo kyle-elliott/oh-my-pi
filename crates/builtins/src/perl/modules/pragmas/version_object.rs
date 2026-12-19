@@ -32,7 +32,7 @@ pub(super) fn import(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 		if !matches!(symbol.as_str(), "qv" | "declare" | "is_lax" | "is_strict" | "VERSION") {
 			return Err(i.die_msg(format!("\"{symbol}\" is not exported by the version module")));
 		}
-		let source = if symbol == "VERSION" { "UNIVERSAL::VERSION".to_owned() } else { format!("version::{symbol}") };
+		let source: std::borrow::Cow<str> = if symbol == "VERSION" { "UNIVERSAL::VERSION".into() } else { format!("version::{symbol}").into() };
 		alias(i, &source, &format!("{pkg}::{symbol}"), b'&');
 	}
 	Ok(Ret::empty())
@@ -314,6 +314,8 @@ fn viacode(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 		10 => Some("LINE FEED"), 11 => Some("LINE TABULATION"), 12 => Some("FORM FEED"), 13 => Some("CARRIAGE RETURN"),
 		27 => Some("ESCAPE"), 127 => Some("DELETE"), _ => None,
 	};
-	let name = name.map(str::to_owned).or_else(|| charnames::name(cp));
-	Ok(Ret::One(name.map_or(Value::Undef, |s| Value::str(&s))))
+	Ok(Ret::One(match name {
+		Some(name) => Value::str(name),
+		None => charnames::name(cp).map_or(Value::Undef, |s| Value::str(&s)),
+	}))
 }

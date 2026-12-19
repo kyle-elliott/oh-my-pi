@@ -276,9 +276,9 @@ fn fileparse(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 	let mut suffix = PStr::default();
 	for pattern in args.iter().skip(1) {
 		let value = interp.read_sv(pattern)?;
-		let (source, mut flags) = match value {
-			Value::Ref(Ref::Regexp(rx)) => (rx.regex.source().clone(), rx.regex.flags()),
-			other => (interp.stringify(&other)?, RxFlags::default()),
+		let (source, mut flags): (std::borrow::Cow<PStr>, _) = match &value {
+			Value::Ref(Ref::Regexp(rx)) => (std::borrow::Cow::Borrowed(rx.regex.source()), rx.regex.flags()),
+			other => (std::borrow::Cow::Owned(interp.stringify(other)?), RxFlags::default()),
 		};
 		flags.i |= style != Style::Unix;
 		let mut pattern = PStr::from_bytes(b"(?:");
@@ -419,13 +419,13 @@ fn spec(interp: &mut Interp<'_>, args: &[Sv], cx: Cx, op: Spec) -> PResult<Ret> 
 		},
 		Spec::CatPath => one(value(catpath(get(1), &get(2)))),
 		Spec::SplitPath => {
-			let path = get(0);
+			let mut path = get(0);
 			let dir_only = arg(args, 1).truthy() || path.bytes.ends_with(b"/.") || path.bytes.ends_with(b"/..");
 			let end = if dir_only { path.bytes.len() }
 				else { path.bytes.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1) };
-			let file = value(PStr::new(path.bytes[end..].to_vec(), path.utf8));
+			let file = value(PStr::new(path.bytes.split_off(end), path.utf8));
 			if cx == Cx::List {
-				Ok(Ret::Many(vec![Value::bytes(b""), value(PStr::new(path.bytes[..end].to_vec(), path.utf8)), file]))
+				Ok(Ret::Many(vec![Value::bytes(b""), value(path), file]))
 			} else { one(file) }
 		},
 		Spec::SplitDir => {

@@ -70,14 +70,23 @@ fn make(i: &mut Interp<'_>, class: &str, values: Value, names: Value) -> Value {
 	Value::Ref(r)
 }
 fn new(i: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
-	let class = arg(&args, 0);
-	let class = match class {
-		Value::Ref(r) => r.blessed().unwrap_or_else(|| Rc::from("Data::Dumper")),
-		v => Rc::from(v.to_pstr().to_string_lossy().as_ref()),
+	let blessed;
+	let pstr;
+	let lossy;
+	let class: &str = match arg(&args, 0) {
+		Value::Ref(r) => {
+			blessed = r.blessed();
+			blessed.as_deref().unwrap_or("Data::Dumper")
+		}
+		v => {
+			pstr = v.to_pstr();
+			lossy = pstr.to_string_lossy();
+			&lossy
+		}
 	};
 	let v = arg(&args, 1);
 	if !matches!(v, Value::Ref(Ref::Array(_))) { return Err(i.die_msg("Usage: PACKAGE->new(ARRAYREF, [ARRAYREF])")); }
-	Ok(Ret::One(make(i, &class, v, arg(&args, 2))))
+	Ok(Ret::One(make(i, class, v, arg(&args, 2))))
 }
 fn option(i: &mut Interp<'_>, a: &[Sv], name: &str) -> PResult<Ret> {
 	let (v, h) = object(i, a)?;

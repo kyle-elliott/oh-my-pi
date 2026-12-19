@@ -278,20 +278,30 @@ fn warnings_bits(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 }
 /// Enabled/fatal state of a category at exactly caller frame `level` (0 = the immediate caller).
 fn level_flags(i: &mut Interp<'_>, a: &[Sv]) -> PResult<(bool, bool, Option<crate::perl::interp::Frame>)> {
-	let name: Rc<str> = match arg(a, 0) {
-		Value::Ref(r) => r.blessed().unwrap_or_else(|| Rc::from("")),
-		value => Rc::from(value.to_pstr().to_string_lossy().as_ref()),
+	let blessed;
+	let pstr;
+	let lossy;
+	let name: &str = match arg(a, 0) {
+		Value::Ref(r) => {
+			blessed = r.blessed();
+			blessed.as_deref().unwrap_or("")
+		}
+		value => {
+			pstr = value.to_pstr();
+			lossy = pstr.to_string_lossy();
+			&lossy
+		}
 	};
-	let registered = i.modules.warning_categories.contains(name.as_ref());
-	if !registered && !Warnings::none().enable(&name, false) {
+	let registered = i.modules.warning_categories.contains(name);
+	if !registered && !Warnings::none().enable(name, false) {
 		return Err(i.die_msg(format!("Unknown warnings category '{name}'")));
 	}
 	let level = usize::try_from(arg(a, 1).to_i64()).unwrap_or(0);
 	let Some(frame) = i.caller_frame(level) else { return Ok((false, false, None)) };
 	let hints = i.caller_hints(level).unwrap_or_else(|| i.hints());
 	let (enabled, fatal) = if registered {
-		hints.registered_warnings.get(name.as_ref()).or_else(|| hints.registered_warnings.get("all")).copied().unwrap_or_default()
-	} else { (hints.warnings.enabled(&name), hints.warnings.fatal(&name)) };
+		hints.registered_warnings.get(name).or_else(|| hints.registered_warnings.get("all")).copied().unwrap_or_default()
+	} else { (hints.warnings.enabled(name), hints.warnings.fatal(name)) };
 	Ok((enabled, fatal, Some(frame)))
 }
 fn enabled_at_level(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { Ok(boolean(level_flags(i, &a)?.0)) }
@@ -385,7 +395,8 @@ fn lib_change(i: &mut Interp<'_>, a: &[Sv], on: bool) -> PResult<Ret> {
 		let rendered = path.to_string_lossy();
 		if rendered.is_empty() { i.warn("Empty compile time value given to use lib"); }
 		let arch = super::archname();
-		for sub in [format!("5.34.1/{arch}"), "5.34.1".to_owned(), arch] {
+		let versioned = format!("5.34.1/{arch}");
+		for sub in [versioned.as_str(), "5.34.1", arch.as_str()] {
 			let child = Path::new(rendered.as_ref()).join(sub);
 			let path = PStr::from_str(&child.to_string_lossy());
 			let resolved = i.resolve_path(&path.bytes);
@@ -551,14 +562,15 @@ fn open(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let mut names = names(&a);
 	while let Some(which) = names.next() {
 		if which == ":std" { std = true; continue; }
+		let next;
 		let (streams, layers) = match which.as_str() {
 			"IN" | "OUT" | "IO" => {
-				let layers = names.next().ok_or_else(|| i.die_msg("open: needs explicit list of PerlIO layers"))?;
-				(which.as_str(), layers)
+				next = names.next().ok_or_else(|| i.die_msg("open: needs explicit list of PerlIO layers"))?;
+				(which.as_str(), next.as_str())
 			}
-			":locale" => ("IO", ":encoding(UTF-8)".into()),
-			":utf8" => ("IO", which.clone()),
-			s if s.starts_with(":encoding(") && s.ends_with(')') => ("IO", which.clone()),
+			":locale" => ("IO", ":encoding(UTF-8)"),
+			":utf8" => ("IO", which.as_str()),
+			s if s.starts_with(":encoding(") && s.ends_with(')') => ("IO", s),
 			_ => return Err(i.die_msg(format!("Unknown PerlIO layer class '{which}' (need IN, OUT or IO)"))),
 		};
 		let mut canonical = String::with_capacity(layers.len() + 1);
@@ -631,7 +643,8 @@ fn deprecate(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	if !i.warn_on("deprecated") { return Ok(Ret::empty()); }
 	let module = if a.len() > 1 { text(&a, 1) } else { i.package().to_string() };
 	let key = format!("{}.pm", module.replace("::", "/"));
-	let loaded = i.hv("main::INC").entries().get(&HKey::new(&PStr::from_str(&key))).map(|sv| sv.get().to_pstr().to_string_lossy().into_owned());
+	let loaded = i.hv("main::INC").entries().get(&HKey::new(&PStr::from_str(&key))).map(|sv| sv.get().to_pstr());
+	let loaded = loaded.as_ref().map(PStr::to_string_lossy);
 	let Some(dir) = loaded.as_deref().and_then(|file| file.strip_suffix(key.as_str())) else { return Ok(Ret::empty()) };
 	let dir = dir.trim_end_matches('/');
 	let overrides = i.hv("deprecate::Config");
