@@ -530,7 +530,8 @@ fn print_matches(out: &mut Vec<u8>, path: &str, source: &str, spans: &[&Span], c
 		last_end_line = span.end_pos.line + 1;
 		last_trailing = display.trailing;
 		last_end_offset = span.end;
-		ret = display.leading.to_owned();
+		ret.clear();
+		ret.push_str(display.leading);
 		push_matched(&mut ret, display.matched);
 	}
 	ret.push_str(last_trailing);
