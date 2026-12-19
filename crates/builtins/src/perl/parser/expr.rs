@@ -457,7 +457,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 			}
 		};
 		// A single variable's diagnostics quote its spelling (`$::x`), not its qualified name.
-		let spelled = matches!(&target.kind, ExprKind::Variable(..)).then(|| self.pstr(&self.lex.source[target_start.min(self.lex.pos)..self.lex.pos]).to_string_lossy().into_owned());
+		let spelled_src = matches!(&target.kind, ExprKind::Variable(..)).then(|| self.pstr(&self.lex.source[target_start.min(self.lex.pos)..self.lex.pos]));
+		let spelled = spelled_src.as_ref().map(PStr::to_string_lossy);
 		if kind != DeclKind::Local && let Some(message) = declared_name_problem(kind, &target, self.lex.utf8, spelled.as_deref()) {
 			let near = self.pstr(&self.lex.source[keyword_start.min(self.lex.pos)..self.lex.pos]);
 			let mut error = self.diagnostic(location, message);
@@ -712,11 +713,11 @@ impl<'s, 'h> Parser<'s, 'h> {
 		// ck_length: length of an aggregate is almost certainly a mistake.
 		if builtin == Builtin::Length && let Some(arg) = &args {
 			let target = match &arg.kind { ExprKind::Declare(_, _, inner, _) => inner.as_ref(), _ => arg };
-			let used = match &target.kind {
-				ExprKind::Variable(Sigil::Array, name) => Some((format!("@{name}"), format!("@{name}"))),
-				ExprKind::Variable(Sigil::Hash, name) => Some((format!("%{name}"), format!("keys %{name}"))),
-				ExprKind::Deref(Sigil::Array, _) => Some(("@array".to_owned(), "@array".to_owned())),
-				ExprKind::Deref(Sigil::Hash, _) => Some(("%hash".to_owned(), "keys %hash".to_owned())),
+			let used: Option<(std::borrow::Cow<str>, std::borrow::Cow<str>)> = match &target.kind {
+				ExprKind::Variable(Sigil::Array, name) => Some((format!("@{name}").into(), format!("@{name}").into())),
+				ExprKind::Variable(Sigil::Hash, name) => Some((format!("%{name}").into(), format!("keys %{name}").into())),
+				ExprKind::Deref(Sigil::Array, _) => Some(("@array".into(), "@array".into())),
+				ExprKind::Deref(Sigil::Hash, _) => Some(("%hash".into(), "keys %hash".into())),
 				_ => None,
 			};
 			if let Some((used, meant)) = used {
@@ -1158,7 +1159,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 			_ => "pattern match (m//)",
 		};
 		let symbol = if array { '@' } else { '%' };
-		let shown = name.map_or_else(|| (if array { "@array" } else { "%hash" }).to_owned(), |name| format!("{symbol}{name}"));
+		let shown: std::borrow::Cow<str> = name.map_or_else(|| (if array { "@array" } else { "%hash" }).into(), |name| format!("{symbol}{name}").into());
 		let text = format!("Applying {operation} to {shown} will act on scalar({shown}) at {} line {}.\n", location.file, location.line);
 		self.hooks.compile_warning("misc", false, text)
 			.map_err(|_| self.fatal(location.clone(), format!("Applying {operation} to {shown} will act on scalar({shown})")))?;

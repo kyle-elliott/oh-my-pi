@@ -539,7 +539,7 @@ fn malformed(bytes: &[u8], error: Utf8Error, op: Operation) -> String {
 		},
 		Utf8Error::Interrupted(len, end) => {
 			let b = bytes[end];
-			let where_ = if end == 1 { "immediately after".to_owned() } else { format!("{end} bytes after") };
+			let where_: std::borrow::Cow<str> = if end == 1 { "immediately after".into() } else { format!("{end} bytes after").into() };
 			let _ = write!(text, " (unexpected non-continuation byte 0x{b:02x}, {where_} start byte 0x{start:02x}; need {len} bytes, got {end})");
 		},
 		Utf8Error::Overlong(cp) => {

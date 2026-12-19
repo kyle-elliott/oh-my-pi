@@ -838,12 +838,12 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let start = if first_on_line { token.start } else { previous.as_ref().map_or(token.start, |prev| prev.start) };
 		let src = self.lex.source;
 		let near = self.pstr(&src[start.max(end.saturating_sub(80))..end]);
-		let hint = if first_on_line {
-			"Missing semicolon on previous line?".to_owned()
+		let hint: std::borrow::Cow<str> = if first_on_line {
+			"Missing semicolon on previous line?".into()
 		} else if let Some(prev) = &previous && prev.kind == Kind::Word && src.get(prev.end).is_some_and(u8::is_ascii_whitespace) {
-			format!("Do you need to predeclare {}?", self.pstr(self.lex.text(prev)).to_string_lossy())
+			format!("Do you need to predeclare {}?", self.pstr(self.lex.text(prev)).to_string_lossy()).into()
 		} else {
-			format!("Missing operator before {}?", self.pstr(text).to_string_lossy())
+			format!("Missing operator before {}?", self.pstr(text).to_string_lossy()).into()
 		};
 		let message = format!(
 			"{what} found where operator expected at {} line {}, near \"{}\"\n\t({hint})\n",
@@ -1098,10 +1098,10 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if self.at(b"(") && !self.features.signatures {
 			let location = self.peek().location;
 			let proto = self.raw_parens()?;
-			let shown = match &name {
-				Some(name) if name.contains("::") => name.to_string(),
-				Some(name) => format!("{}::{name}", self.pkg),
-				None => "?".to_owned(),
+			let shown: std::borrow::Cow<str> = match &name {
+				Some(name) if name.contains("::") => std::borrow::Cow::Borrowed(&**name),
+				Some(name) => format!("{}::{name}", self.pkg).into(),
+				None => "?".into(),
 			};
 			for message in prototype_problems(&proto, &shown) {
 				let text = format!("{message} at {} line {}.\n", location.file, location.line);

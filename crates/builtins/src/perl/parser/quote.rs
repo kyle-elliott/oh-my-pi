@@ -144,7 +144,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if let Some(len) = src[open + 1..].iter().position(|&b| b == b'}') {
 			let raw = src[open + 1..open + 1 + len].trim_ascii();
 			if self.lex.utf8 && std::str::from_utf8(raw).is_err() { return Err("Malformed UTF-8 character (fatal)".into()); }
-			let name = self.pstr(raw).to_string_lossy().into_owned();
+			let pstr = self.pstr(raw);
+			let name = pstr.to_string_lossy();
 			if !raw.starts_with(b"U+") && let Some(custom) = self.hooks.custom_charname(&name) {
 				let text = custom?;
 				let cps = if text.utf8 { text.to_string_lossy().chars().map(u32::from).collect() } else { text.bytes.iter().map(|&b| u32::from(b)).collect() };
