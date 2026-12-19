@@ -278,7 +278,7 @@ fn touch_main(matches: &ArgMatches, host: &mut Host) -> Result<(), TouchError> {
 		} else {
 			Some(first_file.to_string())
 		};
-		filenames = filenames[1..].to_vec();
+		filenames.remove(0);
 	}
 
 	let time_zone = shell_time_zone(host);
