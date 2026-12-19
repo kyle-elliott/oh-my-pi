@@ -291,10 +291,11 @@ fn config_vars(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let mut out = PStr::default();
 	for arg in args {
 		let value = interp.read_sv(&arg)?;
-		let name = interp.stringify(&value)?;
+		let mut name = interp.stringify(&value)?;
 		let prefix = name.bytes.first() == Some(&b':');
 		let suffix = name.bytes.last() == Some(&b':') && name.bytes.len() > usize::from(prefix);
-		let name = PStr::new(name.bytes[usize::from(prefix)..name.bytes.len() - usize::from(suffix)].to_vec(), name.utf8);
+		if suffix { name.bytes.pop(); }
+		if prefix { name.bytes.remove(0); }
 		let exact = hv.entries().get(&HKey::new(&name)).map(config_value);
 		let mut emit = |name: PStr, value: Option<&PStr>| {
 			out.push(&config_line(if prefix { PStr::default() } else { name }, value, !suffix));
