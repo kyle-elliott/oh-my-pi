@@ -54,7 +54,7 @@ fn markdown(pkg: &Value) -> String {
 		let _ = write!(md, "{description}\n\n");
 	}
 
-	let _ = write!(md, "**Latest:** {}", if key.is_empty() { "unknown" } else { &key });
+	let _ = write!(md, "**Latest:** {}", if key.is_empty() { "unknown" } else { key });
 	if let Some(license) = latest
 		.map(|version| strs_of(version, "license"))
 		.filter(|list| !list.is_empty())
@@ -128,9 +128,9 @@ fn markdown(pkg: &Value) -> String {
 /// The latest stable version entry, falling back to a dev branch. The returned
 /// key is the one the TS handler reported (the object key, or the `version`
 /// field for the fallback).
-fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (String, Option<&Value>) {
+fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (&str, Option<&Value>) {
 	let Some(versions) = versions else {
-		return (String::new(), None);
+		return ("", None);
 	};
 	let mut latest: Option<(&String, &Value)> = None;
 	for (key, version) in versions {
@@ -147,18 +147,16 @@ fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (String,
 		}
 	}
 	if let Some((key, version)) = latest {
-		return (key.clone(), Some(version));
+		return (key, Some(version));
 	}
 	for key in DEV_BRANCHES {
 		if let Some(version) = versions.get(key) {
-			return (str_of(version, "version").unwrap_or_default().to_owned(), Some(version));
+			return (str_of(version, "version").unwrap_or_default(), Some(version));
 		}
 	}
 	match versions.iter().next() {
-		Some((_, version)) => {
-			(str_of(version, "version").unwrap_or_default().to_owned(), Some(version))
-		},
-		None => (String::new(), None),
+		Some((_, version)) => (str_of(version, "version").unwrap_or_default(), Some(version)),
+		None => ("", None),
 	}
 }
 
