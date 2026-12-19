@@ -77,7 +77,7 @@ pub(crate) fn filter_for(
 		{
 			compact_diff_listing(&cleaned, mode)
 		},
-		Some("diff") => compact_diff_output(&cleaned),
+		Some("diff") => compact_diff_output(&cleaned).unwrap_or(cleaned),
 		Some("show") if is_show_custom_format(ctx.command) => cleaned,
 		Some("show") if keeps_patch_whole(ctx, overlay_program, input, &cleaned, exit_code) => {
 			cleaned
@@ -776,10 +776,9 @@ fn condense_show(input: &str) -> String {
 	};
 	let prelude = &input[..diff_start];
 	let diff = &input[diff_start + 1..];
-	let diff_summary = compact_diff_output(diff);
-	if diff_summary == diff {
+	let Some(diff_summary) = compact_diff_output(diff).filter(|summary| summary != diff) else {
 		return primitives::head_tail_lines(input, 80, 40);
-	}
+	};
 
 	let mut out = String::new();
 	push_show_commit_summary(&mut out, prelude);
@@ -1007,16 +1006,18 @@ struct DiffHunk {
 	lines:  Vec<String>,
 }
 
-pub(crate) fn compact_diff_output(input: &str) -> String {
+/// Stat-style summary of a unified diff; `None` when `input` holds no counted
+/// change, so the caller keeps it as is.
+pub(crate) fn compact_diff_output(input: &str) -> Option<String> {
 	let files = parse_unified_diff(input);
 	if files.is_empty() {
-		return input.to_string();
+		return None;
 	}
 
 	let total_added: usize = files.iter().map(|file| file.added).sum();
 	let total_removed: usize = files.iter().map(|file| file.removed).sum();
 	if total_added == 0 && total_removed == 0 {
-		return input.to_string();
+		return None;
 	}
 
 	let mut out = String::new();
@@ -1073,7 +1074,7 @@ pub(crate) fn compact_diff_output(input: &str) -> String {
 	if files.len() > 12 {
 		let _ = writeln!(out, "\n[…{} files from changes elided…]", files.len() - 12);
 	}
-	out
+	Some(out)
 }
 
 fn parse_unified_diff(input: &str) -> Vec<DiffFile<'_>> {

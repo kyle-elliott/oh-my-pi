@@ -50,7 +50,7 @@ pub fn filter(ctx: &MinimizerCtx<'_>, input: &str, exit_code: i32) -> MinimizerO
 		"err" => compact_err_output(&cleaned),
 		"test" => compact_test_output(&cleaned),
 		"diff" if git::keeps_patch_whole(ctx, ctx.program, input, &cleaned, exit_code) => cleaned,
-		"diff" => git::compact_diff_output(&cleaned),
+		"diff" => git::compact_diff_output(&cleaned).unwrap_or(cleaned),
 		"format" => compact_format_output(&cleaned),
 		"pipe" => compact_pipe_like_output(&cleaned, exit_code),
 		"ps" => compact_ps_output(&cleaned),
