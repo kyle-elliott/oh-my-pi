@@ -808,8 +808,9 @@ fn set_alias(aliases: &Hv, name: &str, spec: &str) -> Result<Value, String> {
 		}
 	}
 	let result = Value::Str(expansion);
-	let key = HKey::new(&PStr::from_str(&name.to_ascii_lowercase()));
-	aliases.entries_mut().insert(key, new_sv(result.clone()));
+	let mut key = PStr::from_str(name);
+	key.bytes.make_ascii_lowercase();
+	aliases.entries_mut().insert(HKey::from_pstr(key), new_sv(result.clone()));
 	Ok(result)
 }
 
