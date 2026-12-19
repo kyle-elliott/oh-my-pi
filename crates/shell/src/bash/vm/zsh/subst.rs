@@ -13,6 +13,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BStr, BString};
 
 use super::{
@@ -1961,7 +1963,7 @@ fn paramsubst(
 	let mut mods = 0u8;
 	let mut shsplit: u32 = 0;
 	let ssub = pf_flags & PREFORK_SINGLE != 0;
-	let mut sep: Option<Vec<u8>> = None;
+	let mut sep: Option<Cow<'static, [u8]>> = None;
 	let mut spsep: Option<Vec<u8>> = None;
 	let mut premul: Option<Vec<u8>> = None;
 	let mut postmul: Option<Vec<u8>> = None;
@@ -2115,7 +2117,7 @@ fn paramsubst(
 					b'w' => whichlen = 2,
 					b'W' => whichlen = 3,
 					b'f' => spsep = Some(b"\n".to_vec()),
-					b'F' => sep = Some(b"\n".to_vec()),
+					b'F' => sep = Some(Cow::Borrowed(b"\n")),
 					b'0' => spsep = Some(vec![META, b' ']),
 					b's' | b'j' => {
 						let tt = c == b's';
@@ -2129,7 +2131,7 @@ fn paramsubst(
 						if tt {
 							spsep = Some(arg);
 						} else {
-							sep = Some(arg);
+							sep = Some(Cow::Owned(arg));
 						}
 						s = t + arglen - 1;
 					},
@@ -3228,7 +3230,7 @@ struct Post {
 	spbreak: i32,
 	nojoin: i32,
 	ssub: bool,
-	sep: Option<Vec<u8>>,
+	sep: Option<Cow<'static, [u8]>>,
 	spsep: Option<Vec<u8>>,
 	casmod: Option<text::CaseMod>,
 	getkeys: i32,
@@ -4351,10 +4353,10 @@ pub fn heredoc(ex: &mut Expander<'_, '_>, raw: &[u8]) -> X<BString> {
 /// # Errors
 /// A substitution or math error.
 pub fn arith_value(ex: &mut Expander<'_, '_>, src: &[u8]) -> X<Number> {
-	let e: std::borrow::Cow<'_, [u8]> = if crate::bash::syntax::zsh::tok::has_token(src) {
-		std::borrow::Cow::Owned(singsub(ex, src.to_vec())?)
+	let e: Cow<'_, [u8]> = if crate::bash::syntax::zsh::tok::has_token(src) {
+		Cow::Owned(singsub(ex, src.to_vec())?)
 	} else {
-		std::borrow::Cow::Borrowed(src)
+		Cow::Borrowed(src)
 	};
 	if let Some(Atom::Str(Some(s))) = replay(ex) {
 		let t = std::str::from_utf8(&s).unwrap_or("0");
