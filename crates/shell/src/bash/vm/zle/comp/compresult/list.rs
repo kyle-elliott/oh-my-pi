@@ -11,7 +11,7 @@
 //! `calclist`) does not write the colour sequences of `%F`/`%K`, which
 //! zsh writes to the terminal even then.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, io::Write as _, sync::Arc};
 
 use bstr::ByteSlice;
 
@@ -245,9 +245,15 @@ pub fn printfmt_in(
 					cc += 1;
 				},
 				b'n' => {
-					let nc = n.to_string();
+					let mut buf = [0u8; 11];
+					let nc = {
+						let mut w = &mut buf[..];
+						let _ = write!(w, "{n}");
+						let left = w.len();
+						&buf[..11 - left]
+					};
 					if let Some(pr) = pr.as_deref_mut() {
-						pr.out.extend_from_slice(nc.as_bytes());
+						pr.out.extend_from_slice(nc);
 					}
 					cc += i32::try_from(nc.len()).unwrap_or(0);
 				},
