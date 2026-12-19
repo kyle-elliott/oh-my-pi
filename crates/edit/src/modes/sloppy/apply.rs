@@ -1159,25 +1159,24 @@ fn covers_whole_lines(content: &str, start: usize, end: usize) -> bool {
 /// The one match among several that `find` states as typed: the only one
 /// spanning whole lines, else the only one (of the whole-line matches, when
 /// there are any) at the indentation `find` was typed with.
-fn preferred_candidate(content: &str, find: &str, candidates: &[Candidate]) -> Option<Candidate> {
-	let whole = candidates
-		.iter()
-		.filter(|candidate| covers_whole_lines(content, candidate.start, candidate.end))
+fn preferred_candidate(content: &str, find: &str, candidates: &[Candidate]) -> Option<usize> {
+	let whole = (0..candidates.len())
+		.filter(|&index| covers_whole_lines(content, candidates[index].start, candidates[index].end))
 		.collect::<Vec<_>>();
 	if let [only] = whole[..] {
-		return Some(only.clone());
+		return Some(only);
 	}
 	let pool = if whole.is_empty() {
-		candidates.iter().collect()
+		(0..candidates.len()).collect()
 	} else {
 		whole
 	};
 	let typed = indentation(find);
-	let mut same_depth = pool
-		.into_iter()
-		.filter(|candidate| indentation(&content[line_start(content, candidate.start)..]) == typed);
+	let mut same_depth = pool.into_iter().filter(|&index| {
+		indentation(&content[line_start(content, candidates[index].start)..]) == typed
+	});
 	match (same_depth.next(), same_depth.next()) {
-		(Some(only), None) => Some(only.clone()),
+		(Some(only), None) => Some(only),
 		_ => None,
 	}
 }
@@ -1218,7 +1217,9 @@ fn resolve_candidates(
 		&& !operation.pattern_text.trim().is_empty()
 		&& let Some(chosen) = preferred_candidate(content, &operation.pattern_text, &candidates)
 	{
-		return Ok(vec![chosen]);
+		candidates.swap(0, chosen);
+		candidates.truncate(1);
+		return Ok(candidates);
 	}
 	if candidates.is_empty() {
 		return Err(no_match_error(haystack, pattern, operation, operation_number, path));
