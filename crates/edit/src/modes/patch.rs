@@ -1,7 +1,7 @@
 //! `patch` mode: JSON `edits[]` of `{op, rename?, diff?}` hunks against one
 //! path. Port of `packages/coding-agent/src/edit/modes/patch.ts`.
 
-use std::{cell::OnceCell, collections::HashSet, fmt::Write, sync::Arc};
+use std::{borrow::Cow, cell::OnceCell, collections::HashSet, fmt::Write, sync::Arc};
 
 use crate::{
 	diff_string::{
@@ -534,16 +534,16 @@ fn sequence_preview(lines: &[&str], index: usize) -> String {
 		.iter()
 		.enumerate()
 		.map(|(offset, line)| {
-			let truncated = if line.chars().count() > MATCH_PREVIEW_MAX_LEN {
-				format!(
+			let truncated: Cow<'_, str> = if line.chars().count() > MATCH_PREVIEW_MAX_LEN {
+				Cow::Owned(format!(
 					"{}…",
 					line
 						.chars()
 						.take(MATCH_PREVIEW_MAX_LEN - 1)
 						.collect::<String>()
-				)
+				))
 			} else {
-				(*line).to_owned()
+				Cow::Borrowed(line)
 			};
 			format!("  {} | {truncated}", start + offset + 1)
 		})

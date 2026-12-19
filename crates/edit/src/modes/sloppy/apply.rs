@@ -876,17 +876,19 @@ fn no_match_error(
 	let offset = occurrences
 		.first()
 		.map_or(closest.1, |occurrence| source_start(normalized, occurrence.start, 0));
-	let correction = if occurrences.is_empty() && closest.2 < 0.35 && !closest.0.is_empty() {
-		let corrected = operation.pattern_text.replacen(literal, &closest.0, 1);
-		format!(
-			"Copy-ready corrected operation:\n{}",
-			operation_payload(operation, path, operation.all, Some(&corrected))
-		)
-	} else {
-		"No copy-ready correction — the closest current text is only a fuzzy match. Re-read the \
-		 region above and rebuild the old side from the exact current text."
-			.to_owned()
-	};
+	let correction: Cow<'static, str> =
+		if occurrences.is_empty() && closest.2 < 0.35 && !closest.0.is_empty() {
+			let corrected = operation.pattern_text.replacen(literal, &closest.0, 1);
+			Cow::Owned(format!(
+				"Copy-ready corrected operation:\n{}",
+				operation_payload(operation, path, operation.all, Some(&corrected))
+			))
+		} else {
+			Cow::Borrowed(
+				"No copy-ready correction — the closest current text is only a fuzzy match. Re-read \
+				 the region above and rebuild the old side from the exact current text.",
+			)
+		};
 	EditError::matched(format!(
 		"{first}\nCurrent file content near the closest match (no re-read needed):\n{}\n{correction}",
 		numbered_preview(content, offset)
