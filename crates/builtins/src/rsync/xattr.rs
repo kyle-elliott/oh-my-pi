@@ -750,21 +750,61 @@ struct KeyItem {
 	datum: Vec<u8>,
 }
 
-fn key_of(set: &XattrSet) -> Vec<KeyItem> {
+/// A [`KeyItem`] borrowed from its set; hashes and compares like the owned item.
+struct KeyRef<'a> {
+	name: &'a [u8],
+	len: u64,
+	datum: KeyDatum<'a>,
+}
+
+/// The value of a short item, or the digest standing in for a long one.
+enum KeyDatum<'a> {
+	Full(&'a [u8]),
+	Digest([u8; XATTR_SUM_LEN]),
+}
+
+impl KeyDatum<'_> {
+	fn as_slice(&self) -> &[u8] {
+		match self {
+			Self::Full(value) => value,
+			Self::Digest(sum) => sum,
+		}
+	}
+}
+
+impl Hash for KeyRef<'_> {
+	fn hash<H: Hasher>(&self, state: &mut H) {
+		self.name.hash(state);
+		self.len.hash(state);
+		self.datum.as_slice().hash(state);
+	}
+}
+
+impl KeyRef<'_> {
+	fn matches(&self, item: &KeyItem) -> bool {
+		self.name == item.name.as_slice() && self.len == item.len && self.datum.as_slice() == item.datum.as_slice()
+	}
+
+	fn to_item(&self) -> KeyItem {
+		KeyItem { name: self.name.to_vec(), len: self.len, datum: self.datum.as_slice().to_vec() }
+	}
+}
+
+fn key_of(set: &XattrSet) -> Vec<KeyRef<'_>> {
 	(0..set.items.len())
 		.map(|i| {
 			let len = set.full_len(i);
 			let datum = if len > MAX_FULL_DATUM as u64 {
-				item_digest(set, i).to_vec()
+				KeyDatum::Digest(item_digest(set, i))
 			} else {
-				set.items[i].1.clone()
+				KeyDatum::Full(&set.items[i].1)
 			};
-			KeyItem { name: set.items[i].0.clone(), len, datum }
+			KeyRef { name: &set.items[i].0, len, datum }
 		})
 		.collect()
 }
 
-fn hash_key(key: &[KeyItem]) -> u64 {
+fn hash_key<K: Hash>(key: &[K]) -> u64 {
 	let mut hasher = DefaultHasher::new();
 	key.hash(&mut hasher);
 	hasher.finish()
@@ -875,22 +915,22 @@ impl XattrSender {
 			w.write_varint(varint_len(item.len)?)?;
 			w.write_all(&wire)?;
 			w.write_u8(0)?;
-			w.write_all(&item.datum)?;
+			w.write_all(item.datum.as_slice())?;
 		}
 		let ndx = u32::try_from(self.sets.len())
 			.map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "too many xattr sets"))?;
 		let states = initial_states(key.iter().map(|item| item.len));
-		self.sets.push(SentSet { key, states });
+		self.sets.push(SentSet { key: key.iter().map(KeyRef::to_item).collect(), states });
 		self.lookup.entry(hash).or_default().push(ndx);
 		Ok(ndx)
 	}
 
-	fn find(&self, hash: u64, key: &[KeyItem]) -> Option<u32> {
-		self.lookup
-			.get(&hash)?
-			.iter()
-			.copied()
-			.find(|&ndx| self.sets.get(ndx as usize).is_some_and(|sent| sent.key == key))
+	fn find(&self, hash: u64, key: &[KeyRef<'_>]) -> Option<u32> {
+		self.lookup.get(&hash)?.iter().copied().find(|&ndx| {
+			self.sets.get(ndx as usize).is_some_and(|sent| {
+				sent.key.len() == key.len() && key.iter().zip(&sent.key).all(|(r, item)| r.matches(item))
+			})
+		})
 	}
 
 	/// send_xattr_request, sender side: reads the generator's request for cache entry
