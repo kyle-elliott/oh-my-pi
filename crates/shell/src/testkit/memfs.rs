@@ -6,6 +6,7 @@
 //! no engine path expects a synchronous filesystem answer.
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, VecDeque},
 	io,
 	sync::{
@@ -246,12 +247,12 @@ impl MemFs {
 
 	/// `path` with symbolic links at its end followed (at most 40, as
 	/// `SYMLOOP_MAX`).
-	fn resolve_links(&self, path: &[u8]) -> BString {
-		let mut path = BString::from(trim(path));
+	fn resolve_links<'p>(&self, path: &'p [u8]) -> Cow<'p, [u8]> {
+		let mut path = Cow::Borrowed(trim(path));
 		let nodes = self.nodes.lock();
 		for _ in 0..40 {
-			match nodes.get(path.as_slice()) {
-				Some(Node::Link { target }) => path = link_target(&path, target),
+			match nodes.get(path.as_ref()) {
+				Some(Node::Link { target }) => path = Cow::Owned(link_target(&path, target).into()),
 				_ => break,
 			}
 		}
@@ -261,7 +262,7 @@ impl MemFs {
 	/// The node at `path` with `f` applied to it (following links).
 	fn update(&self, path: &[u8], f: impl FnOnce(&mut Node) -> io::Result<()>) -> io::Result<()> {
 		let path = self.resolve_links(path);
-		match self.nodes.lock().get_mut(path.as_slice()) {
+		match self.nodes.lock().get_mut(path.as_ref()) {
 			Some(node) => f(node),
 			None => Err(io::ErrorKind::NotFound.into()),
 		}
@@ -269,7 +270,7 @@ impl MemFs {
 
 	fn open_now(&self, path: &[u8], flags: OpenFlags, mode: u32) -> io::Result<Box<dyn File>> {
 		let resolved = self.resolve_links(path);
-		let path = resolved.as_slice();
+		let path = resolved.as_ref();
 		let mut nodes = self.nodes.lock();
 		let data = match nodes.get(path) {
 			Some(Node::Dir { .. }) if flags.contains(OpenFlags::WRITE) => {
@@ -822,7 +823,7 @@ impl Fs for MemFs {
 	}
 
 	fn lock(&mut self, path: &BStr) -> FsPoll<Box<dyn File>> {
-		let resolved = self.resolve_links(path);
+		let resolved = BString::from(self.resolve_links(path).into_owned());
 		let res = if self.locks.lock().contains(&resolved) {
 			Err(io::ErrorKind::WouldBlock.into())
 		} else {
