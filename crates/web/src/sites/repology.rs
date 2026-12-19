@@ -1,7 +1,7 @@
 //! Repology (`repology.org/project/<name>`): packaging status across
 //! distributions from the Repology API.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -165,10 +165,10 @@ fn summary(name: &str, packages: &[Value], page_url: &str) -> Done {
 	if let Some(summary) = summary {
 		let _ = write!(md, "{summary}\n\n");
 	}
-	let newest = if newest_versions.is_empty() {
-		"unknown".to_owned()
+	let newest: Cow<'_, str> = if newest_versions.is_empty() {
+		Cow::Borrowed("unknown")
 	} else {
-		newest_versions.join(", ")
+		Cow::Owned(newest_versions.join(", "))
 	};
 	let _ = writeln!(md, "**Newest Version:** {newest}");
 	let _ = writeln!(md, "**Repositories:** {}", packages.len());

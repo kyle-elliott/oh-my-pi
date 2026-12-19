@@ -27,8 +27,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	fetch_retry(
 		Fetch::get(summary_url).accept_json(),
 		Box::new(move |reply: Fetched, _: &Context| {
-			let data = reply.json_value()?;
-			let article = data.get("result")?.get(&pmid)?.clone();
+			let mut data = reply.json_value()?;
+			let article = data.get_mut("result")?.get_mut(&pmid)?.take();
 			let title = str_of(&article, "title")
 				.unwrap_or("PubMed Article")
 				.to_owned();
@@ -39,9 +39,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 				Fetch::get(abstract_url).header("Accept", TEXT_ACCEPT),
 				Box::new(move |abstract_reply: Fetched, _: &Context| {
 					let mut notes: Vec<String> = Vec::new();
-					let abstract_text = abstract_reply
-						.body_text()
-						.map(|text| text.trim().to_owned());
+					let abstract_text = abstract_reply.body_text();
 					if abstract_text.is_some() {
 						notes.push("Fetched abstract via NCBI E-utilities".to_owned());
 					}
@@ -58,7 +56,10 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 						if notes.is_empty() {
 							notes.push("Fetched via NCBI E-utilities".to_owned());
 						}
-						let abstract_text = abstract_text.as_deref().filter(|text| !text.is_empty());
+						let abstract_text = abstract_text
+							.as_deref()
+							.map(str::trim)
+							.filter(|text| !text.is_empty());
 						let mut done =
 							Done::new(article_markdown(&pmid, &article, abstract_text, &mesh), METHOD)
 								.title(title);

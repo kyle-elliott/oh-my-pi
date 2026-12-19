@@ -1,7 +1,7 @@
 //! searchcode.com. A `/codesearch/view/<id>` page is one snippet from the
 //! `result` API; a search page is one query against the `codesearch_I` API.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -41,7 +41,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		.find_map(|key| {
 			url.query_pairs()
 				.find(|(name, _)| name == *key)
-				.map(|(_, value)| value.into_owned())
+				.map(|(_, value)| value)
 		})
 		.filter(|value| !value.is_empty())
 		.and_then(|value| leading_int(&value))
@@ -92,8 +92,10 @@ fn snippet(id: &str) -> Option<Action> {
 			.or_else(|| str_of(&data, "location"))
 			.map_or_else(|| format!("Result {id}"), str::to_owned);
 		let lines = parse_lines(data.get("lines"));
-		let view_url = str_of(&data, "url")
-			.map_or_else(|| format!("https://searchcode.com/codesearch/view/{id}"), str::to_owned);
+		let view_url = str_of(&data, "url").map_or_else(
+			|| Cow::Owned(format!("https://searchcode.com/codesearch/view/{id}")),
+			Cow::Borrowed,
+		);
 		let mut md = format!(
 			"# {filename}\n\n## Description\n\nCode snippet from searchcode.com.\n\n## Metadata\n\n"
 		);
@@ -131,9 +133,9 @@ fn write_result(md: &mut String, result: &Value) {
 		.unwrap_or("Result");
 	let lines = parse_lines(result.get("lines"));
 	let id = result_id(result);
-	let view_url = str_of(result, "url").map(str::to_owned).or_else(|| {
+	let view_url = str_of(result, "url").map(Cow::Borrowed).or_else(|| {
 		id.as_ref()
-			.map(|id| format!("https://searchcode.com/codesearch/view/{id}"))
+			.map(|id| Cow::Owned(format!("https://searchcode.com/codesearch/view/{id}")))
 	});
 	let _ = writeln!(md, "### {filename}\n");
 	for (label, value) in [

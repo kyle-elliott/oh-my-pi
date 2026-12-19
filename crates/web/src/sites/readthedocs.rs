@@ -48,8 +48,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			html_to_markdown(&html, None).trim().to_owned()
 		});
 
-		let page = final_url.path().to_owned();
-		let Some(source) = edit_source(&nodes, &page, &mut notes) else {
+		let page = final_url.path();
+		let Some(source) = edit_source(&nodes, page, &mut notes) else {
 			return finish(content, notes);
 		};
 		fetch(Fetch::get(source.clone()), move |reply, _| {

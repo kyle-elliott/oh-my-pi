@@ -111,14 +111,12 @@ fn format_track(track: &Value) -> String {
 	let title = str_of(track, "title")
 		.or_else(|| recording.and_then(|r| str_of(r, "title")))
 		.unwrap_or("Untitled");
-	let number = str_of(track, "number").map(str::to_owned).or_else(|| {
-		u64_of(track, "position")
-			.filter(|position| *position > 0)
-			.map(|position| position.to_string())
-	});
-	let mut line = match number {
+	let mut line = match str_of(track, "number") {
 		Some(number) => format!("{number}. {title}"),
-		None => format!("- {title}"),
+		None => match u64_of(track, "position").filter(|position| *position > 0) {
+			Some(position) => format!("{position}. {title}"),
+			None => format!("- {title}"),
+		},
 	};
 	let length = u64_of(track, "length").or_else(|| recording.and_then(|r| u64_of(r, "length")));
 	if let Some(duration) = duration_ms(length) {

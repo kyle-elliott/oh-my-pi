@@ -1,7 +1,7 @@
 //! VS Code Marketplace (`marketplace.visualstudio.com/items?itemName=…`):
 //! extension metadata from the gallery `extensionquery` API.
 
-use std::{collections::HashMap, fmt::Write as _};
+use std::{borrow::Cow, collections::HashMap, fmt::Write as _};
 
 use serde_json::{Value, json};
 use url::Url;
@@ -60,12 +60,12 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			.or_else(|| opt_str(extension, "description"))
 			.filter(|text| !text.is_empty());
 		let publisher_display = publisher.and_then(|publisher| opt_str(publisher, "displayName"));
-		let publisher_label = match publisher_display {
+		let publisher_label: Cow<'_, str> = match publisher_display {
 			Some(display) if !display.is_empty() && display != publisher_name => {
-				format!("{display} ({publisher_name})")
+				Cow::Owned(format!("{display} ({publisher_name})"))
 			},
-			Some(display) => display.to_owned(),
-			None => publisher_name.to_owned(),
+			Some(display) => Cow::Borrowed(display),
+			None => Cow::Borrowed(publisher_name),
 		};
 
 		let versions = arr_of(extension, "versions");

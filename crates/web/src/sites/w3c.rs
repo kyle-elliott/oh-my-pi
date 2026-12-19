@@ -36,7 +36,6 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 				.or_else(|| str_of(&latest, "shortlink"))
 				.or_else(|| str_of(&spec, "shortlink"))
 				.map(str::to_owned);
-			let status = str_of(&latest, "status").map(str::to_owned);
 			let history = link(&spec, "version-history").map(str::to_owned);
 			let editors_url = link(&latest, "editors").map(str::to_owned);
 
@@ -45,7 +44,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 					&name,
 					title.as_deref(),
 					abstract_md.as_deref(),
-					status.as_deref(),
+					str_of(&latest, "status"),
 					&editors,
 					latest_version.as_deref(),
 					history.as_deref(),

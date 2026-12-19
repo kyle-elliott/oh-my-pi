@@ -42,13 +42,13 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			let data = reply.json_value()?;
 			let latest = data.get("latest")?;
 			let pubspec = latest.get("pubspec")?;
-			let version = str_of(latest, "version").unwrap_or_default().to_owned();
+			let version = str_of(latest, "version").unwrap_or_default();
 			let title = str_of(&data, "name").unwrap_or(name.as_str()).to_owned();
-			let mut md = summary(&data, pubspec, &version);
+			let mut md = summary(&data, pubspec, version);
 			let readme_url = format!(
 				"https://pub.dev/packages/{}/versions/{}/readme",
 				segment(&name),
-				segment(&version)
+				segment(version)
 			);
 			fetch(Fetch::get(readme_url), move |reply, _| {
 				if let Some(readme) = readme_markdown(&reply) {
