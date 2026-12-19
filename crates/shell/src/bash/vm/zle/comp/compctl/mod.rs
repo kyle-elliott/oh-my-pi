@@ -1326,16 +1326,17 @@ fn emit(ctx: &mut Ctx<'_, '_>, o: &mut Out, s: Option<&[u8]>, c: &Cc, ispat: boo
 /// global match specifications (`compctl -M spec…`).
 pub fn compctl(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 	let mut st = state(ctx)?;
-	let before = st.clone();
-	let r = bin_compctl(ctx, &mut st, args);
-	if st != before {
+	let mut dirty = false;
+	let r = bin_compctl(ctx, &mut st, args, &mut dirty);
+	if dirty {
 		save(ctx, MiscKey::ZshCompctl, Some(&st));
 	}
 	r
 }
 
 #[allow(clippy::too_many_lines, reason = "one function, as zsh's bin_compctl")]
-fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
+/// `dirty` is set when `st` may have changed (listings never change it).
+fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString], dirty: &mut bool) -> R {
 	let mut p = Parser {
 		words:  args
 			.iter()
@@ -1356,10 +1357,16 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 				}
 			}
 			st.gmatch = specs;
+			*dirty = true;
 			// zsh's `set_gmatcher` returns 1 either way.
 			return done(1);
 		}
-		if get_compctl(ctx, &mut p, &mut a, &mut cc, Some(&mut *st), true, false).is_err() {
+		let got = get_compctl(ctx, &mut p, &mut a, &mut cc, Some(&mut *st), true, false);
+		// cc_assign() writes a special compctl (-C/-D/-T) unless listing.
+		if p.cclist & cl::LIST == 0 && p.cclist & cl::SPECIAL != 0 {
+			*dirty = true;
+		}
+		if got.is_err() {
 			return done(1);
 		}
 		showmask = cc.mask;
@@ -1442,6 +1449,7 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 		if p.cclist & cl::SPECIAL != 0 {
 			ctx.usage("extraneous commands ignored");
 		} else {
+			*dirty = true;
 			process_cc(ctx, st, &rest, &cc, p.cclist & cl::REMOVE != 0)?;
 		}
 	}
