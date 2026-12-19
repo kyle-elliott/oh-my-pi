@@ -748,10 +748,8 @@ pub async fn clone(
 	cancel: Option<CancellationToken>,
 ) -> Result<()> {
 	let absolute = std::path::absolute(target_dir)?;
-	let parent = absolute
-		.parent()
-		.map_or_else(|| absolute.clone(), Path::to_owned);
-	tokio::fs::create_dir_all(&parent).await?;
+	let parent = absolute.parent().unwrap_or(&absolute);
+	tokio::fs::create_dir_all(parent).await?;
 
 	let shallow = options.sha.is_none();
 	let mut args = vec!["clone".to_owned()];
@@ -774,7 +772,7 @@ pub async fn clone(
 		cancel: cancel.clone(),
 		..RunOptions::default()
 	};
-	let outcome = run_checked(&parent, &args, &run_options).await;
+	let outcome = run_checked(parent, &args, &run_options).await;
 	if let Err(err) = outcome {
 		let _ = tokio::fs::remove_dir_all(&absolute).await;
 		return Err(err);
