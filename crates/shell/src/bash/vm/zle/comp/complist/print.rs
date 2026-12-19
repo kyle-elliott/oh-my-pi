@@ -14,7 +14,7 @@
 //! already shown ([`Penv::skip`]). The printers are deterministic given
 //! that state and the answers, so the second run retraces the first.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::BString;
 use xutf::{Utf8Decoder, Utf8Step};
@@ -930,8 +930,8 @@ impl P<'_> {
 		let cols = self.e.columns;
 		let stat = fmt.is_none();
 		let mut cc = 0i32;
-		let fmt: Vec<u8> = match fmt {
-			Some(f) => f.to_vec(),
+		let fmt: Cow<'_, [u8]> = match fmt {
+			Some(f) => Cow::Borrowed(f),
 			None if self.c.list.mlbeg >= 0 => match self.c.list.mstatus.clone() {
 				None => {
 					self.l().mlprinted = 0;
@@ -939,10 +939,10 @@ impl P<'_> {
 				},
 				Some(s) => {
 					cc = -1;
-					s.into()
+					Cow::Owned(s.into())
 				},
 			},
-			None => self.c.list.mlistp.clone().map_or_default(Vec::from),
+			None => Cow::Owned(self.c.list.mlistp.clone().map_or_default(Vec::from)),
 		};
 		let (mut l, mut b, mut s, mut u) = (0i32, false, false, false);
 		let mut nc: Vec<u8> = Vec::new();

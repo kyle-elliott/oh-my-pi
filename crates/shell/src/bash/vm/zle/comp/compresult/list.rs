@@ -476,12 +476,11 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 	for &g in &gs {
 		let (mut glong, mut gshort, mut ndisp, mut totl) = (1i32, zcols, 0i32, 0i32);
 		let mut hasf = false;
-		c.groups.get_mut(g).flags |= cgf::PACKED | cgf::ROWS;
-		let ylist = c.groups.get(g).ylist.clone();
+		let gr = c.groups.get_mut(g);
+		gr.flags |= cgf::PACKED | cgf::ROWS;
 		if onlyexpl == 0
-			&& let Some(pp) = ylist
+			&& let Some(pp) = &gr.ylist
 		{
-			let gr = c.groups.get_mut(g);
 			if !pp.is_empty() {
 				if !e.listpacked {
 					gr.flags &= !cgf::PACKED;
@@ -505,7 +504,7 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 			if nl || pp.len() < 2 {
 				// Count the lines.
 				gr.flags |= cgf::LINES;
-				for s in &pp {
+				for s in pp {
 					let mut sp: &[u8] = s;
 					while !sp.is_empty() {
 						if let Some(at) = sp.iter().position(|&ch| ch == b'\n') {
@@ -519,7 +518,7 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 					nlines += 1;
 				}
 			} else {
-				for s in &pp {
+				for s in pp {
 					let l = w(s);
 					ndisp += 1;
 					glong = glong.max(l);
@@ -924,8 +923,7 @@ pub fn printlist(
 	}
 	let gs: Vec<GId> = c.groups.list(c.core.amatches).collect();
 	for g in gs {
-		let expls = c.groups.get(g).expls.clone();
-		for ex in &expls {
+		for ex in &c.groups.get(g).expls {
 			if (ex.count != 0 || ex.always)
 				&& (ld.onlyexpl == 0 || ld.onlyexpl & (if ex.always { 2 } else { 1 }) != 0)
 			{
@@ -963,7 +961,7 @@ pub fn printlist(
 			})
 		};
 		if ld.onlyexpl == 0
-			&& let Some(pp) = gr.ylist.clone().filter(|p| !p.is_empty())
+			&& let Some(pp) = gr.ylist.as_ref().filter(|p| !p.is_empty())
 		{
 			if pnl {
 				list_nl(pr, &mut ml, &mut cl);
@@ -1212,8 +1210,7 @@ pub fn iprintm(
 	let mut len;
 	if let Some(disp) = &m.disp {
 		if m.flags & cmf::DISPLINE != 0 {
-			let disp = disp.clone();
-			printfmt_in(&disp, 0, Some(pr), false, e.columns, e.cs);
+			printfmt_in(disp, 0, Some(pr), false, e.columns, e.cs);
 			return;
 		}
 		let (out, w) = niceformatted(disp, e.cs);

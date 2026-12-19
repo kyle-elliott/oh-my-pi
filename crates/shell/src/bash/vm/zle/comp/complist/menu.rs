@@ -120,9 +120,9 @@ fn unmeta_call(
 
 /// zsh `ungetkeycmd()`: the keys of the last command are read again.
 fn ungetkeycmd(zw: &mut Zw<'_, '_>) {
-	let keys = zw.ed.keybuf.clone();
-	for &b in keys.iter().rev() {
-		zw.ed.unget.push_front(b);
+	let ed = &mut *zw.ed;
+	for &b in ed.keybuf.iter().rev() {
+		ed.unget.push_front(b);
 	}
 }
 
@@ -180,13 +180,13 @@ fn cur_match(c: &Comp) -> Option<Cmatch> {
 
 /// The enabled suffix aliases (zsh `sufaliastab` nodes not disabled).
 fn suffix_aliases(zw: &mut Zw<'_, '_>) -> Vec<BString> {
-	let off = match state::record(zw.cx.store, zw.vp, Key::Misc(MiscKey::ZshDisabledSuffixAliases)) {
-		Ok(Some(Record::Words(w))) => w.clone(),
-		_ => Vec::new(),
-	};
-	state::scan(&zw.k.root, zw.cx.store, zw.vp, Table::ZshAlias)
-		.unwrap_or_default()
-		.into_iter()
+	let all = state::scan(&zw.k.root, zw.cx.store, zw.vp, Table::ZshAlias).unwrap_or_default();
+	let off: &[BString] =
+		match state::record(zw.cx.store, zw.vp, Key::Misc(MiscKey::ZshDisabledSuffixAliases)) {
+			Ok(Some(Record::Words(w))) => w,
+			_ => &[],
+		};
+	all.into_iter()
 		.filter_map(|(k, _)| match k {
 			KeyBuf::ZshAlias { suffix: true, name } if !off.contains(&name) => Some(name),
 			_ => None,
@@ -639,9 +639,10 @@ fn setmstatus(
 	let columns = comp::with_ex(zw, |ex, _| comp::zterm_size(ex)).0;
 	let c = &mut *zw.zle.comp;
 	let mut ret = None;
-	let (p, s): (Vec<u8>, Vec<u8>) = match restore {
+	let line: Vec<u8>;
+	let (p, s): (&[u8], &[u8]) = match restore {
 		Some((sline, scs)) => {
-			let line = c.line.bytes().to_vec();
+			line = c.line.bytes().to_vec();
 			let cs = c.line.cs;
 			let wb = usize::try_from(c.tricky.wb).unwrap_or(0).min(line.len());
 			let lastend = usize::try_from(c.core.lastend).unwrap_or(0);
@@ -651,21 +652,24 @@ fn setmstatus(
 				i32::try_from(line.len()).unwrap_or(0),
 				c.core.lastend - c.tricky.wb,
 			));
-			let p = line.get(wb..cs.max(wb)).unwrap_or_default().to_vec();
+			let p = line.get(wb..cs.max(wb)).unwrap_or_default();
 			let s = if lastend < cs {
-				Vec::new()
+				&[][..]
 			} else {
-				line
-					.get(cs..lastend.min(line.len()))
-					.unwrap_or_default()
-					.to_vec()
+				line.get(cs..lastend.min(line.len())).unwrap_or_default()
 			};
 			set_metaline(zw, &sline, scs);
 			(p, s)
 		},
 		None => (
-			c.complete.complastprefix.clone().map_or_default(Vec::from),
-			c.complete.complastsuffix.clone().map_or_default(Vec::from),
+			c.complete
+				.complastprefix
+				.as_deref()
+				.map_or(&[][..], |v| v.as_slice()),
+			c.complete
+				.complastsuffix
+				.as_deref()
+				.map_or(&[][..], |v| v.as_slice()),
 		),
 	};
 	let (pl, sl) = (p.len() as i32, s.len() as i32);
@@ -683,7 +687,7 @@ fn setmstatus(
 			let from = usize::try_from(pl - h - 3).unwrap_or(0);
 			status.extend_from_slice(&p[from.min(p.len())..]);
 		} else {
-			status.extend_from_slice(&p);
+			status.extend_from_slice(p);
 		}
 		status.extend_from_slice(b"[]");
 		if sl > h - 3 {
@@ -691,7 +695,7 @@ fn setmstatus(
 			status.extend_from_slice(&s[..n]);
 			status.extend_from_slice(b"...");
 		} else {
-			status.extend_from_slice(&s);
+			status.extend_from_slice(s);
 		}
 	}
 	ret
@@ -1605,9 +1609,9 @@ fn ms_dispatch(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>) -> WResult {
 		if ms.mode == MM_INTER {
 			// do_menucmp() put the match on the line; interactive mode
 			// shows only what was typed.
-			let modeline = ms.modeline.clone().unwrap_or_default();
+			let modeline = ms.modeline.as_deref().unwrap_or_default();
 			let c = &mut *zw.zle.comp;
-			c.tricky.origline = Some(BString::from(modeline.clone()));
+			c.tricky.origline = Some(BString::from(modeline));
 			c.tricky.origcs = ms.modecs;
 			c.tricky.origll = ms.modell;
 			let ll = usize::try_from(ms.modell).unwrap_or(0).min(modeline.len());
@@ -1723,12 +1727,12 @@ fn read_paste(p: Paste, done: comp::K<Vec<u8>>) -> WResult {
 /// The incremental search branch (`history-incremental-search-*`, and
 /// characters typed in search mode): `ins` is what was typed.
 fn ms_isearch(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>, mut p: isize, ins: Option<Vec<u8>>) -> WResult {
-	let cmd = ms.cmd.clone().unwrap_or_default();
+	let cmd = ms.cmd.as_deref().map_or(&[][..], |c| c.as_slice());
+	let back = cmd == b"history-incremental-search-backward";
+	let fsearch = cmd == b"history-incremental-search-forward";
 	let op = p;
 	let was = ms.mode == MM_FSEARCH || ms.mode == MM_BSEARCH;
 	let is_ins = ins.is_some();
-	let back = cmd.as_slice() == b"history-incremental-search-backward";
-	let fsearch = cmd.as_slice() == b"history-incremental-search-forward";
 	loop {
 		let c = &mut *zw.zle.comp;
 		if was {
@@ -1978,7 +1982,7 @@ fn ms_undo(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>) -> WResult {
 	{
 		let c = &mut *zw.zle.comp;
 		c.core.menuacc = u.acc;
-		c.core.minfo = u.info.clone();
+		c.core.minfo = u.info;
 		c.list.mline = u.mline;
 		c.list.mlbeg = u.mlbeg;
 		if u.lastmatches.is_some() && c.core.lastmatches != u.lastmatches {
