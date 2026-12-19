@@ -1728,17 +1728,7 @@ pub fn unset_var(
 	keep_outer_locals: bool,
 ) {
 	match unset_target(root, store, vp, name, keep_outer_locals) {
-		Ok(Some((at, true, var))) => {
-			// The local stays declared, unset, with its attributes
-			// (`local v=x; unset v; declare -p v` → `declare -- v`).
-			let kept = var.map(|v| {
-				let value = match v.value {
-					VarValue::Str(_) => VarValue::Str(BString::default()),
-					VarValue::Indexed(_) => VarValue::Indexed(Default::default()),
-					VarValue::Assoc(_) => VarValue::Assoc(Default::default()),
-				};
-				Var { attrs: v.attrs.with(Attrs::INVISIBLE), value }
-			});
+		Ok(Some((at, true, kept))) => {
 			put_scope(root, store, vp, at, name, kept);
 		},
 		Ok(Some((In::Vec(i), false, _))) => {
@@ -1753,7 +1743,9 @@ pub fn unset_var(
 }
 
 /// The scope [`unset_var`] acts on, whether the binding stays declared
-/// there, and its variable; `None`: no scope binds `name`.
+/// there, and its variable as it stays declared there: unset, with its
+/// attributes (`local v=x; unset v; declare -p v` → `declare -- v`);
+/// `None`: no scope binds `name`.
 fn unset_target(
 	root: &Root,
 	store: &mut dyn StateStore,
@@ -1767,10 +1759,22 @@ fn unset_target(
 	let current_func = level_at(root, store, vp, name, Level::Local)?;
 	let temp = !scope_is_func(store, vp, at)?;
 	let keep = Some(at) == current_func || keep_outer_locals || temp;
+	let kept = |v: &Var| {
+		let value = match v.value {
+			VarValue::Str(_) => VarValue::Str(BString::default()),
+			VarValue::Indexed(_) => VarValue::Indexed(Default::default()),
+			VarValue::Assoc(_) => VarValue::Assoc(Default::default()),
+		};
+		Var { attrs: v.attrs.with(Attrs::INVISIBLE), value }
+	};
 	let var = match at {
-		In::Vec(i) => vp.scopes[i].vars.get(name).cloned().flatten(),
+		In::Vec(i) => vp.scopes[i]
+			.vars
+			.get(name)
+			.and_then(Option::as_ref)
+			.map(kept),
 		In::Store(depth) => match store.get(local_key(depth, name))? {
-			Some(Record::Var(v)) => Some(v.clone()),
+			Some(Record::Var(v)) => Some(kept(v)),
 			_ => None,
 		},
 	};

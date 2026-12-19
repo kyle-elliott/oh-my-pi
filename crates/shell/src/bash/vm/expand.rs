@@ -2439,15 +2439,15 @@ impl<'e, 'c> Expander<'e, 'c> {
 				(DynVal::Str(s), false) if index.is_none_or(|i| i == b"0") => Val::Str(s),
 				(DynVal::Str(_), false) => Val::Unset,
 				(DynVal::List(items), true) => Val::List { items, star: false },
-				(DynVal::List(items), false) => {
+				(DynVal::List(mut items), false) => {
 					let i: i64 = index
 						.and_then(|i| std::str::from_utf8(i).ok()?.parse().ok())
 						.unwrap_or(0);
 					let i = if i < 0 { items.len() as i64 + i } else { i };
 					usize::try_from(i)
 						.ok()
-						.and_then(|i| items.get(i).cloned())
-						.map_or(Val::Unset, Val::Str)
+						.filter(|&i| i < items.len())
+						.map_or(Val::Unset, |i| Val::Str(items.swap_remove(i)))
 				},
 				(DynVal::Assoc(pairs), true) => {
 					Val::List { items: pairs.into_iter().map(|(_, v)| v).collect(), star: false }

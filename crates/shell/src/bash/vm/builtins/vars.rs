@@ -1,7 +1,7 @@
 //! Variables, functions and options: assignment semantics and the
 //! `declare` family, `unset`, `shift`, `set`, `shopt`, `let`.
 
-use std::fmt::NumBuffer;
+use std::{borrow::Cow, fmt::NumBuffer};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -1727,9 +1727,9 @@ pub fn declare(ctx: &mut Ctx<'_, '_>, args: &[BString], kind: DeclareKind) -> R 
 		if on.contains(Attrs::NAMEREF)
 			&& (index.is_some() || (value.is_none() && arg.contains(&b'[')))
 		{
-			let shown = match index {
-				Some(i) => element_text(name, i),
-				None => arg.clone(),
+			let shown: Cow<'_, [u8]> = match index {
+				Some(i) => Cow::Owned(element_text(name, i).into()),
+				None => Cow::Borrowed(arg),
 			};
 			ctx.usage(format!("{}: reference variable cannot be an array", shown.as_bstr()));
 			status = 1;

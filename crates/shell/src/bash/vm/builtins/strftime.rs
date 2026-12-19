@@ -2,6 +2,8 @@
 //! ^ #` flags and field widths, `E`/`O` modifiers accepted and ignored, an
 //! unknown conversion copied as written.
 
+use std::borrow::Cow;
+
 const DAYS: [&str; 7] =
 	["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS: [&str; 12] = [
@@ -208,12 +210,12 @@ impl Field {
 
 	/// A text conversion; `swap_lower` is glibc's `#` direction for it.
 	fn text(self, out: &mut Vec<u8>, s: &[u8], swap_lower: bool) {
-		let s: Vec<u8> = if self.upper || (self.swap && !swap_lower) {
-			s.to_ascii_uppercase()
+		let s: Cow<'_, [u8]> = if self.upper || (self.swap && !swap_lower) {
+			Cow::Owned(s.to_ascii_uppercase())
 		} else if self.swap {
-			s.to_ascii_lowercase()
+			Cow::Owned(s.to_ascii_lowercase())
 		} else {
-			s.to_vec()
+			Cow::Borrowed(s)
 		};
 		let fill = self.width.unwrap_or(0).saturating_sub(s.len());
 		let c = if self.pad == Some(Pad::Zero) {

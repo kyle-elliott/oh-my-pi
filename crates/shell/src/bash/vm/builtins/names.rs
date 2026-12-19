@@ -1,6 +1,6 @@
 //! Names: aliases, `type`, `command -v`, `compgen`, `hash`.
 
-use std::{collections::HashMap, io::Write};
+use std::{borrow::Cow, collections::HashMap, io::Write};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -705,9 +705,9 @@ pub fn compgen(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 	}
 	if let Some(list) = o.arg(b'W') {
-		let ifs = ctx
+		let ifs: Cow<'_, [u8]> = ctx
 			.scalar(b"IFS")?
-			.unwrap_or_else(|| BString::from(DEFAULT_IFS));
+			.map_or(Cow::Borrowed(DEFAULT_IFS), |s| Cow::Owned(s.into()));
 		words.extend(
 			list
 				.split(|c| ifs.contains(c))
@@ -733,15 +733,11 @@ pub fn compgen(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			.get(pattern, PatOpts::shell(extglob, nocase, utf8));
 		words.retain(|w| pattern.matches(w) == keep_matches);
 	}
-	let (before, after) =
-		(o.arg(b'P').cloned().unwrap_or_default(), o.arg(b'S').cloned().unwrap_or_default());
+	let before: &[u8] = o.arg(b'P').map_or(&[], |b| b.as_slice());
+	let after: &[u8] = o.arg(b'S').map_or(&[], |s| s.as_slice());
 	let words: Vec<BString> = words
 		.into_iter()
-		.map(|w| {
-			[before.as_slice(), w.as_slice(), after.as_slice()]
-				.concat()
-				.into()
-		})
+		.map(|w| [before, w.as_slice(), after].concat().into())
 		.collect();
 	let status = i32::from(words.is_empty());
 	if let Some(name) = o.arg(b'V') {

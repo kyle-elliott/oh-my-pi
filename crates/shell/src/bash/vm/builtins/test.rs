@@ -126,11 +126,11 @@ fn unary(ctx: &mut Ctx<'_, '_>, op: u8, arg: &[u8], cond: bool) -> T<bool> {
 				// `expand_subscript_string`) unless `assoc_expand_once`;
 				// `@` and `*` are keys too.
 				if let Some(v) = v.as_ref().filter(|v| matches!(v.value, VarValue::Assoc(_))) {
-					let key = if expand_once {
-						BString::from(i)
+					let key: Cow<'_, [u8]> = if expand_once {
+						Cow::Borrowed(i)
 					} else {
 						match ctx.expand_subscript(i)? {
-							Ok(key) => key,
+							Ok(key) => Cow::Owned(key.into()),
 							Err(d) => {
 								ctx.err(d);
 								return Ok(false);

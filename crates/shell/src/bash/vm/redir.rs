@@ -39,7 +39,7 @@ use crate::bash::{
 	fs::{File, FileKind, FsOp, FsPoll, OpenFlags, SeekFrom, StatKind},
 	host::{ChildRedir, OsHandle, TapSite},
 	ids::{AstNodeId, Dialect},
-	ir::{RedirFdIr, RedirIr, RedirTargetIr, SpawnKind, Unit},
+	ir::{RedirFdIr, RedirIr, RedirTargetIr, SpawnKind, Unit, Word},
 	mem::MemBuf,
 	store::{OptId, VarValue},
 	zshopt::ZshOpt,
@@ -180,7 +180,7 @@ pub fn apply(
 				RedirFdIr::Num(n) => n as i32,
 				_ => default_fd(r.op),
 			};
-			let info = RedirInfo { fd, op: r.op, target: target.clone() };
+			let info = RedirInfo { fd, op: r.op, target };
 			k.emit_op(cx, vp, unit.words.get(word_of(r)).map_or(0, |w| w.node), EventData::Redirect {
 				redir: &info,
 			});
@@ -316,9 +316,11 @@ fn target_text(
 					return Err(Halt::Failed);
 				},
 			};
-			let w = tunit.words.last().cloned().unwrap_or_default();
-			expanding(k, vp, cx, Slot::Redirs, true, line, |ex| ex.scalar(&tunit, &w))
-				.map_err(Halt::Flow)
+			expanding(k, vp, cx, Slot::Redirs, true, line, |ex| match tunit.words.last() {
+				Some(w) => ex.scalar(&tunit, w),
+				None => ex.scalar(&tunit, &Word::default()),
+			})
+			.map_err(Halt::Flow)
 		},
 		RedirTargetIr::Word(w) => {
 			let word = &unit.words[*w as usize];
