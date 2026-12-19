@@ -1,7 +1,7 @@
 //! `comptags` and `comptry`: the tag sets `_tags` and friends keep per
 //! function level (computil.c "Tags stuff").
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use bstr::{BStr, BString, ByteSlice};
 use serde::{Deserialize, Serialize};
@@ -125,8 +125,7 @@ pub fn comptags(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 			0
 		},
 		b'C' => {
-			let c = t.levels[&level].context.clone();
-			setsparam(ctx, &mut failed, &args[1], &c)?;
+			setsparam(ctx, &mut failed, &args[1], &t.levels[&level].context)?;
 			0
 		},
 		b'T' => i32::from(t.levels[&level].sets.is_empty()),
@@ -176,13 +175,13 @@ pub fn comptags(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 				return done(1);
 			};
 			s.ptr = qi + 1;
-			let q = s.tags[qi].clone();
 			save_tags(ctx, &t);
+			let q = &t.levels[&level].sets[0].tags[qi];
 			let v = &q[voff..];
-			let val: BString = if v.first() == Some(&b'-') {
-				[tag, v].concat().into()
+			let val: Cow<'_, [u8]> = if v.first() == Some(&b'-') {
+				Cow::Owned([tag, v].concat())
 			} else {
-				v.into()
+				Cow::Borrowed(v)
 			};
 			setsparam(ctx, &mut failed, &args[2], &val)?;
 			if let Some(name) = args.get(3) {
@@ -311,7 +310,7 @@ pub fn comptry(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 						.iter()
 						.any(|set| arrcontains(&set.tags, name, false))
 				{
-					list.push(word.clone().into());
+					list.push(word.into());
 					num += 1;
 				}
 			}

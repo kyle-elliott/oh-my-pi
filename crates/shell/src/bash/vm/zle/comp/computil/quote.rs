@@ -63,15 +63,14 @@ pub fn compquote(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 				})?;
 			},
 			PmFlags::ARRAY => {
-				let whole = match &v.pm.value {
-					params::PValue::Array(a) => a.clone(),
+				let new = match &v.pm.value {
+					params::PValue::Array(a) => a
+						.iter()
+						.map(|e| comp_quote(&metafy(e), qt, prefix, o))
+						.collect(),
 					_ => Vec::new(),
 				};
-				let new = whole
-					.iter()
-					.map(|e| comp_quote(&metafy(e), qt, prefix, o))
-					.collect();
-				let mut w = params::Value::of(v.pm.clone());
+				let mut w = params::Value::of(v.pm);
 				px(ctx, &mut failed, |ex| w.setarrvalue(ex, new))?;
 			},
 			_ => ctx.usage(format!("invalid parameter type: {}", BStr::new(name))),
