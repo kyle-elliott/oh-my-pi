@@ -345,7 +345,7 @@ struct Post<'a> {
 	body:      Cow<'a, str>,
 	score:     Option<i64>,
 	comments:  Option<i64>,
-	date:      String,
+	date:      Cow<'a, str>,
 	link:      &'a str,
 	flair:     Cow<'a, str>,
 }
@@ -377,7 +377,7 @@ impl<'a> Post<'a> {
 			body: text(data, "selftext").into(),
 			score: i64_of(data, "score"),
 			comments: i64_of(data, "num_comments"),
-			date: date(data),
+			date: date(data).into(),
 			link,
 			flair: text(data, "link_flair_text").into(),
 		})
@@ -416,7 +416,7 @@ struct Comment<'a> {
 	author:  Cow<'a, str>,
 	body:    Cow<'a, str>,
 	score:   Option<i64>,
-	date:    String,
+	date:    Cow<'a, str>,
 	is_op:   bool,
 	replies: Comments<'a>,
 }
@@ -431,7 +431,7 @@ impl<'a> Comment<'a> {
 				.into(),
 			body:    text(value, "body").into(),
 			score:   i64_of(value, "score"),
-			date:    date(value),
+			date:    date(value).into(),
 			is_op:   value.get("is_submitter").and_then(Value::as_bool) == Some(true),
 			replies: if with_replies {
 				value

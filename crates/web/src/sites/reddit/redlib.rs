@@ -235,10 +235,10 @@ fn number(tag: Option<&Element>) -> Option<i64> {
 	value[..end].parse().ok()
 }
 
-fn date(tag: Option<&Element>) -> String {
-	fn parse(date: &str) -> Option<String> {
+fn date(tag: Option<&Element>) -> Cow<'_, str> {
+	fn parse(date: &str) -> Option<Cow<'_, str>> {
 		if let Some(iso) = iso_date(date) {
-			return Some(iso.to_owned());
+			return Some(Cow::Borrowed(iso));
 		}
 		// Redlib emits absolute UTC timestamps such as `Mar 19 2026, 10:16:44
 		// UTC`.
@@ -265,7 +265,7 @@ fn date(tag: Option<&Element>) -> String {
 			.ok()
 			.filter(|day| (1..=31).contains(day))?;
 		let year = parts.next()?.parse::<u16>().ok()?;
-		Some(format!("{year:04}-{month:02}-{day:02}"))
+		Some(Cow::Owned(format!("{year:04}-{month:02}-{day:02}")))
 	}
 	tag.and_then(|tag| tag.attr("title"))
 		.and_then(parse)
