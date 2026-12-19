@@ -879,7 +879,7 @@ pub fn select_next(
 	vp: &mut Vproc,
 	cx: &mut Cx<'_>,
 	_line: u32,
-) -> Result<Option<(BString, BString)>, Flow> {
+) -> Result<Option<(std::sync::Arc<[u8]>, BString)>, Flow> {
 	let Some(rec) = vp.frames.last().and_then(|f| f.loops.last()) else {
 		return Ok(None);
 	};

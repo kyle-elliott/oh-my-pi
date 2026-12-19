@@ -1139,12 +1139,12 @@ pub struct Depths {
 pub enum LoopKind {
 	While,
 	For {
-		var:   BString,
+		var:   Arc<[u8]>,
 		items: Vec<BString>,
 		next:  u32,
 	},
 	Select {
-		var:   BString,
+		var:   Arc<[u8]>,
 		items: Vec<BString>,
 		first: bool,
 		/// zsh `selectlist`'s `more`: the row the next menu page starts

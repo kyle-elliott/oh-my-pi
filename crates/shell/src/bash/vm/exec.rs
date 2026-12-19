@@ -3788,12 +3788,12 @@ fn for_in(
 	let f = top_frame(vp);
 	let depth = depths(f);
 	let kind = if op.flags & Op::SELECT != 0 {
-		LoopKind::Select { var, items, first: true, more: 0 }
+		LoopKind::Select { var: Vec::from(var).into(), items, first: true, more: 0 }
 	} else if multi {
 		let vars = var.split(|&c| c == b'\n').map(BString::from).collect();
 		LoopKind::ForMulti { vars, items, next: 0 }
 	} else {
-		LoopKind::For { var, items, next: 0 }
+		LoopKind::For { var: Vec::from(var).into(), items, next: 0 }
 	};
 	f.loops
 		.push(LoopRec { kind, status, iterations: 0, exit, cont: pc + 1, depth });
