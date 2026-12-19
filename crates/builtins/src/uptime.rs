@@ -57,7 +57,7 @@ impl Utility for Uptime {
 
 		let (text, status) = if self.matches.get_flag(options::SINCE) {
 			match utmp.boot_time {
-				Some(boot) => (format!("{}\n", since_line(boot, &zone)), 0),
+				Some(boot) => (since_line(boot, &zone), 0),
 				None => return boot_time_unknown(host),
 			}
 		} else if self.matches.get_flag(options::PRETTY) {
@@ -270,12 +270,14 @@ fn pretty_uptime(seconds: i64) -> String {
 	format!("up {}", parts.join(", "))
 }
 
-/// `-s` output: the boot time in the shell's time zone.
+/// `-s` output: the boot time in the shell's time zone, with its newline.
 fn since_line(boot: i64, zone: &TimeZone) -> String {
-	match Timestamp::from_second(boot) {
+	let mut line = match Timestamp::from_second(boot) {
 		Ok(boot) => boot.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M:%S").to_string(),
 		Err(_) => boot.to_string(),
-	}
+	};
+	line.push('\n');
+	line
 }
 
 /// The system load averages over 1, 5, and 15 minutes; empty when the
@@ -668,10 +670,10 @@ mod tests {
 
 	#[test]
 	fn since_is_boot_time_in_shell_zone() {
-		assert_eq!(since_line(1_791_629_675, &utc()), "2026-10-10 10:54:35");
+		assert_eq!(since_line(1_791_629_675, &utc()), "2026-10-10 10:54:35\n");
 		assert_eq!(
 			since_line(1_791_629_675, &TimeZone::get("America/New_York").unwrap()),
-			"2026-10-10 06:54:35"
+			"2026-10-10 06:54:35\n"
 		);
 	}
 
@@ -808,7 +810,7 @@ mod tests {
 		assert!(out.contains(expected), "{out}");
 
 		let (code, out, _) = run_with_env(&[("TZ", "UTC")], &["-s", path]);
-		assert_eq!((code, out), (0, format!("{}\n", since_line(boot, &utc()))));
+		assert_eq!((code, out), (0, since_line(boot, &utc())));
 
 		let (code, out, _) = run(&["--pretty", path]);
 		assert_eq!((code, out.as_str()), (0, "up 2 days, 3 hours, 4 minutes\n"));
@@ -881,6 +883,6 @@ mod tests {
 		let boot = system_boot_time(&host).expect("kern.boottime");
 		let (code, out, err) = run_with_env(&[("TZ", "UTC")], &["-s"]);
 		assert_eq!((code, err.as_str()), (0, ""));
-		assert_eq!(out, format!("{}\n", since_line(boot, &utc())));
+		assert_eq!(out, since_line(boot, &utc()));
 	}
 }
