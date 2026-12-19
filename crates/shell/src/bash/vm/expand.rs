@@ -2281,8 +2281,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 		let ParamRef::Var(n) = &p.param else {
 			return Ok(false);
 		};
-		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, n)?
-			.is_some_and(|v| !v.values().is_empty()))
+		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, n)?.is_some_and(Var::has_values))
 	}
 
 	/// The indices of the indexed array `${a[@]:o:l}` slices (bash slices

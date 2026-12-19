@@ -180,6 +180,15 @@ impl Var {
 		}
 	}
 
+	/// Whether [`Var::values`] has an element (a scalar always does).
+	pub const fn has_values(&self) -> bool {
+		match &self.value {
+			VarValue::Str(_) => true,
+			VarValue::Indexed(items) => !items.is_empty(),
+			VarValue::Assoc(items) => !items.is_empty(),
+		}
+	}
+
 	/// Every key (indexes as decimal text).
 	pub fn keys(&self) -> Vec<BString> {
 		match &self.value {

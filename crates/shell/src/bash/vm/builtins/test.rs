@@ -140,7 +140,7 @@ fn unary(ctx: &mut Ctx<'_, '_>, op: u8, arg: &[u8], cond: bool) -> T<bool> {
 					return Ok(!key.is_empty() && v.key(&key).is_some());
 				}
 				if matches!(i, b"@" | b"*") {
-					return Ok(v.is_some_and(|v| !v.values().is_empty()));
+					return Ok(v.is_some_and(|v| v.has_values()));
 				}
 				// bash evaluates an index even when the variable is unset
 				// (`array_value_internal`).
