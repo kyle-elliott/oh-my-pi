@@ -321,7 +321,7 @@ pub fn enter_call(
 		restore_sticky: switch_sticky,
 		traps: Vec::new(),
 		lossy: 0,
-		pat_disables: pat_disables(store, vp)?,
+		pat_disables: pat_disables(store, vp)?.to_vec(),
 		keep_underscore,
 		underscore,
 		specials: Vec::new(),
@@ -431,7 +431,7 @@ pub fn save_for_emulate(
 		restore_sticky:  true,
 		traps:           Vec::new(),
 		lossy:           0,
-		pat_disables:    pat_disables(store, vp)?,
+		pat_disables:    pat_disables(store, vp)?.to_vec(),
 		keep_underscore: false,
 		underscore:      None,
 		specials:        Vec::new(),
@@ -439,10 +439,13 @@ pub fn save_for_emulate(
 }
 
 /// The pattern features `disable -p` has turned off for `vp`.
-fn pat_disables(store: &mut dyn StateStore, vp: &Vproc) -> Result<Vec<BString>, StoreError> {
+fn pat_disables<'s>(
+	store: &'s mut dyn StateStore,
+	vp: &'s Vproc,
+) -> Result<&'s [BString], StoreError> {
 	Ok(match state::record(store, vp, Key::Misc(MiscKey::ZshPatDisables))? {
-		Some(Record::Words(w)) => w.clone(),
-		_ => Vec::new(),
+		Some(Record::Words(w)) => w,
+		_ => &[],
 	})
 }
 
