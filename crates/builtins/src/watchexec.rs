@@ -823,11 +823,12 @@ impl Log {
 		};
 		let time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ");
 		let line = if self.json {
-			format!(
-				"{{\"timestamp\":\"{time}\",\"level\":\"{name}\",\"fields\":{{\"message\":{}}},\"target\":\"\
-				 watchexec\"}}\n",
-				serde_json::Value::String(message.to_string())
-			)
+			use std::io::Write as _;
+			let mut line = Vec::with_capacity(160);
+			let _ = write!(line, "{{\"timestamp\":\"{time}\",\"level\":\"{name}\",\"fields\":{{\"message\":");
+			let _ = serde_json::to_writer(&mut line, &message);
+			line.extend_from_slice(b"},\"target\":\"watchexec\"}\n");
+			String::from_utf8(line).expect("JSON log lines are UTF-8")
 		} else {
 			format!("{time} {name:>5} watchexec: {message}\n")
 		};
