@@ -100,8 +100,8 @@ fn firecrawl_endpoint(backend: &Backend) -> Option<String> {
 	url.set_fragment(None);
 	let mut path = url.path().trim_end_matches('/').to_owned();
 	let versioned = path.len() >= 3 && {
-		let tail = path[path.len() - 3..].to_ascii_lowercase();
-		tail == "/v1" || tail == "/v2"
+		let tail = &path.as_bytes()[path.len() - 3..];
+		tail.eq_ignore_ascii_case(b"/v1") || tail.eq_ignore_ascii_case(b"/v2")
 	};
 	if !versioned {
 		path.push_str("/v2");
