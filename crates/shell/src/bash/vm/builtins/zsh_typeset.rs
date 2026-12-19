@@ -171,7 +171,7 @@ fn printparamvalue(pe: &PrintEnv, p: &Param, printflags: u32, out: &mut Vec<u8>)
 	match pm_type(f) {
 		PM_INTEGER => {
 			let v = p.numval().map_or(0, Number::to_int);
-			out.extend_from_slice(v.to_string().as_bytes());
+			out.extend_from_slice(v.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		},
 		PM_EFLOAT | PM_FFLOAT => {
 			let v = p.numval().map_or(0.0, Number::to_float);
