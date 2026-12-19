@@ -4,6 +4,7 @@
 //! `--exclude` matched against every trailing part of a path, and `--time` styles.
 
 use std::{
+	borrow::Cow,
 	collections::HashSet,
 	ffi::{OsStr, OsString},
 	fmt::NumBuffer,
@@ -270,10 +271,10 @@ fn last_given<'a>(matches: &ArgMatches, ids: &[&'a str]) -> Option<&'a str> {
 		.map(|(_, id)| id)
 }
 
-fn bytes_to_os(bytes: &[u8]) -> OsString {
+fn bytes_to_os(bytes: &[u8]) -> Cow<'_, OsStr> {
 	match uucore::os_str_from_bytes(bytes) {
-		Ok(value) => value.into_owned(),
-		Err(_) => OsString::from(String::from_utf8_lossy(bytes).into_owned()),
+		Ok(value) => value,
+		Err(_) => Cow::Owned(OsString::from(String::from_utf8_lossy(bytes).into_owned())),
 	}
 }
 
@@ -842,15 +843,15 @@ fn size_error(error: &ParseSizeError, option: &str, value: &str) -> String {
 /// `+FORMAT` ignored), else `long-iso`. Styles may be abbreviated.
 fn time_format(host: &Host, style: Option<&str>) -> Result<String, String> {
 	let style = match style {
-		Some(style) => style.to_owned(),
+		Some(style) => style,
 		None => match host.var("TIME_STYLE") {
-			None | Some("locale") => "long-iso".to_owned(),
-			Some(style) if style.starts_with('+') => style.split('\n').next().unwrap_or_default().to_owned(),
+			None | Some("locale") => "long-iso",
+			Some(style) if style.starts_with('+') => style.split('\n').next().unwrap_or_default(),
 			Some(mut style) => {
 				while let Some(rest) = style.strip_prefix("posix-") {
 					style = rest;
 				}
-				style.to_owned()
+				style
 			},
 		},
 	};
@@ -863,7 +864,7 @@ fn time_format(host: &Host, style: Option<&str>) -> Result<String, String> {
 		("iso", "%Y-%m-%d"),
 	];
 	let prefixed: Vec<&str> =
-		STYLES.iter().filter(|(name, _)| name.starts_with(style.as_str())).map(|(_, format)| *format).collect();
+		STYLES.iter().filter(|(name, _)| name.starts_with(style)).map(|(_, format)| *format).collect();
 	let exact = STYLES.iter().find(|(name, _)| *name == style).map(|(_, format)| *format);
 	match (exact, prefixed.as_slice()) {
 		(Some(format), _) | (None, &[format]) => Ok(format.to_owned()),

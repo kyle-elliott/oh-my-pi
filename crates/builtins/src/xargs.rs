@@ -1027,7 +1027,7 @@ fn app() -> clap::Command {
 
 fn do_xargs(matches: &ArgMatches, host: &mut Host) -> Result<CommandResult, XargsError> {
 
-	let options = Options {
+	let mut options = Options {
 		arg_file:                matches
 			.get_one::<String>(options::ARG_FILE)
 			.map(std::borrow::ToOwned::to_owned),
@@ -1081,8 +1081,13 @@ fn do_xargs(matches: &ArgMatches, host: &mut Host) -> Result<CommandResult, Xarg
 	}
 	limiters.add(MaxCharsCommandSizeLimiter::new_system(&env));
 
+	let replace = if replace.is_some() {
+		options.replace.take()
+	} else {
+		None
+	};
 	let mut builder_options =
-		CommandBuilderOptions::new(action, limiters, replace.clone()).map_err(|_| {
+		CommandBuilderOptions::new(action, limiters, replace).map_err(|_| {
 			"Base command and environment are too large to fit into one command execution"
 		})?;
 

@@ -844,23 +844,25 @@ impl Attributes {
 	/// Tries to match string containing a parameter to preserve with the
 	/// corresponding entry in the Attributes struct.
 	fn parse_single_string(value: &str) -> CopyResult<Self> {
-		let value = value.to_lowercase();
-
-		if value == "all" {
+		if value.eq_ignore_ascii_case("all") {
 			return Ok(Self::ALL);
 		}
 
 		let mut new = Self::NONE;
-		let attribute = match value.as_ref() {
-			"mode" => &mut new.mode,
-			"ownership" => &mut new.ownership,
-			"timestamps" => &mut new.timestamps,
-			"context" => &mut new.context,
-			"link" | "links" => &mut new.links,
-			"xattr" => &mut new.xattr,
-			_ => {
-				return Err(CpError::Usage(format!("invalid attribute {}", value.quote())));
-			},
+		let attribute = if value.eq_ignore_ascii_case("mode") {
+			&mut new.mode
+		} else if value.eq_ignore_ascii_case("ownership") {
+			&mut new.ownership
+		} else if value.eq_ignore_ascii_case("timestamps") {
+			&mut new.timestamps
+		} else if value.eq_ignore_ascii_case("context") {
+			&mut new.context
+		} else if value.eq_ignore_ascii_case("link") || value.eq_ignore_ascii_case("links") {
+			&mut new.links
+		} else if value.eq_ignore_ascii_case("xattr") {
+			&mut new.xattr
+		} else {
+			return Err(CpError::Usage(format!("invalid attribute {}", value.to_lowercase().quote())));
 		};
 
 		*attribute = Preserve::Yes { required: true };
@@ -2047,7 +2049,7 @@ fn delete_path(host: &mut Host, state: &CopyState, path: &Path, options: &Option
 /// Zip the ancestors of a source path and destination path, outermost first,
 /// without the paths themselves: `a/b/c` and `d/a/b/c` give `(a, d/a)` and
 /// `(a/b, d/a/b)`.
-fn aligned_ancestors(source: &Path, dest: &Path) -> Vec<(PathBuf, PathBuf)> {
+fn aligned_ancestors<'a>(source: &'a Path, dest: &'a Path) -> Vec<(&'a Path, &'a Path)> {
 	let source_ancestors: Vec<&Path> = std::iter::successors(Some(source), |p| parent_path(p)).collect();
 	let dest_ancestors: Vec<&Path> = std::iter::successors(Some(dest), |p| parent_path(p)).collect();
 
@@ -2065,7 +2067,7 @@ fn aligned_ancestors(source: &Path, dest: &Path) -> Vec<(PathBuf, PathBuf)> {
 		.iter()
 		.rev()
 		.zip(dest_ancestors.iter().rev())
-		.map(|(x, y)| (x.to_path_buf(), y.to_path_buf()))
+		.map(|(x, y)| (*x, *y))
 		.collect()
 }
 
@@ -2087,7 +2089,7 @@ fn make_parent_dirs(
 				return Err(CpError::Error(format!("{} exists but is not a directory", y.quote())));
 			},
 			Err(_) => {
-				build_dir(host, &y, false, options, Some(&x))?;
+				build_dir(host, y, false, options, Some(x))?;
 				if options.verbose {
 					state.say(host, format_args!("{} -> {}", x.display(), y.display()));
 				}
@@ -2439,9 +2441,8 @@ fn copy_file(
 	{
 		// A matching identity in the source tree becomes a hard link between
 		// the corresponding names in the destination tree.
-		let new_source = new_source.clone();
 		filesystem
-			.hard_link(host.resolve(&new_source), &dest_fs)
+			.hard_link(host.resolve(new_source), &dest_fs)
 			.map_err(|e| {
 				CpError::IoErrContext(
 					e,

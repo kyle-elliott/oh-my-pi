@@ -7,6 +7,7 @@
 //! and usage figures from `statfs` through the shell's filesystem.
 
 use std::{
+	borrow::Cow,
 	collections::HashMap,
 	ffi::{OsStr, OsString},
 	io::{self, Write},
@@ -504,10 +505,10 @@ fn read_mounts() -> Result<Vec<Mount>, Option<String>> {
 		.map(|info| {
 			// Windows volumes report their path as the mount root.
 			let (mountdir, mntroot) = if info.mount_dir.is_empty() {
-				(info.mount_root.clone(), None)
+				(info.mount_root, None)
 			} else {
-				let root = (!info.mount_root.is_empty()).then(|| info.mount_root.clone());
-				(info.mount_dir.clone(), root)
+				let root = (!info.mount_root.is_empty()).then_some(info.mount_root);
+				(info.mount_dir, root)
 			};
 			#[cfg(any(target_os = "linux", target_os = "android"))]
 			let devname = unescape_octal(&info.dev_name);
@@ -1151,20 +1152,20 @@ impl DfState {
 		if force.is_none() && !is_absolute(&args.mount_point) {
 			return;
 		}
-		let (stat_name, stat_file) = args
-			.stat_file
-			.clone()
-			.unwrap_or_else(|| (args.mount_point.clone(), PathBuf::from(&args.mount_point)));
-		let mut fstype = args.fstype.clone();
+		let (stat_name, stat_file) = match &args.stat_file {
+			Some((name, file)) => (name.as_os_str(), file.as_path()),
+			None => (args.mount_point.as_os_str(), Path::new(&args.mount_point)),
+		};
+		let mut fstype = args.fstype;
 		let forced = force.is_some();
 		let fsu = match force {
 			Some(fsu) => fsu,
-			None => match fs_usage(host, &stat_file) {
+			None => match fs_usage(host, stat_file) {
 				Ok(fsu) => {
 					let mut fsu = fsu;
 					if process_all && self.show_all {
 						// Discard stats of over-mounted directories.
-						if let Ok(stat) = stat_path(host, &stat_file)
+						if let Ok(stat) = stat_path(host, stat_file)
 							&& let Some(dev_me) = self.me_for_dev(stat.dev)
 							&& Some(dev_me.devname.as_str()) != args.device.as_deref()
 							&& (!dev_me.remote || !args.remote)
@@ -1213,7 +1214,7 @@ impl DfState {
 			dev_name = os_bytes_lossy(resolved.as_os_str()).into_owned();
 		}
 		let fstype = fstype.unwrap_or_else(|| "-".to_owned());
-		let file = args.file.clone().unwrap_or_else(|| OsString::from("-"));
+		let file = args.file.as_deref().unwrap_or(OsStr::new("-"));
 
 		let (blocks, inodes) = field_values(&fsu);
 		if self.print_total && !forced {
@@ -1248,21 +1249,21 @@ impl DfState {
 				);
 				cell
 			};
-			let cell = match self.fields[index].field {
-				Field::Source => dev_name.clone(),
-				Field::Fstype => fstype.clone().into_bytes(),
-				Field::Size | Field::Itotal => readable(false, values.map_or(0, |v| v.total)),
+			let cell: Cow<[u8]> = match self.fields[index].field {
+				Field::Source => Cow::Borrowed(dev_name.as_slice()),
+				Field::Fstype => Cow::Borrowed(fstype.as_bytes()),
+				Field::Size | Field::Itotal => readable(false, values.map_or(0, |v| v.total)).into(),
 				Field::Used | Field::Iused => {
 					let v = values.expect("numeric column");
-					readable(v.negate_used, v.used)
+					readable(v.negate_used, v.used).into()
 				},
 				Field::Avail | Field::Iavail => {
 					let v = values.expect("numeric column");
-					readable(v.negate_available, v.available)
+					readable(v.negate_available, v.available).into()
 				},
-				Field::Pcent | Field::Ipcent => percent(values.expect("numeric column")),
-				Field::File => os_bytes_lossy(&file).into_owned(),
-				Field::Target => os_bytes_lossy(&args.mount_point).into_owned(),
+				Field::Pcent | Field::Ipcent => percent(values.expect("numeric column")).into(),
+				Field::File => os_bytes_lossy(file),
+				Field::Target => os_bytes_lossy(&args.mount_point),
 			};
 			let cell = replace_problematic(&cell, self.tty, self.utf8);
 			if let Some(width) = mbswidth(&cell, self.utf8) {
@@ -1335,7 +1336,14 @@ impl DfState {
 			.iter()
 			.map(|me| match host.fs().canonicalize(host.resolve(&me.devname)) {
 				Ok(canonical) if canonical.is_absolute() => {
-					os_bytes_lossy(canonical.as_os_str()).into_owned()
+					#[cfg(unix)]
+					{
+						std::os::unix::ffi::OsStringExt::into_vec(canonical.into_os_string())
+					}
+					#[cfg(not(unix))]
+					{
+						os_bytes_lossy(canonical.as_os_str()).into_owned()
+					}
 				},
 				_ => me.devname.as_bytes().to_vec(),
 			})
@@ -1344,18 +1352,18 @@ impl DfState {
 
 	/// GNU `get_device`: lists the mount of device node `name`, if mounted.
 	fn get_device(&mut self, host: &mut Host, name: &OsStr, resolved: &Path) -> bool {
-		let device = match host.fs().canonicalize(resolved) {
-			Ok(canonical) if canonical.is_absolute() => canonical,
-			_ => resolved.to_path_buf(),
+		let device: Cow<Path> = match host.fs().canonicalize(resolved) {
+			Ok(canonical) if canonical.is_absolute() => Cow::Owned(canonical),
+			_ => Cow::Borrowed(resolved),
 		};
-		let device = os_bytes_lossy(device.as_os_str()).into_owned();
+		let device = os_bytes_lossy(device.as_os_str());
 		let canonical = self.canonical_devnames(host);
 		let mut best = None;
 		let mut best_accessible = false;
 		let mut eclipsed = false;
 		let mut best_len = usize::MAX;
 		for index in 0..self.mounts.len() {
-			if canonical[index] != device {
+			if canonical[index].as_slice() != &*device {
 				continue;
 			}
 			let mountdir = &self.mounts[index].mountdir;
@@ -1395,7 +1403,7 @@ impl DfState {
 		if let Ok(canonical) = host.fs().canonicalize(resolved)
 			&& canonical.is_absolute()
 		{
-			let canonical = os_bytes_lossy(canonical.as_os_str()).into_owned();
+			let canonical = os_bytes_lossy(canonical.as_os_str());
 			let mut best_len = 0;
 			for (index, me) in self.mounts.iter().enumerate() {
 				if me.fstype == "lofs" || !(best.is_none_or(|b| self.mounts[b].dummy) || !me.dummy) {

@@ -131,7 +131,7 @@ impl TestSnapshot {
 			return Ok(Some(Self { fixed: None, labels }));
 		};
 		ast.replace(&rule.matcher, fixer).map_err(drop)?;
-		Ok(Some(Self { fixed: Some(ast.source().to_owned()), labels }))
+		Ok(Some(Self { fixed: Some(ast.generate()), labels }))
 	}
 }
 
@@ -308,9 +308,8 @@ impl Harness {
 				if !included(&snapshots.id) {
 					continue;
 				}
-				let id = snapshots.id.clone();
-				if self.snapshots.insert(id.clone(), snapshots).is_some() {
-					let _ = writeln!(host.stderr, "Warning: found duplicate test case snapshot for `{id}`");
+				if let Some(previous) = self.snapshots.insert(snapshots.id.clone(), snapshots) {
+					let _ = writeln!(host.stderr, "Warning: found duplicate test case snapshot for `{}`", previous.id);
 				}
 				continue;
 			}

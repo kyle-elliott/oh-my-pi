@@ -715,21 +715,21 @@ pub fn safe_remove_dir_recursive_impl(
 use platform::{safe_remove_dir_recursive, safe_remove_empty_dir, safe_remove_file};
 
 #[derive(Debug, Error)]
-enum RmError {
+enum RmError<'a> {
 	#[error("missing operand\nTry 'rm --help' for more information.")]
 	MissingOperand,
 	#[error("cannot remove {}: No such file or directory", _0.quote())]
-	CannotRemoveNoSuchFile(OsString),
+	CannotRemoveNoSuchFile(&'a OsStr),
 	#[error("cannot remove {}: {}", _0.quote(), _1)]
-	CannotRemovePermissionDenied(OsString, String),
+	CannotRemovePermissionDenied(&'a OsStr, String),
 	#[error("cannot remove {}: Is a directory", _0.quote())]
-	CannotRemoveIsDirectory(OsString),
+	CannotRemoveIsDirectory(&'a OsStr),
 	#[error("it is dangerous to operate recursively on '/'")]
 	DangerousRecursiveOperation,
 	#[error("use --no-preserve-root to override this failsafe")]
 	UseNoPreserveRoot,
 	#[error("refusing to remove '.' or '..' directory: skipping {}", _0.quote())]
-	RefusingToRemoveDirectory(OsString),
+	RefusingToRemoveDirectory(&'a OsStr),
 	#[error("you may not abbreviate the --no-preserve-root option")]
 	MayNotAbbreviateNoPreserveRoot,
 }
@@ -1299,7 +1299,7 @@ pub fn remove(host: &mut Host, files: &[&OsStr], options: &Options) -> bool {
 		// (and `rm -f` stays silent), so mirror that here.
 		if filename.is_empty() {
 			if !options.force {
-				show_error!(host, "{}", RmError::CannotRemoveNoSuchFile(filename.to_os_string()));
+				show_error!(host, "{}", RmError::CannotRemoveNoSuchFile(filename.as_ref()));
 				had_err = true;
 			}
 			continue;
@@ -1569,7 +1569,7 @@ fn handle_dir(host: &mut Host, path: &Path, options: &Options) -> bool {
 
 	let path = clean_trailing_slashes(path);
 	if path_is_current_or_parent_directory(path) {
-		show_error!(host, "{}", RmError::RefusingToRemoveDirectory(path.as_os_str().to_os_string()));
+		show_error!(host, "{}", RmError::RefusingToRemoveDirectory(path.as_os_str()));
 		return true;
 	}
 
@@ -1583,7 +1583,7 @@ fn handle_dir(host: &mut Host, path: &Path, options: &Options) -> bool {
 		show_preserve_root_error(host, path, &root);
 		had_err = true;
 	} else {
-		show_error!(host, "{}", RmError::CannotRemoveIsDirectory(path.as_os_str().to_os_string()));
+		show_error!(host, "{}", RmError::CannotRemoveIsDirectory(path.as_os_str()));
 		had_err = true;
 	}
 
@@ -1601,7 +1601,7 @@ fn remove_dir(host: &mut Host, path: &Path, options: &Options) -> bool {
 
 	// Called to remove a symlink_dir (windows) without "-r"/"-R" or "-d".
 	if !options.dir && !options.recursive {
-		show_error!(host, "{}", RmError::CannotRemoveIsDirectory(path.as_os_str().to_os_string()));
+		show_error!(host, "{}", RmError::CannotRemoveIsDirectory(path.as_os_str()));
 		return true;
 	}
 
@@ -1640,7 +1640,7 @@ fn remove_file(host: &mut Host, path: &Path, options: &Options) -> bool {
 					// GNU compatibility (rm/fail-eacces.sh)
 					show_error!(host, 
 						"{}",
-						RmError::CannotRemovePermissionDenied(path.as_os_str().to_os_string(), denial_text(&e))
+						RmError::CannotRemovePermissionDenied(path.as_os_str(), denial_text(&e))
 					);
 				} else {
 					return show_removal_error(host, e, path);

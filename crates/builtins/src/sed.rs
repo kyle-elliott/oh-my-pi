@@ -27,7 +27,7 @@ pub mod command {
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use std::path::PathBuf; // For file descriptors and equivalent
+use std::path::{Path, PathBuf}; // For file descriptors and equivalent
 use std::{
 	cell::RefCell,
 	collections::HashMap,
@@ -132,7 +132,7 @@ impl ProcessingContext {
 /// Elements that shall be appended at the end of each command processing cycle
 pub enum AppendElement {
 	Text(Rc<str>), // The specified text string
-	Path(PathBuf), // The contents of the specified file path
+	Path(Rc<Path>), // The contents of the specified file path
 	Line(Vec<u8>), // A line read by `R`, written exactly as read
 }
 
@@ -550,7 +550,7 @@ pub enum CommandData {
 	None,
 	BranchTarget(Option<Rc<RefCell<Command>>>), // Commands for 'b', 't', '{'
 	Label(Option<String>),                      // Label name for 'b', 't', ':'
-	Path(PathBuf),                              // File path for 'r'
+	Path(Rc<Path>),                             // File path for 'r'
 	LineSource(Rc<RefCell<LineSource>>),        // Line-at-a-time input for 'R' (GNU)
 	NamedWriter(Rc<RefCell<NamedWriter>>),      // File output for 'w'
 	Number(usize),                              // Number for 'l', 'q', 'Q' (GNU)
@@ -1861,7 +1861,7 @@ fn compile_read_file_command(
 	if context.sandbox {
 		return compilation_error(lines, line, ERR_SANDBOX);
 	}
-	cmd.data = CommandData::Path(read_file_path(lines, line)?);
+	cmd.data = CommandData::Path(read_file_path(lines, line)?.into());
 	Ok(CommandHandling::Continue)
 }
 
@@ -5228,8 +5228,8 @@ pub struct SedError {
 
 impl SedError {
 	/// Creates an error carrying sed's observable exit status.
-	pub fn new(code: i32, message: impl ToString) -> Self {
-		Self { code, message: message.to_string() }
+	pub fn new(code: i32, message: impl Into<String>) -> Self {
+		Self { code, message: message.into() }
 	}
 
 	/// Returns the exit status associated with this failure.
@@ -5255,26 +5255,26 @@ impl From<io::Error> for SedError {
 
 impl From<std::str::Utf8Error> for SedError {
 	fn from(error: std::str::Utf8Error) -> Self {
-		Self::new(2, error)
+		Self::new(2, error.to_string())
 	}
 }
 
 impl From<std::string::FromUtf8Error> for SedError {
 	fn from(error: std::string::FromUtf8Error) -> Self {
-		Self::new(2, error)
+		Self::new(2, error.to_string())
 	}
 }
 
 impl From<std::num::ParseIntError> for SedError {
 	fn from(error: std::num::ParseIntError) -> Self {
-		Self::new(1, error)
+		Self::new(1, error.to_string())
 	}
 }
 
 /// A match the engine gives up on is a serious run-time problem, GNU's status 4.
 impl From<fancy_regex::Error> for SedError {
 	fn from(error: fancy_regex::Error) -> Self {
-		Self::new(4, error)
+		Self::new(4, error.to_string())
 	}
 }
 
@@ -7047,7 +7047,7 @@ impl RawRegex {
 				RegexOptions::REGEX_OPTION_NONE,
 				Syntax::perl(),
 			)
-		}).as_ref().map_err(|e| SedError::new(4, e))
+		}).as_ref().map_err(|e| SedError::new(4, e.to_string()))
 	}
 }
 
@@ -7064,7 +7064,7 @@ fn raw_search(
 		SearchOptions::SEARCH_OPTION_NONE,
 		region,
 		MatchParam::default(),
-	).map(|m| m.is_some()).map_err(|e| SedError::new(4, e))
+	).map(|m| m.is_some()).map_err(|e| SedError::new(4, e.to_string()))
 }
 
 /// Ensure that a regex matches GNU sed's default semantics for `.`
@@ -7536,6 +7536,7 @@ pub mod in_place {
 // file that was distributed with this source code.
 
 use std::{
+	borrow::Cow,
 	io,
 	path::{Path, PathBuf},
 };
@@ -7651,12 +7652,14 @@ impl InPlace {
 	/// the operand `name`. The file may be a symbolic link, which will be
 	/// processed according to the context specification.
 	pub fn begin(&mut self, file_name: &Path, name: &Path) -> SedResult<&mut OutputBuffer> {
-		let resolved = if self.follow_symlinks {
-			self.fs
-				.canonicalize(file_name)
-				.map_err_context(|| format!("resolving symlink {}", file_name.quote()))?
+		let resolved: Cow<Path> = if self.follow_symlinks {
+			Cow::Owned(
+				self.fs
+					.canonicalize(file_name)
+					.map_err_context(|| format!("resolving symlink {}", file_name.quote()))?,
+			)
 		} else {
-			file_name.to_path_buf()
+			Cow::Borrowed(file_name)
 		};
 		self.begin_resolved(&resolved, name)
 	}
@@ -9022,7 +9025,7 @@ fn process_file(
 					let path = extract_variant!(command, Path);
 					context
 						.append_elements
-						.push(AppendElement::Path(path.clone()));
+						.push(AppendElement::Path(Rc::clone(path)));
 				},
 				'R' => {
 					// Queue the file's next line, if any, for output at the end of the cycle.

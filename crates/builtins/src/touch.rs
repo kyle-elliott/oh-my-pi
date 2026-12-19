@@ -278,7 +278,7 @@ fn touch_main(matches: &ArgMatches, host: &mut Host) -> Result<(), TouchError> {
 		} else {
 			Some(first_file.to_string())
 		};
-		filenames = filenames[1..].to_vec();
+		filenames.remove(0);
 	}
 
 	let time_zone = shell_time_zone(host);
@@ -806,20 +806,20 @@ fn parse_timestamp(s: &str, time_zone: &TimeZone) -> Result<SystemTime, TouchErr
 
 	let current_year = || Timestamp::now().to_zoned(time_zone.clone()).year();
 
-	let (format, ts) = match s.chars().count() {
-		15 => (YYYYMMDDHHMM_DOT_SS, s.to_owned()),
-		12 => (YYYYMMDDHHMM, s.to_owned()),
+	let (format, ts): (_, Cow<str>) = match s.chars().count() {
+		15 => (YYYYMMDDHHMM_DOT_SS, s.into()),
+		12 => (YYYYMMDDHHMM, s.into()),
 		// If we don't add "19" or "20", we have insufficient information to parse
-		13 => (YYYYMMDDHHMM_DOT_SS, prepend_century(s)?),
-		10 => (YYYYMMDDHHMM, prepend_century(s)?),
-		11 => (YYYYMMDDHHMM_DOT_SS, format!("{}{s}", current_year())),
-		8 => (YYYYMMDDHHMM, format!("{}{s}", current_year())),
+		13 => (YYYYMMDDHHMM_DOT_SS, prepend_century(s)?.into()),
+		10 => (YYYYMMDDHHMM, prepend_century(s)?.into()),
+		11 => (YYYYMMDDHHMM_DOT_SS, format!("{}{s}", current_year()).into()),
+		8 => (YYYYMMDDHHMM, format!("{}{s}", current_year()).into()),
 		_ => {
 			return Err(TouchError::Message(format!("invalid date format {}", s.quote())));
 		},
 	};
 
-	let mut dt = strtime::parse(format, &ts)
+	let mut dt = strtime::parse(format, &*ts)
 		.and_then(|parsed| parsed.to_datetime())
 		.map_err(|_| TouchError::Message(format!("invalid date ts format {}", ts.quote())))?;
 

@@ -1000,6 +1000,11 @@ impl Host {
 		self.sigpipe.ignored.store(true, Ordering::Relaxed);
 	}
 
+	/// Writes `<name>: <message>` to stderr, leaving the exit status alone.
+	pub fn warn(&mut self, message: impl std::fmt::Display) {
+		let _ = writeln!(self.stderr, "{}: {message}", self.name);
+	}
+
 	/// Writes `<name>: <message>` to stderr and records exit status `code`.
 	pub fn error(&mut self, message: impl std::fmt::Display, code: i32) {
 		let _ = writeln!(self.stderr, "{}: {message}", self.name);
@@ -3099,6 +3104,10 @@ macro_rules! matches_parser {
 		impl clap::FromArgMatches for $ty {
 			fn from_arg_matches(matches: &clap::ArgMatches) -> Result<Self, clap::Error> {
 				Ok(Self { matches: matches.clone() })
+			}
+
+			fn from_arg_matches_mut(matches: &mut clap::ArgMatches) -> Result<Self, clap::Error> {
+				Ok(Self { matches: std::mem::take(matches) })
 			}
 
 			fn update_from_arg_matches(

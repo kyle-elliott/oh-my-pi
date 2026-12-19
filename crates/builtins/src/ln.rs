@@ -424,7 +424,7 @@ fn link_files_in_dir(
 			all_successful = false;
 		}
 
-		linked_destinations.insert(targetpath.clone());
+		linked_destinations.insert(targetpath);
 	}
 	all_successful.ok_or_else(|| LnError::SomeLinksFailed.into())
 }

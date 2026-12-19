@@ -246,7 +246,7 @@ mod cli {
 
 		/// Parses `argv` (`argv[0]` is the command name) as jq's `main` does,
 		/// option by option, so the first problem met is the one reported.
-		pub fn parse(argv: Vec<OsString>) -> Action {
+		pub fn parse(mut argv: Vec<OsString>) -> Action {
 			let mut cli = Self {
 				null_input:        false,
 				raw_input:         false,
@@ -271,7 +271,8 @@ mod cli {
 				files:             Vec::new(),
 				positional:        Vec::new(),
 			};
-			let mut program: Option<&OsString> = None;
+			// Index of the program operand in `argv`.
+			let mut program: Option<usize> = None;
 			let mut mode = Mode::Files;
 			let mut args_done = false;
 			let argc = argv.len();
@@ -281,7 +282,7 @@ mod cli {
 				let bytes = arg.as_encoded_bytes();
 				if args_done || !is_optish(bytes) {
 					if program.is_none() {
-						program = Some(arg);
+						program = Some(i);
 					} else {
 						match mode {
 							Mode::Strings => cli.positional.push(Positional::Str(arg.to_string_lossy().into_owned())),
@@ -424,7 +425,7 @@ mod cli {
 							return Action::Exit { stdout, stderr: String::new(), code: 0 };
 						},
 						Opt::RunTests => {
-							let args = argv[i + 1..].to_vec();
+							let args = argv.split_off(i + 1);
 							return Action::RunTests { library_path: cli.library_path, args };
 						},
 					}
@@ -432,11 +433,14 @@ mod cli {
 				i += 1;
 			}
 			// `-f` makes the program a file name wherever it is given
-			cli.filter = program.map(|program| {
+			cli.filter = program.map(|index| {
+				let program = std::mem::take(&mut argv[index]);
 				if cli.from_file {
 					Filter::FromFile(program.into())
 				} else {
-					Filter::Inline(program.to_string_lossy().into_owned())
+					Filter::Inline(
+						program.into_string().unwrap_or_else(|program| program.to_string_lossy().into_owned()),
+					)
 				}
 			});
 			Action::Run(cli)
@@ -743,7 +747,9 @@ def tonumber: tonumber_;
 		let mut loader = Loader::new(defs().filter(|d| d.name != "builtins" || !d.args.is_empty())).with_read(read);
 		// jq includes `~/.jq` if it is a file, ignoring it if it cannot be loaded
 		if let Some(home) = home() {
-			let home = Const::Str(home.to_string_lossy().into_owned());
+			let home = Const::Str(
+				home.into_os_string().into_string().unwrap_or_else(|home| home.to_string_lossy().into_owned()),
+			);
 			let meta = Const::Obj(Vec::from([("optional".into(), Const::Bool(true)), ("search".into(), home)]));
 			loader = loader.with_implicit_include("", meta);
 		}
@@ -867,10 +873,10 @@ def tonumber: tonumber_;
 	fn find_import(linker: &Linker, import: &load::Import<PathBuf>, ext: &str) -> Result<PathBuf, String> {
 		use load::Const;
 		let rel = validate_relpath(import.path)?;
-		let lib_origin = if import.main {
-			linker.origin.clone()
+		let lib_origin: &Path = if import.main {
+			&linker.origin
 		} else {
-			omp_vfs::parent_path(import.parent).map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+			omp_vfs::parent_path(import.parent).unwrap_or(Path::new("."))
 		};
 		let search = import.meta.as_ref().and_then(|m| m.get("search"));
 		let dirs: Vec<Option<&Path>> = match search {
@@ -878,7 +884,7 @@ def tonumber: tonumber_;
 			Some(Const::Arr(items)) => items.iter().map(|i| expand_dir(i)).collect(),
 			Some(item) => Vec::from([expand_dir(item)]),
 		};
-		find_lib(linker, rel, dirs.into_iter(), Some(&lib_origin), ext)
+		find_lib(linker, rel, dirs.into_iter(), Some(lib_origin), ext)
 	}
 
 	/// A search directory of `search` metadata; non-strings are skipped.
@@ -1944,7 +1950,7 @@ impl Session {
 fn dump(v: &Val) -> String {
 	let mut buf = Vec::new();
 	match output::Printer::compact().write(&mut buf, v) {
-		Ok(()) => String::from_utf8_lossy(&buf).into_owned(),
+		Ok(()) => String::from_utf8(buf).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
 		Err(_) => v.to_string(),
 	}
 }
@@ -2002,7 +2008,8 @@ fn real_main(
 				session.write_stderr(b"jq: program file contains NUL bytes\n");
 				return (JQ_ERROR_SYSTEM, cli.exit_status);
 			}
-			(host.resolve(name), String::from_utf8_lossy(&code).into_owned())
+			let code = String::from_utf8(code).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+			(host.resolve(name), code)
 		},
 		cli::Filter::Inline(filter) => (PathBuf::from("<inline>"), filter.clone()),
 	};
@@ -2507,7 +2514,7 @@ impl<R: BufRead> TestLines<R> {
 			Ok(0) | Err(_) => None,
 			Ok(_) => {
 				self.n += 1;
-				Some(String::from_utf8_lossy(&line).into_owned())
+				Some(String::from_utf8(line).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 			},
 		}
 	}

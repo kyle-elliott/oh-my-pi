@@ -343,7 +343,7 @@ fn open_input<'a>(fs: &BlockingFs, name: &OsStr, path: &Path, no_follow: bool) -
 		return Ok(Input {
 			reader:      BufReader::with_capacity(
 				BUFFER_SIZE,
-				InputReader::Bytes(Cursor::new(target.as_os_str().as_encoded_bytes().to_vec())),
+				InputReader::Bytes(Cursor::new(target.into_os_string().into_encoded_bytes())),
 			),
 			regular_len: None,
 		});

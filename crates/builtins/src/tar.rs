@@ -269,10 +269,10 @@ fn expand_old_options(argv: Vec<OsString>) -> Result<Vec<OsString>, String> {
 	if letters.is_empty() || letters.starts_with('-') {
 		return Ok(argv);
 	}
-	let letters = letters.to_owned();
 	let mut words = argv.into_iter();
 	let mut expanded: Vec<OsString> = words.next().into_iter().collect();
-	words.next();
+	let letters = words.next().expect("checked above");
+	let letters = letters.to_str().expect("checked above");
 	for letter in letters.chars() {
 		expanded.push(format!("-{letter}").into());
 		if matches!(letter, 'f' | 'C' | 'T') {
@@ -650,11 +650,12 @@ fn has_dot_dot(name: &[u8]) -> bool {
 /// The components of `name` left after `--strip-components`, `None` when
 /// nothing is left.
 fn strip_components(name: &[u8], strip: usize) -> Option<Vec<&[u8]>> {
-	let parts: Vec<&[u8]> = name.split(|&b| b == b'/').filter(|part| !part.is_empty()).collect();
+	let mut parts: Vec<&[u8]> = name.split(|&b| b == b'/').filter(|part| !part.is_empty()).collect();
 	if strip > 0 && parts.len() <= strip {
 		return None;
 	}
-	Some(parts[strip.min(parts.len())..].to_vec())
+	parts.drain(..strip.min(parts.len()));
+	Some(parts)
 }
 
 /// GNU `fnmatch` without `FNM_PATHNAME`/`FNM_PERIOD`: `*` and `?` match `/`,
@@ -857,15 +858,14 @@ fn type_char(kind: u8, name: &[u8]) -> u8 {
 	}
 }
 
-/// `YYYY-MM-DD HH:MM` in the shell's time zone.
-fn format_time(seconds: u64, zone: &TimeZone) -> String {
-	i64::try_from(seconds)
-		.ok()
-		.and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
-		.map_or_else(
-			|| seconds.to_string(),
-			|time| time.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M").to_string(),
-		)
+/// `YYYY-MM-DD HH:MM` in the shell's time zone, appended to `out`.
+fn format_time(seconds: u64, zone: &TimeZone, out: &mut String) {
+	use std::fmt::Write as _;
+	let time = i64::try_from(seconds).ok().and_then(|seconds| jiff::Timestamp::from_second(seconds).ok());
+	let _ = match time {
+		Some(time) => write!(out, "{}", time.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M")),
+		None => write!(out, "{seconds}"),
+	};
 }
 
 /// Prints the members processed: names, or GNU's long listing.
@@ -878,6 +878,8 @@ struct Lister {
 	date_width: usize,
 	zone:       Option<TimeZone>,
 	line:       Vec<u8>,
+	/// The date column, reused across members.
+	date:       String,
 }
 
 impl Lister {
@@ -892,6 +894,7 @@ impl Lister {
 			date_width: DATE_WIDTH,
 			zone: long.then(|| shell_time_zone(host)),
 			line: Vec::new(),
+			date: String::new(),
 		}
 	}
 
@@ -938,34 +941,43 @@ impl Lister {
 	/// GNU `simple_print_header` up to the name: mode, owner, size, date.
 	fn long_prefix(&mut self, line: &mut Vec<u8>, header: &Header, kind: u8, name: &[u8], size: u64) {
 		let mode = header.mode().unwrap_or(0);
-		let owner = |stored: Option<&[u8]>, id: io::Result<u64>| match stored {
-			Some(stored) if !stored.is_empty() => String::from_utf8_lossy(stored).into_owned(),
-			_ => id.unwrap_or(0).to_string(),
+		let owner = |line: &mut Vec<u8>, stored: Option<&[u8]>, id: io::Result<u64>| match stored {
+			Some(stored) if !stored.is_empty() => {
+				line.extend_from_slice(String::from_utf8_lossy(stored).as_bytes());
+			},
+			_ => {
+				let _ = write!(line, "{}", id.unwrap_or(0));
+			},
 		};
-		let user = owner(header.username_bytes(), header.uid());
-		let group = owner(header.groupname_bytes(), header.gid());
-		let size = match kind {
-			b'3' | b'4' => format!(
+		let mut date = std::mem::take(&mut self.date);
+		date.clear();
+		if let Some(zone) = &self.zone {
+			format_time(header.mtime().unwrap_or(0), zone, &mut date);
+		}
+		line.extend_from_slice(&mode_string(type_char(kind, name), mode));
+		line.push(b' ');
+		// `user/group size`, the size right-aligned to the widest such field yet.
+		let start = line.len();
+		owner(line, header.username_bytes(), header.uid());
+		line.push(b'/');
+		owner(line, header.groupname_bytes(), header.gid());
+		line.push(b' ');
+		let size_at = line.len();
+		let _ = match kind {
+			b'3' | b'4' => write!(
+				line,
 				"{},{}",
 				header.device_major().ok().flatten().unwrap_or(0),
 				header.device_minor().ok().flatten().unwrap_or(0)
 			),
-			_ => size.to_string(),
+			_ => write!(line, "{size}"),
 		};
-		let date = match &self.zone {
-			Some(zone) => format_time(header.mtime().unwrap_or(0), zone),
-			None => String::new(),
-		};
-		let pad = user.len() + 1 + group.len() + 1 + size.len();
+		let pad = line.len() - start;
 		self.ugs_width = self.ugs_width.max(pad);
+		line.splice(size_at..size_at, std::iter::repeat_n(b' ', self.ugs_width - pad));
 		self.date_width = self.date_width.max(date.len());
-		line.extend_from_slice(&mode_string(type_char(kind, name), mode));
-		let _ = write!(
-			line,
-			" {user}/{group} {size:>size_width$} {date:<date_width$} ",
-			size_width = self.ugs_width - pad + size.len(),
-			date_width = self.date_width,
-		);
+		let _ = write!(line, " {date:<date_width$} ", date_width = self.date_width);
+		self.date = date;
 	}
 
 	fn flush(&mut self, host: &mut Host) -> io::Result<()> {
@@ -1357,19 +1369,15 @@ impl Creator<'_> {
 		if prefix > 0 {
 			self.warnings.removed(host, &name[..prefix]);
 		}
-		let member = if prefix == name.len() {
-			b".".to_vec()
-		} else {
-			name[prefix..].to_vec()
-		};
-		self.add(host, &path, member, name)
+		let member: &[u8] = if prefix == name.len() { b"." } else { &name[prefix..] };
+		self.add(host, &path, member, &name)
 	}
 
-	fn add(&mut self, host: &mut Host, path: &Path, member: Vec<u8>, display: Vec<u8>) -> io::Result<()> {
+	fn add(&mut self, host: &mut Host, path: &Path, member: &[u8], display: &[u8]) -> io::Result<()> {
 		if self.cancel.load(Ordering::Relaxed) {
 			return Err(omp_vfs::cancelled());
 		}
-		if self.config.excluded(&member) {
+		if self.config.excluded(member) {
 			return Ok(());
 		}
 		let metadata = if self.config.dereference {
@@ -1380,28 +1388,28 @@ impl Creator<'_> {
 		let metadata = match metadata {
 			Ok(metadata) => metadata,
 			Err(err) => {
-				report(host, &display, "Cannot stat", &err);
+				report(host, display, "Cannot stat", &err);
 				return Ok(());
 			},
 		};
 		let file_type = metadata.file_type();
 		if file_type.is_dir() {
-			self.add_dir(host, path, &member, &display, &metadata)
+			self.add_dir(host, path, member, display, &metadata)
 		} else if file_type.is_file() {
-			self.add_file(host, path, &member, &display, &metadata)
+			self.add_file(host, path, member, display, &metadata)
 		} else if file_type.is_symlink() {
 			let target = match self.fs.read_link(path) {
 				Ok(target) => path_bytes(target.as_os_str()),
 				Err(err) => {
-					report(host, &display, "Cannot readlink", &err);
+					report(host, display, "Cannot readlink", &err);
 					return Ok(());
 				},
 			};
 			let mut header = self.header(&metadata, EntryType::Symlink, 0);
-			self.append(host, &mut header, &member, Some(&target), io::empty(), 0)
+			self.append(host, &mut header, member, Some(&target), io::empty(), 0)
 		} else if file_type.is_fifo() {
 			let mut header = self.header(&metadata, EntryType::Fifo, 0);
-			self.append(host, &mut header, &member, None, io::empty(), 0)
+			self.append(host, &mut header, member, None, io::empty(), 0)
 		} else if file_type.is_char_device() || file_type.is_block_device() {
 			let kind = if file_type.is_char_device() {
 				EntryType::Char
@@ -1412,12 +1420,12 @@ impl Creator<'_> {
 			let (major, minor) = device_numbers(&metadata);
 			let _ = header.set_device_major(major);
 			let _ = header.set_device_minor(minor);
-			self.append(host, &mut header, &member, None, io::empty(), 0)
+			self.append(host, &mut header, member, None, io::empty(), 0)
 		} else if file_type.is_socket() {
-			warn(host, format_args!("{}: socket ignored", quote(&display)));
+			warn(host, format_args!("{}: socket ignored", quote(display)));
 			Ok(())
 		} else {
-			host.error(format_args!("{}: Unknown file type; file ignored", quote(&display)), 2);
+			host.error(format_args!("{}: Unknown file type; file ignored", quote(display)), 2);
 			Ok(())
 		}
 	}
@@ -1449,7 +1457,7 @@ impl Creator<'_> {
 		}
 		children.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 		for (child, child_path) in children {
-			self.add(host, &child_path, join_member(member, &child), join_member(display, &child))?;
+			self.add(host, &child_path, &join_member(member, &child), &join_member(display, &child))?;
 		}
 		Ok(())
 	}
@@ -1572,9 +1580,10 @@ struct Member {
 
 impl Member {
 	fn new(name: &OsStr) -> Self {
-		let name = path_bytes(name);
+		let mut name = path_bytes(name);
 		let len = trim_trailing_slashes(&name).len().max(1).min(name.len());
-		Self { name: name[..len].to_vec(), found: false }
+		name.truncate(len);
+		Self { name, found: false }
 	}
 
 	/// Whether the member `name` is this one or lies inside it.
@@ -1644,7 +1653,7 @@ fn read_archive(host: &mut Host, config: &Config) -> i32 {
 
 	let extractor = (config.mode == Mode::Extract).then(|| {
 		let fs = host.fs().clone();
-		let root = base.clone().unwrap_or_else(|| host.cwd().to_path_buf());
+		let root = base.unwrap_or_else(|| host.cwd().to_path_buf());
 		let root_canon = fs.canonicalize(&root).unwrap_or_else(|_| root.clone());
 		Extractor {
 			fs,

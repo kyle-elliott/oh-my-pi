@@ -548,6 +548,7 @@ pub mod matchers {
 		// https://opensource.org/licenses/MIT.
 
 		use std::{
+			borrow::Cow,
 			error::Error,
 			ffi::OsString,
 			io::Write,
@@ -617,10 +618,10 @@ pub mod matchers {
 		#[async_trait::async_trait]
 		impl Matcher for SingleExecMatcher {
 			async fn matches(&self, file_info: &WalkEntry, matcher_io: &mut MatcherIO) -> bool {
-				let path_to_file = if self.exec_in_parent_dir {
-					execdir_arg(file_info.path())
+				let path_to_file: Cow<Path> = if self.exec_in_parent_dir {
+					Cow::Owned(execdir_arg(file_info.path()))
 				} else {
-					file_info.display_path().to_path_buf()
+					Cow::Borrowed(file_info.display_path())
 				};
 
 				let mut argv = Vec::with_capacity(self.args.len() + 1);
@@ -725,10 +726,10 @@ pub mod matchers {
 		#[async_trait::async_trait]
 		impl Matcher for MultiExecMatcher {
 			async fn matches(&self, file_info: &WalkEntry, matcher_io: &mut MatcherIO) -> bool {
-				let path_to_file = if self.exec_in_parent_dir {
-					execdir_arg(file_info.path())
+				let path_to_file: Cow<Path> = if self.exec_in_parent_dir {
+					Cow::Owned(execdir_arg(file_info.path()))
 				} else {
-					file_info.display_path().to_path_buf()
+					Cow::Borrowed(file_info.display_path())
 				};
 				// Build command, or take it out for dispatch when it is long enough.
 				let full = {
@@ -1773,8 +1774,17 @@ pub mod matchers {
 		}
 
 		/// Unknown numeric fields print as `?`, never as a fabricated value.
-		fn known<T: ToString>(value: Option<T>) -> String {
-			value.map_or_else(|| "?".to_string(), |value| value.to_string())
+		fn known<T: std::fmt::Display>(value: Option<T>) -> impl std::fmt::Display {
+			struct Known<T>(Option<T>);
+			impl<T: std::fmt::Display> std::fmt::Display for Known<T> {
+				fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+					match &self.0 {
+						Some(value) => value.fmt(f),
+						None => f.pad("?"),
+					}
+				}
+			}
+			Known(value)
 		}
 
 		#[cfg(unix)]
@@ -2560,15 +2570,48 @@ pub mod matchers {
 			path
 		}
 
-		fn format_non_link_file_type(file_type: FileType) -> char {
+		fn format_non_link_file_type(file_type: FileType) -> &'static str {
 			match file_type {
-				FileType::Regular => 'f',
-				FileType::Directory => 'd',
-				FileType::BlockDevice => 'b',
-				FileType::CharDevice => 'c',
-				FileType::Fifo => 'p',
-				FileType::Socket => 's',
-				_ => 'U',
+				FileType::Regular => "f",
+				FileType::Directory => "d",
+				FileType::BlockDevice => "b",
+				FileType::CharDevice => "c",
+				FileType::Fifo => "p",
+				FileType::Socket => "s",
+				_ => "U",
+			}
+		}
+
+		/// A rendered directive; numbers are formatted only when written.
+		enum Rendered<'entry> {
+			Text(Cow<'entry, str>),
+			Number(u64),
+		}
+
+		impl<'entry> From<Cow<'entry, str>> for Rendered<'entry> {
+			fn from(text: Cow<'entry, str>) -> Self {
+				Self::Text(text)
+			}
+		}
+
+		impl<'entry> From<&'entry str> for Rendered<'entry> {
+			fn from(text: &'entry str) -> Self {
+				Self::Text(Cow::Borrowed(text))
+			}
+		}
+
+		impl From<String> for Rendered<'_> {
+			fn from(text: String) -> Self {
+				Self::Text(Cow::Owned(text))
+			}
+		}
+
+		impl std::fmt::Display for Rendered<'_> {
+			fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+				match self {
+					Self::Text(text) => f.pad(text),
+					Self::Number(number) => std::fmt::Display::fmt(number, f),
+				}
 			}
 		}
 
@@ -2577,7 +2620,7 @@ pub mod matchers {
 			directive: &FormatDirective,
 			fs_cache: &fs::Cache,
 			time_zone: &TimeZone,
-		) -> Result<Cow<'entry, str>, DynError> {
+		) -> Result<Rendered<'entry>, DynError> {
 			if !matches!(
 				directive,
 				FormatDirective::Basename
@@ -2598,8 +2641,8 @@ pub mod matchers {
 			// practice, thus the set of rules is undoubtedly very different (if this is
 			// still done at all).
 
-			let res: Cow<'entry, str> = match directive {
-				FormatDirective::AccessTime(tf) => tf.apply(meta()?.accessed()?, time_zone)?,
+			let res: Rendered<'entry> = match directive {
+				FormatDirective::AccessTime(tf) => tf.apply(meta()?.accessed()?, time_zone)?.into(),
 
 				FormatDirective::Basename => file_info.file_name().to_string_lossy().into_owned().into(),
 
@@ -2610,17 +2653,15 @@ pub mod matchers {
 					// but in reality it just returns the number of blocks, *regardless
 					// of their size on the filesystem*. That behavior is copied here,
 					// even though it's arguably not 100% correct.
-					if *large_blocks {
+					Rendered::Number(if *large_blocks {
 						// Ceiling divide in half.
 						blocks.div_ceil(2)
 					} else {
 						blocks
-					}
-					.to_string()
-					.into()
+					})
 				},
 
-				FormatDirective::ChangeTime(tf) => tf.apply(meta()?.changed()?, time_zone)?,
+				FormatDirective::ChangeTime(tf) => tf.apply(meta()?.changed()?, time_zone)?.into(),
 
 				FormatDirective::Depth => file_info.depth().to_string().into(),
 
@@ -2640,7 +2681,7 @@ pub mod matchers {
 					None => "".into(),
 					Some(p) if p == "/" => "".into(),
 					Some(p) if p.is_empty() => ".".into(),
-					Some(parent) => parent.to_string_lossy(),
+					Some(parent) => parent.to_string_lossy().into(),
 				},
 
 				FormatDirective::Filesystem => {
@@ -2659,10 +2700,10 @@ pub mod matchers {
 					}
 					#[cfg(not(unix))]
 					let _ = as_name;
-					gid.to_string().into()
+					Rendered::Number(u64::from(gid))
 				},
 
-				FormatDirective::HardlinkCount => match meta()?.nlink() {
+				FormatDirective::HardlinkCount => Rendered::Number(match meta()?.nlink() {
 					Some(nlink) => nlink,
 					None => {
 						file_info
@@ -2670,11 +2711,9 @@ pub mod matchers {
 							.link_count(file_info.path(), file_info.follow())
 							.await?
 					},
-				}
-				.to_string()
-				.into(),
+				}),
 
-				FormatDirective::Inode => match meta()?.ino() {
+				FormatDirective::Inode => Rendered::Number(match meta()?.ino() {
 					Some(ino) => ino,
 					None => {
 						file_info
@@ -2683,11 +2722,9 @@ pub mod matchers {
 							.await?
 							.ino()
 					},
-				}
-				.to_string()
-				.into(),
+				}),
 
-				FormatDirective::ModificationTime(tf) => tf.apply(meta()?.modified()?, time_zone)?,
+				FormatDirective::ModificationTime(tf) => tf.apply(meta()?.modified()?, time_zone)?.into(),
 
 				FormatDirective::Path { strip_starting_point } => file_info
 					.display_path()
@@ -2699,7 +2736,8 @@ pub mod matchers {
 					// safe to unwrap: the prefix is derived *from* the path to begin
 					// with, so it cannot be invalid.
 					.unwrap()
-					.to_string_lossy(),
+					.to_string_lossy()
+					.into(),
 
 				FormatDirective::Permissions(PermissionsFormat::Symbolic) => {
 					crate::fsmeta::display_permissions(meta()?, true).into()
@@ -2727,7 +2765,7 @@ pub mod matchers {
 					}
 				},
 
-				FormatDirective::StartingPoint => get_starting_point(file_info).to_string_lossy(),
+				FormatDirective::StartingPoint => get_starting_point(file_info).to_string_lossy().into(),
 
 				FormatDirective::SymlinkTarget => {
 					if file_info.path_is_symlink().await {
@@ -2752,17 +2790,16 @@ pub mod matchers {
 							.map_err(WalkError::from)
 						{
 							Ok(meta) => format_non_link_file_type(meta.file_type().into()),
-							Err(e) if e.is_not_found() => 'N',
-							Err(e) if e.is_loop() => 'L',
-							Err(_) => '?',
+							Err(e) if e.is_not_found() => "N",
+							Err(e) if e.is_loop() => "L",
+							Err(_) => "?",
 						}
 					} else {
-						'l'
+						"l"
 					}
 				} else {
 					format_non_link_file_type(file_info.file_type().await)
 				}
-				.to_string()
 				.into(),
 
 				FormatDirective::User { as_name } => {
@@ -2775,7 +2812,7 @@ pub mod matchers {
 					}
 					#[cfg(not(unix))]
 					let _ = as_name;
-					uid.to_string().into()
+					Rendered::Number(u64::from(uid))
 				},
 			};
 
@@ -2830,16 +2867,19 @@ pub mod matchers {
 						},
 						FormatComponent::Directive { directive, width, justify } => {
 							match format_directive(file_info, directive, &self.fs_cache, &self.time_zone).await {
-								Ok(content) => {
-									let text = if let Some(width) = width {
-										match justify {
-											Justify::Left => format!("{content:<width$}"),
-											Justify::Right => format!("{content:>width$}"),
-										}
-									} else {
-										content.into_owned()
-									};
-									buffer.extend_from_slice(text.as_bytes());
+								Ok(content) => match (width, justify) {
+									(Some(width), Justify::Left) => {
+										let _ = write!(buffer, "{content:<width$}");
+									},
+									(Some(width), Justify::Right) => {
+										let _ = write!(buffer, "{content:>width$}");
+									},
+									(None, _) => match content {
+										Rendered::Text(text) => buffer.extend_from_slice(text.as_bytes()),
+										Rendered::Number(number) => {
+											let _ = write!(buffer, "{number}");
+										},
+									},
 								},
 								Err(e) => {
 									write_output(deps, file, &buffer, false).await?;
@@ -4383,16 +4423,16 @@ pub mod matchers {
 				r"^(?P<month_day>\w{3} \d{2})?(?:, (?P<year>\d{4}))?(?: (?P<time>\d{2}:\d{2}:\d{2}))?$";
 			let re = Regex::new(regex_pattern).ok()?;
 			let captures = re.captures(date_str)?;
-			let month_day = captures
-				.get(1)
-				.map_or_else(|| now.strftime("%b %d").to_string(), |m| m.as_str().to_string());
 			// If no year input.
 			let year = captures
 				.get(2)
 				.map_or(i32::from(now.year()), |m| m.as_str().parse().unwrap());
 			// If the user does not enter a specific time, it will be filled with 0
 			let time_str = captures.get(3).map_or("00:00:00", |m| m.as_str());
-			let date_time_str = format!("{month_day}, {year} {time_str}");
+			let date_time_str = match captures.get(1) {
+				Some(month_day) => format!("{}, {year} {time_str}", month_day.as_str()),
+				None => format!("{}, {year} {time_str}", now.strftime("%b %d")),
+			};
 			NaiveDateTime::parse_from_str(&date_time_str, "%b %d, %Y %H:%M:%S").ok()?
 		};
 		if !(-9999..=9999).contains(&naive.year()) {
@@ -5025,6 +5065,7 @@ pub mod matchers {
 }
 
 use std::{
+	borrow::Cow,
 	error::Error,
 	io::Write,
 	path::{Path, PathBuf},
@@ -5545,14 +5586,14 @@ impl AsyncUtility for Find {
 
 	async fn run(self, host: &mut Host) -> i32 {
 		let deps = StandardDependencies::new(host);
-		let owned: Vec<String> = self
+		let owned: Vec<Cow<str>> = self
 			.matches
 			.get_many::<std::ffi::OsString>("args")
 			.into_iter()
 			.flatten()
-			.map(|arg| arg.to_string_lossy().into_owned())
+			.map(|arg| arg.to_string_lossy())
 			.collect();
-		let raw: Vec<&str> = owned.iter().map(String::as_str).collect();
+		let raw: Vec<&str> = owned.iter().map(AsRef::as_ref).collect();
 		let rewritten = rewrite_bsd_invocation(&raw, deps.now(), host).await;
 		let args: Vec<&str> = match &rewritten {
 			Some(args) => args.iter().map(String::as_str).collect(),

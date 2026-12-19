@@ -4,7 +4,7 @@
 #![allow(dead_code, reason = "upstream checksum-common also supports cksum-only formats")]
 
 use std::{
-	borrow::Borrow,
+	borrow::{Borrow, Cow},
 	ffi::{OsStr, OsString},
 	fmt::{Display, Formatter},
 	io::{self, BufReader, Read, Write},
@@ -764,10 +764,11 @@ fn print_legacy_checksum(
 }
 
 fn print_tagged_checksum(host: &mut Host, options: &ChecksumComputeOptions, filename: &OsStr, sum: &String) {
-	let (escaped_filename, prefix) = if options.line_ending == LineEnding::Nul {
-		(filename.to_string_lossy().to_string(), "")
+	let (escaped_filename, prefix): (Cow<str>, &str) = if options.line_ending == LineEnding::Nul {
+		(filename.to_string_lossy(), "")
 	} else {
-		escape_filename(filename)
+		let (escaped, prefix) = escape_filename(filename);
+		(Cow::Owned(escaped), prefix)
 	};
 
 	// Print algo name and opening parenthesis.
@@ -787,10 +788,11 @@ fn print_untagged_checksum(
 	sum: &String,
 	reading_mode: ReadingMode,
 ) {
-	let (escaped_filename, prefix) = if options.line_ending == LineEnding::Nul {
-		(filename.to_string_lossy().to_string(), "")
+	let (escaped_filename, prefix): (Cow<str>, &str) = if options.line_ending == LineEnding::Nul {
+		(filename.to_string_lossy(), "")
 	} else {
-		escape_filename(filename)
+		let (escaped, prefix) = escape_filename(filename);
+		(Cow::Owned(escaped), prefix)
 	};
 
 	// Print checksum and reading mode flag
@@ -1029,29 +1031,24 @@ impl From<ChecksumError> for FileCheckError {
 
 fn print_cksum_report(host: &mut Host, res: &ChecksumResult) {
 	if res.bad_format > 0 {
-		let name = host.name().to_owned();
-		let _ = writeln!(host.stderr, "{name}: WARNING: {} line(s) are improperly formatted", res.bad_format);
+		host.warn(format_args!("WARNING: {} line(s) are improperly formatted", res.bad_format));
 	}
 	if res.failed_cksum > 0 {
-		let name = host.name().to_owned();
-		let _ = writeln!(host.stderr, "{name}: WARNING: {} computed checksum(s) did NOT match", res.failed_cksum);
+		host.warn(format_args!("WARNING: {} computed checksum(s) did NOT match", res.failed_cksum));
 	}
 	if res.failed_open_file > 0 {
-		let name = host.name().to_owned();
-		let _ = writeln!(host.stderr, "{name}: WARNING: {} listed file(s) could not be read", res.failed_open_file);
+		host.warn(format_args!("WARNING: {} listed file(s) could not be read", res.failed_open_file));
 	}
 }
 
 #[inline]
 fn log_no_properly_formatted(host: &mut Host, filename: impl Display) {
-	let name = host.name().to_owned();
-	let _ = writeln!(host.stderr, "{name}: {filename}: no properly formatted checksum lines found");
+	host.warn(format_args!("{filename}: no properly formatted checksum lines found"));
 }
 
 #[inline]
 fn log_no_file_verified(host: &mut Host, filename: impl Display) {
-	let name = host.name().to_owned();
-	let _ = writeln!(host.stderr, "{name}: {filename}: no file was verified");
+	host.warn(format_args!("{filename}: no file was verified"));
 }
 
 /// Represents the different outcomes that can happen to a file
@@ -1785,13 +1782,11 @@ fn process_checksum_file(
 					} else {
 						"Unknown algorithm"
 					};
-					let name = host.name().to_owned();
-					let _ = writeln!(
-						host.stderr,
-						"{name}: {}: line {}: improperly formatted {algo} checksum line",
+					host.warn(format_args!(
+						"{}: line {}: improperly formatted {algo} checksum line",
 						filename_input.maybe_quote(),
 						i + 1,
-					);
+					));
 				}
 			},
 			Err(CantOpenFile | FileIsDirectory) => res.failed_open_file += 1,

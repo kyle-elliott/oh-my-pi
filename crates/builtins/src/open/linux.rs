@@ -491,7 +491,9 @@ impl<'a> Desktop<'a> {
 			Target::File(path) => self.dirs.mime_type(path),
 			Target::Url(url) => {
 				let scheme = url.split_once(':').map_or(url.as_str(), |(scheme, _)| scheme);
-				format!("x-scheme-handler/{}", scheme.to_ascii_lowercase())
+				let mut mime = format!("x-scheme-handler/{scheme}");
+				mime["x-scheme-handler/".len()..].make_ascii_lowercase();
+				mime.into()
 			},
 		};
 		if !self.sandboxed

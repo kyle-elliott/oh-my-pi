@@ -19,6 +19,7 @@
 //! non-interactively.
 
 use std::{
+	borrow::Cow,
 	collections::HashMap,
 	ffi::{OsStr, OsString},
 	future::Future,
@@ -1382,10 +1383,10 @@ impl Session {
 		status.unwrap_or_else(|error| {
 			let program = if self.options.shell { &self.shell } else { &self.utility[0] };
 			// The host reports a command it cannot find or run by kind alone.
-			let reason = match error.kind() {
-				io::ErrorKind::NotFound => "No such file or directory".to_owned(),
-				io::ErrorKind::PermissionDenied => "Permission denied".to_owned(),
-				_ => strip_errno(&error),
+			let reason: Cow<str> = match error.kind() {
+				io::ErrorKind::NotFound => "No such file or directory".into(),
+				io::ErrorKind::PermissionDenied => "Permission denied".into(),
+				_ => strip_errno(&error).into(),
 			};
 			warn(host, format_args!("exec {}: {reason}", program.display()));
 			CommandStatus::Exited(1)

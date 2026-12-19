@@ -493,8 +493,13 @@ impl Options {
 			Opt::Format => self.format = Some(value),
 			Opt::EventFlagSeparator => self.flag_separator = value,
 			Opt::Event => event_filter(&value, &mut self.events)?,
-			Opt::MonitorProperty => match value.split_once('=') {
-				Some((name, value)) => self.properties.push((name.to_owned(), value.to_owned())),
+			Opt::MonitorProperty => match value.find('=') {
+				Some(eq) => {
+					let name = value[..eq].to_owned();
+					let mut value = value;
+					value.drain(..=eq);
+					self.properties.push((name, value));
+				},
 				None => return Err(Exit::error(EXIT_OPTION, "Invalid property format.")),
 			},
 			Opt::FireIdle => self.idle_events = true,

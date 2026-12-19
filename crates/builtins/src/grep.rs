@@ -8,6 +8,7 @@
 
 
 use std::{
+	borrow::Cow,
 	ffi::{OsStr, OsString},
 	fmt,
 	io::{self, SeekFrom, Write},
@@ -817,14 +818,17 @@ fn has_backreference(pattern: &str) -> bool {
 /// Whether the engine refused a program bigger than its size limit, which
 /// `grep-regex` reports in a line of its own, never with a pattern's text.
 fn exceeds_size_limit(error: &grep_regex::Error) -> bool {
-	error.to_string().starts_with("compiled regex exceeds size limit")
+	matches!(error.kind(), grep_regex::ErrorKind::Regex(text) if text.starts_with("compiled regex exceeds size limit"))
 }
 
 /// One line for an error the regex engine raised after translation: GNU's
 /// wording where glibc has a counterpart, else the engine's own final line,
 /// never its multi-line excerpt of the internal `(?:…)` wrapper.
 fn engine_error_message(error: &grep_regex::Error) -> String {
-	let text = error.to_string();
+	let text: Cow<str> = match error.kind() {
+		grep_regex::ErrorKind::Regex(text) => text.into(),
+		_ => error.to_string().into(),
+	};
 	let line = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
 	let line = line.strip_prefix("error: ").unwrap_or(line);
 	if line.starts_with("invalid character class range") {
@@ -882,16 +886,16 @@ const UTF8_CLASSES_SIZE_LIMIT: usize = 2 << 20;
 /// a UTF-8 locale, or `None` where that changes none of them.
 fn utf8_letter_patterns<P: AsRef<str>>(patterns: &[P], ignore_case: bool) -> Option<Vec<String>> {
 	let mut changed = false;
-	let written = patterns
+	let written: Vec<Cow<str>> = patterns
 		.iter()
 		.map(|pattern| {
 			let pattern = pattern.as_ref();
 			let written = bre::utf8_letter_classes(pattern.into(), ignore_case);
 			changed |= written != pattern;
-			written.into_owned()
+			written
 		})
 		.collect();
-	changed.then_some(written)
+	changed.then(|| written.into_iter().map(Cow::into_owned).collect())
 }
 
 /// `builder`, refusing a program bigger than [`UTF8_CLASSES_SIZE_LIMIT`].
@@ -1012,6 +1016,8 @@ fn build_matcher(
 				.map(|ere| {
 					if utf8 {
 						bre::fold_dotless_i(ere, utf8_fold)
+					} else if ere.is_ascii() {
+						ere
 					} else {
 						for_locale(ere.into_owned(), false).into()
 					}

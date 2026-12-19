@@ -548,7 +548,7 @@ fn process(
 	level: usize,
 	info: Info,
 ) -> (bool, bool) {
-	let quoted = display.quote().to_string();
+	let quoted = display.quote();
 	let mut status = Status::NoStat;
 	let mut stats = None;
 	match info {
@@ -640,7 +640,9 @@ fn process(
 	}
 
 	if config.verbosity != Verbosity::Off {
-		if status == Status::Succeeded && !mode_changed(host, config, fs_path, &quoted, old_mode, new_mode) {
+		if status == Status::Succeeded
+			&& !mode_changed(host, config, fs_path, &quoted.to_string(), old_mode, new_mode)
+		{
 			status = Status::NoChangeRequested;
 		}
 		if status == Status::Succeeded || config.verbosity == Verbosity::High {

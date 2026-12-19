@@ -174,11 +174,11 @@ fn command() -> Command {
 /// Formats the OS description for an errno number without std's
 /// ` (os error N)` suffix.
 fn description(number: i32) -> String {
-	let text = std::io::Error::from_raw_os_error(number).to_string();
-	match text.rfind(" (os error ") {
-		Some(index) => text[..index].to_string(),
-		None => text,
+	let mut text = std::io::Error::from_raw_os_error(number).to_string();
+	if let Some(index) = text.rfind(" (os error ") {
+		text.truncate(index);
 	}
+	text
 }
 
 fn print_entry(host: &mut Host, name: &str, number: i32) {
@@ -232,7 +232,12 @@ fn search(host: &mut Host, words: &[String]) -> i32 {
 	let mut entries: Vec<(&str, i32)> = ERRNOS.to_vec();
 	entries.sort_unstable_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(b.0)));
 	for (name, number) in entries {
-		let text = description(number).to_lowercase();
+		let mut text = description(number);
+		if text.is_ascii() {
+			text.make_ascii_lowercase();
+		} else {
+			text = text.to_lowercase();
+		}
 		if lowered.iter().all(|word| text.contains(word.as_str())) {
 			print_entry(host, name, number);
 		}

@@ -263,7 +263,7 @@ for details about the options it supports.";
 
 	#[derive(Debug)]
 	pub enum OutputType<'a> {
-		Str(String),
+		Str(Cow<'a, str>),
 		#[cfg_attr(not(unix), allow(dead_code))]
 		OsStr(&'a OsString),
 		Integer(i64),
@@ -624,16 +624,16 @@ for details about the options it supports.";
 
 	/// Human-readable file system type for `%T`: the magic number's GNU name
 	/// where one is known, else the name the backend reports.
-	fn fs_type_name(stats: &StatFs) -> String {
+	fn fs_type_name(stats: &StatFs) -> Cow<'static, str> {
 		#[cfg(unix)]
 		if let Some(magic) = stats.fs_type {
 			let pretty = pretty_fstype(magic);
 			return match &stats.fs_type_name {
-				Some(name) if pretty.starts_with("UNKNOWN") => name.clone(),
-				_ => pretty.into_owned(),
+				Some(name) if pretty.starts_with("UNKNOWN") => name.clone().into(),
+				_ => pretty,
 			};
 		}
-		stats.fs_type_name.clone().unwrap_or_else(|| "?".to_string())
+		stats.fs_type_name.clone().unwrap_or_else(|| "?".to_string()).into()
 	}
 
 	fn process_token_filesystem(
@@ -664,7 +664,7 @@ for details about the options it supports.";
 					// maximum length of filenames
 					'l' => unsigned(meta.name_max),
 					// file name
-					'n' => OutputType::Str(display_name.to_string()),
+					'n' => OutputType::Str(display_name.to_string().into()),
 					// block size (for faster transfers)
 					's' => OutputType::Unsigned(meta.io_size),
 					// fundamental block size (for block counts)
@@ -722,16 +722,17 @@ for details about the options it supports.";
 	/// precision prints whole seconds (so `stat -c %Y` survives shell
 	/// arithmetic), a bare `.` prints all nine fractional digits, and an
 	/// explicit precision truncates or zero-pads the fraction.
-	fn timestamp_string(sec: i64, nsec: u32, precision: Precision) -> String {
-		match precision {
-			Precision::NotSpecified | Precision::Number(0) => sec.to_string(),
-			Precision::NoNumber => format!("{sec}.{nsec:09}"),
+	fn write_timestamp(out: &mut String, sec: i64, nsec: u32, precision: Precision) {
+		use std::fmt::Write as _;
+		let _ = match precision {
+			Precision::NotSpecified | Precision::Number(0) => write!(out, "{sec}"),
+			Precision::NoNumber => write!(out, "{sec}.{nsec:09}"),
 			Precision::Number(p) if p <= 9 => {
 				let frac = format!("{nsec:09}");
-				format!("{sec}.{}", &frac[..p])
+				write!(out, "{sec}.{}", &frac[..p])
 			},
-			Precision::Number(p) => format!("{sec}.{nsec:09}{:0<pad$}", "", pad = p - 9),
-		}
+			Precision::Number(p) => write!(out, "{sec}.{nsec:09}{:0<pad$}", "", pad = p - 9),
+		};
 	}
 
 	fn print_timestamp(
@@ -750,7 +751,10 @@ for details about the options it supports.";
 		} else {
 			""
 		};
-		let extended = format!("{prefix}{}", timestamp_string(sec, nsec, precision));
+		// Seconds, a dot, and nine fraction digits fit without regrowing.
+		let mut extended = String::with_capacity(32);
+		extended.push_str(prefix);
+		write_timestamp(&mut extended, sec, nsec, precision);
 		pad_and_print(out, &extended, flags.left, width, padding_char);
 	}
 
@@ -1202,7 +1206,7 @@ for details about the options it supports.";
 						// access rights in octal
 						'a' => OutputType::UnsignedOct(0o7777 & file_mode(meta)),
 						// access rights in human readable form
-						'A' => OutputType::Str(display_permissions_unix(file_mode(meta), true)),
+						'A' => OutputType::Str(display_permissions_unix(file_mode(meta), true).into()),
 						// number of blocks allocated (see %B)
 						'b' => unsigned(allocated_blocks(meta, resolved, host.fs())),
 
@@ -1212,7 +1216,7 @@ for details about the options it supports.";
 						'B' => OutputType::Unsigned(512),
 						// SELinux security context string
 						// upstream's non-SELinux fallback string.
-						'C' => OutputType::Str("unsupported for this operating system".to_string()),
+						'C' => OutputType::Str("unsupported for this operating system".to_string().into()),
 						// device number in decimal
 						#[cfg(unix)]
 						'd' if flag.major => unsigned(meta.dev().map(|dev| major(dev as _) as u64)),
@@ -1228,22 +1232,22 @@ for details about the options it supports.";
 						'f' => OutputType::UnsignedHex(u64::from(file_mode(meta))),
 						// file type
 						#[cfg(unix)]
-						'F' => OutputType::Str(pretty_filetype(file_mode(meta) as mode_t, meta.len())),
+						'F' => OutputType::Str(pretty_filetype(file_mode(meta) as mode_t, meta.len()).into()),
 						#[cfg(windows)]
-						'F' => OutputType::Str(windows_filetype(file_mode(meta), meta.len())),
+						'F' => OutputType::Str(windows_filetype(file_mode(meta), meta.len()).into()),
 						// group ID of owner
 						'g' => unsigned(meta.gid().map(u64::from)),
 						// group name of owner
 						#[cfg(unix)]
 						'G' => match meta.gid() {
 							Some(gid) => OutputType::Str(
-								entries::gid2grp(gid).unwrap_or_else(|_| "UNKNOWN".to_owned()),
+								entries::gid2grp(gid).unwrap_or_else(|_| "UNKNOWN".to_owned()).into(),
 							),
 							None => OutputType::Unknown,
 						},
 						// no group database on Windows
 						#[cfg(windows)]
-						'G' => OutputType::Str("UNKNOWN".to_string()),
+						'G' => OutputType::Str("UNKNOWN".to_string().into()),
 						// number of hard links
 						'h' => unsigned(meta.nlink()),
 						// inode number
@@ -1255,18 +1259,18 @@ for details about the options it supports.";
 						#[cfg(unix)]
 						'm' => match self.find_mount_point(resolved, host) {
 							Some(s) => OutputType::OsStr(s),
-							None => OutputType::Str(String::new()),
+							None => OutputType::Str(String::new().into()),
 						},
 						// Windows mount points are not resolved
 						#[cfg(windows)]
-						'm' => OutputType::Str(String::new()),
+						'm' => OutputType::Str(String::new().into()),
 						// file name
-						'n' => OutputType::Str(display_name.to_string()),
+						'n' => OutputType::Str(display_name.to_string().into()),
 						// quoted file name with dereference if symbolic link
 						'N' => {
 							let file_name =
 								get_quoted_file_name(display_name, resolved, file_type, from_user, host)?;
-							OutputType::Str(file_name)
+							OutputType::Str(file_name.into())
 						},
 						// optimal I/O transfer size hint
 						'o' => unsigned(meta.blksize()),
@@ -1288,26 +1292,26 @@ for details about the options it supports.";
 						// user name of owner
 						#[cfg(unix)]
 						'U' if let Some(uid) = meta.uid() => {
-							OutputType::Str(entries::uid2usr(uid).unwrap_or_else(|_| "UNKNOWN".to_owned()))
+							OutputType::Str(entries::uid2usr(uid).unwrap_or_else(|_| "UNKNOWN".to_owned()).into())
 						},
 						// no user database on Windows
 						#[cfg(windows)]
-						'U' => OutputType::Str("UNKNOWN".to_string()),
+						'U' => OutputType::Str("UNKNOWN".to_string().into()),
 
 						// time of file birth, human-readable; - if unknown
-						'w' => OutputType::Str(pretty_time(meta, MetadataTimeField::Birth, PRETTY_DATETIME_FORMAT, &self.time_zone)),
+						'w' => OutputType::Str(pretty_time(meta, MetadataTimeField::Birth, PRETTY_DATETIME_FORMAT, &self.time_zone).into()),
 						// time of file birth, seconds since Epoch; 0 if unknown
 						'W' => epoch_time(meta, MetadataTimeField::Birth),
 						// time of last access, human-readable
-						'x' => OutputType::Str(pretty_time(meta, MetadataTimeField::Access, PRETTY_DATETIME_FORMAT, &self.time_zone)),
+						'x' => OutputType::Str(pretty_time(meta, MetadataTimeField::Access, PRETTY_DATETIME_FORMAT, &self.time_zone).into()),
 						// time of last access, seconds since Epoch
 						'X' => epoch_time(meta, MetadataTimeField::Access),
 						// time of last data modification, human-readable
-						'y' => OutputType::Str(pretty_time(meta, MetadataTimeField::Modification, PRETTY_DATETIME_FORMAT, &self.time_zone)),
+						'y' => OutputType::Str(pretty_time(meta, MetadataTimeField::Modification, PRETTY_DATETIME_FORMAT, &self.time_zone).into()),
 						// time of last data modification, seconds since Epoch
 						'Y' => epoch_time(meta, MetadataTimeField::Modification),
 						// time of last status change, human-readable
-						'z' => OutputType::Str(pretty_time(meta, MetadataTimeField::Change, PRETTY_DATETIME_FORMAT, &self.time_zone)),
+						'z' => OutputType::Str(pretty_time(meta, MetadataTimeField::Change, PRETTY_DATETIME_FORMAT, &self.time_zone).into()),
 						// time of last status change, seconds since Epoch
 						'Z' => epoch_time(meta, MetadataTimeField::Change),
 						'R' => unsigned_hex(meta.rdev()),
@@ -1727,7 +1731,7 @@ for details about the options it supports.";
 	/// most intricate part of the utility and the print paths were repatched.
 	#[cfg(test)]
 	mod unit_tests {
-		use super::{Flags, Precision, ScanUtil, Stater, Token, group_num, timestamp_string};
+		use super::{Flags, Precision, ScanUtil, Stater, Token, group_num, write_timestamp};
 
 		#[test]
 		fn test_scanners() {
@@ -1804,6 +1808,12 @@ for details about the options it supports.";
 				Token::Byte(b'\n'),
 			];
 			assert_eq!(&expected, &Stater::generate_tokens(s, true, &mut Vec::new()).unwrap());
+		}
+
+		fn timestamp_string(sec: i64, nsec: u32, precision: Precision) -> String {
+			let mut out = String::new();
+			write_timestamp(&mut out, sec, nsec, precision);
+			out
 		}
 
 		#[test]

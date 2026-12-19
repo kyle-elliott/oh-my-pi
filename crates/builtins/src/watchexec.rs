@@ -823,11 +823,12 @@ impl Log {
 		};
 		let time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.6fZ");
 		let line = if self.json {
-			format!(
-				"{{\"timestamp\":\"{time}\",\"level\":\"{name}\",\"fields\":{{\"message\":{}}},\"target\":\"\
-				 watchexec\"}}\n",
-				serde_json::Value::String(message.to_string())
-			)
+			use std::io::Write as _;
+			let mut line = Vec::with_capacity(160);
+			let _ = write!(line, "{{\"timestamp\":\"{time}\",\"level\":\"{name}\",\"fields\":{{\"message\":");
+			let _ = serde_json::to_writer(&mut line, &message);
+			line.extend_from_slice(b"},\"target\":\"watchexec\"}\n");
+			String::from_utf8(line).expect("JSON log lines are UTF-8")
 		} else {
 			format!("{time} {name:>5} watchexec: {message}\n")
 		};
@@ -1078,7 +1079,7 @@ impl Watchexec {
 		Ok(progs)
 	}
 
-	async fn watch(self, host: &mut Host) -> Result<i32, Fatal> {
+	async fn watch(mut self, host: &mut Host) -> Result<i32, Fatal> {
 		if self.unitless() {
 			let _ = writeln!(host.stderr, "{UNITLESS_WARNING}");
 		}
@@ -1123,7 +1124,7 @@ impl Watchexec {
 			program,
 			display,
 			workdir,
-			env: self.env.clone(),
+			env: std::mem::take(&mut self.env),
 			emit: if self.no_environment && emit == Emit::Environment { Emit::None } else { emit },
 			on_busy,
 			signal: self.signal.unwrap_or(stop_signal),
@@ -1673,7 +1674,8 @@ impl Session {
 					_ => (1, ""),
 				};
 				let program = plan.display.split(' ').next().unwrap_or_default();
-				let reason = if name.is_empty() { strip_errno(&error) } else { name.to_owned() };
+				let reason: std::borrow::Cow<str> =
+					if name.is_empty() { strip_errno(&error).into() } else { name.into() };
 				let _ = writeln!(host.stderr, "watchexec: {program}: {reason}");
 				(format!("Command exited with {code}"), RED, code)
 			},

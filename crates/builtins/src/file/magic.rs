@@ -1627,8 +1627,13 @@ fn pad(out: &mut Vec<u8>, spec: &Spec, body: &[u8], zero_ok: bool, sign_len: usi
 }
 
 fn format_int(out: &mut Vec<u8>, spec: &Spec, value: u64, quad: bool) {
+	use std::io::Write as _;
+	// The longest rendering, u64::MAX in octal, has 22 digits.
+	const DIGITS: usize = 24;
 	let mut body = Vec::with_capacity(24);
-	let digits = match spec.conv {
+	let mut digits = [0u8; DIGITS];
+	let mut cursor = &mut digits[..];
+	let _ = match spec.conv {
 		b'd' | b'i' => {
 			let signed = if quad { value as i64 } else { i64::from(value as i32) };
 			if signed < 0 {
@@ -1638,7 +1643,7 @@ fn format_int(out: &mut Vec<u8>, spec: &Spec, value: u64, quad: bool) {
 			} else if spec.space {
 				body.push(b' ');
 			}
-			signed.unsigned_abs().to_string()
+			write!(cursor, "{}", signed.unsigned_abs())
 		},
 		conv => {
 			let unsigned = if quad { value } else { u64::from(value as u32) };
@@ -1647,33 +1652,35 @@ fn format_int(out: &mut Vec<u8>, spec: &Spec, value: u64, quad: bool) {
 					if spec.alt {
 						body.push(b'0');
 					}
-					format!("{unsigned:o}")
+					write!(cursor, "{unsigned:o}")
 				},
 				b'x' => {
 					if spec.alt && unsigned != 0 {
 						body.extend_from_slice(b"0x");
 					}
-					format!("{unsigned:x}")
+					write!(cursor, "{unsigned:x}")
 				},
 				b'X' => {
 					if spec.alt && unsigned != 0 {
 						body.extend_from_slice(b"0X");
 					}
-					format!("{unsigned:X}")
+					write!(cursor, "{unsigned:X}")
 				},
-				_ => unsigned.to_string(),
+				_ => write!(cursor, "{unsigned}"),
 			}
 		},
 	};
+	let written = DIGITS - cursor.len();
+	let digits = &digits[..written];
 	let prefix = body.len();
 	if let Some(precision) = spec.precision {
 		body.resize(prefix + precision.saturating_sub(digits.len()), b'0');
 		// `%.0d` of zero prints nothing.
-		if !(precision == 0 && digits == "0") {
-			body.extend_from_slice(digits.as_bytes());
+		if !(precision == 0 && digits == b"0") {
+			body.extend_from_slice(digits);
 		}
-	} else if !(spec.conv == b'o' && spec.alt && digits == "0") {
-		body.extend_from_slice(digits.as_bytes());
+	} else if !(spec.conv == b'o' && spec.alt && digits == b"0") {
+		body.extend_from_slice(digits);
 	}
 	pad(out, spec, &body, spec.precision.is_none(), prefix);
 }
@@ -1701,11 +1708,13 @@ fn format_general(value: f64, precision: usize, alt: bool) -> String {
 		let rounded = format!("{value:.digits$e}");
 		rounded.split_once('e').and_then(|(_, e)| e.parse::<i32>().ok()).unwrap_or(0)
 	};
-	let strip = |text: String| {
+	let strip = |mut text: String| {
 		if alt || !text.contains('.') {
 			return text;
 		}
-		text.trim_end_matches('0').trim_end_matches('.').to_owned()
+		let len = text.trim_end_matches('0').trim_end_matches('.').len();
+		text.truncate(len);
+		text
 	};
 	if exponent < -4 || exponent >= precision as i32 {
 		let text = format_exp(value, precision - 1, false);

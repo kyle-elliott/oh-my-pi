@@ -18,6 +18,7 @@
 //! checked).
 
 use std::{
+	borrow::Cow,
 	ffi::{OsStr, OsString},
 	io::{self, Read, Write},
 	sync::{
@@ -241,12 +242,8 @@ fn count_chars(bytes: &[u8]) -> u64 {
 	(bytes.len() - CONTINUATIONS.count::<Utf8>(bytes)) as u64
 }
 
-fn display_name(name: &OsStr) -> String {
-	if name == "-" {
-		STDIN_NAME.to_owned()
-	} else {
-		name.to_string_lossy().into_owned()
-	}
+fn display_name(name: &OsStr) -> Cow<'_, str> {
+	if name == "-" { Cow::Borrowed(STDIN_NAME) } else { name.to_string_lossy() }
 }
 
 #[cfg(test)]

@@ -478,7 +478,7 @@ fn handle_two_paths(host: &mut Host, source: &Path, target: &Path, opts: &Option
 
 	if target_is_dir {
 		if !opts.no_target_dir {
-			return move_files_into_dir(host, &[source.to_path_buf()], target, opts);
+			return move_files_into_dir(host, &[source], target, opts);
 		}
 		if !filesystem.is_dir(&source_fs) {
 			return Err(MvError::DirectoryToNonDirectory(target.quote().to_string()).into());
@@ -567,8 +567,8 @@ fn assert_not_same_file(
 		&& opts.backup == BackupMode::None;
 
 	// get the expected target path to show in errors
-	// this is based on the argument and not canonicalized
-	let target_display = match file_name(source) {
+	// this is based on the argument and not canonicalized; only errors show it
+	let target_display = || match file_name(source) {
 		// A virtual root keeps the `//` of its `scheme://` spelling.
 		Some(file_name) if target_is_dir && is_virtual_path(target) && parent_path(target).is_none() => {
 			child_path(target, &file_name).quote().to_string()
@@ -595,13 +595,13 @@ fn assert_not_same_file(
 			|| source.ends_with("/.")
 			|| filesystem.is_file(&source_abs))
 	{
-		return Err(MvError::SameFile(source.quote().to_string(), target_display).into());
+		return Err(MvError::SameFile(source.quote().to_string(), target_display()).into());
 	} else if (same_file || canonicalized_target.starts_with(&canonicalized_source))
         // don't error if we're moving a symlink of a directory into itself
         && !filesystem.is_symlink(&source_abs)
 	{
 		return Err(
-			MvError::SelfTargetSubdirectory(source.quote().to_string(), target_display).into(),
+			MvError::SelfTargetSubdirectory(source.quote().to_string(), target_display()).into(),
 		);
 	}
 	Ok(())
@@ -661,7 +661,12 @@ fn mv(host: &mut Host, files: &[OsString], opts: &Options) -> MvResult<()> {
 }
 
 #[allow(clippy::cognitive_complexity)]
-fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, options: &Options) -> MvResult<()> {
+fn move_files_into_dir(
+	host: &mut Host,
+	files: &[impl AsRef<Path>],
+	target_dir: &Path,
+	options: &Options,
+) -> MvResult<()> {
 	// remember the moved destinations for further usage
 	let mut moved_destinations: FxHashSet<PathBuf> =
 		FxHashSet::with_capacity_and_hasher(files.len(), rustc_hash::FxBuildHasher);
@@ -673,6 +678,7 @@ fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, op
 	}
 
 	for sourcepath in files {
+		let sourcepath = sourcepath.as_ref();
 		if host.fs().symlink_metadata(host.resolve(sourcepath)).is_err() {
 			show(host, &MvError::NoSuchFile(sourcepath.quote().to_string()));
 			continue;
@@ -711,7 +717,7 @@ fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, op
 			},
 			Ok(()) => (),
 		}
-		moved_destinations.insert(targetpath.clone());
+		moved_destinations.insert(targetpath);
 	}
 	Ok(())
 }

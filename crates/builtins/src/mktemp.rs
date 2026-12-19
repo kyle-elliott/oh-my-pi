@@ -223,7 +223,7 @@ impl Params {
 		// Combine a suffix embedded in the template with `--suffix`.
 		let suffix_from_option = options
 			.suffix
-			.map_or_default(|s| s.to_string_lossy().into_owned());
+			.map_or_default(|s| s.into_string().unwrap_or_else(|s| s.to_string_lossy().into_owned()));
 		let suffix_from_template = &template_str[j..];
 		let suffix = format!("{suffix_from_template}{suffix_from_option}");
 		if suffix.contains(is_separator) {

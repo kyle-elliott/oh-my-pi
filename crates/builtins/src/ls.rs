@@ -349,11 +349,13 @@ impl<'a> StyleManager<'a> {
 		indicator: Indicator,
 		style_code: &mut String,
 	) {
-		if let Some(raw) = self.indicator_codes.get(&indicator).cloned() {
+		if self.indicator_codes.contains_key(&indicator) {
+			let reset = self.reset(!self.initial_reset_is_done);
+			let raw = &self.indicator_codes[&indicator];
 			debug_assert!(!raw.is_empty());
-			style_code.push_str(self.reset(!self.initial_reset_is_done));
+			style_code.push_str(reset);
 			style_code.push_str(ANSI_CSI);
-			style_code.push_str(&raw);
+			style_code.push_str(raw);
 			style_code.push_str(ANSI_SGR_END);
 		}
 	}
@@ -2888,7 +2890,27 @@ pub enum Format {
 #[allow(dead_code)]
 enum SizeOrDeviceId {
 	Size(String),
-	Device(String, String),
+	Device(DeviceNumber, DeviceNumber),
+}
+
+/// A major or minor device number, printed as `?` when the backend reports
+/// none.
+struct DeviceNumber(Option<i64>);
+
+impl DeviceNumber {
+	/// The width of the number as printed.
+	fn len(&self) -> usize {
+		self.0.map_or(1, |number| usize::from(number < 0) + digits(number.unsigned_abs()))
+	}
+}
+
+impl Display for DeviceNumber {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			Some(number) => Display::fmt(&number, f),
+			None => f.pad("?"),
+		}
+	}
 }
 
 /// or the recursive flag is passed.
@@ -3502,13 +3524,13 @@ fn display_len_or_rdev(metadata: &Metadata, config: &Config) -> SizeOrDeviceId {
 		let ft = metadata.file_type();
 		if ft.is_char_device() || ft.is_block_device() {
 			let Some(rdev) = metadata.rdev() else {
-				return SizeOrDeviceId::Device("?".to_string(), "?".to_string());
+				return SizeOrDeviceId::Device(DeviceNumber(None), DeviceNumber(None));
 			};
 			// A type cast is needed here as the `dev_t` type varies across OSes.
 			let dev = rdev as dev_t;
-			let major = major(dev);
-			let minor = minor(dev);
-			return SizeOrDeviceId::Device(major.to_string(), minor.to_string());
+			let major = i64::from(major(dev));
+			let minor = i64::from(minor(dev));
+			return SizeOrDeviceId::Device(DeviceNumber(Some(major)), DeviceNumber(Some(minor)));
 		}
 	}
 	let len_adjusted = {
@@ -3782,9 +3804,7 @@ fn display_item_long(
 			state.display_buf.push(b' ');
 		}
 
-		state
-			.display_buf
-			.extend_pad_left(&display_symlink_count(md), padding.link_count);
+		let _ = write!(state.display_buf, "{:>width$}", display_symlink_count(md), width = padding.link_count);
 
 		if config.long.owner {
 			state.display_buf.push(b' ');
@@ -3829,26 +3849,16 @@ fn display_item_long(
 				state.display_buf.extend_pad_left(&size, padding.size);
 			},
 			SizeOrDeviceId::Device(major, minor) => {
-				state.display_buf.push(b' ');
-				state.display_buf.extend_pad_left(
-					&major,
-					#[cfg(not(unix))]
-					0usize,
-					#[cfg(unix)]
-					padding.major.max(
-						padding
-							.size
-							.saturating_sub(padding.minor.saturating_add(2usize)),
-					),
-				);
-				state.display_buf.extend(b", ");
-				state.display_buf.extend_pad_left(
-					&minor,
-					#[cfg(not(unix))]
-					0usize,
-					#[cfg(unix)]
+				#[cfg(not(unix))]
+				let (major_width, minor_width) = (0usize, 0usize);
+				#[cfg(unix)]
+				let (major_width, minor_width) = (
+					padding
+						.major
+						.max(padding.size.saturating_sub(padding.minor.saturating_add(2usize))),
 					padding.minor,
 				);
+				let _ = write!(state.display_buf, " {major:>major_width$}, {minor:>minor_width$}");
 			},
 		}
 
@@ -4151,18 +4161,28 @@ fn update_dired_for_item(
 	dired::calculate_and_update_positions(dired, output_display_len, dired_name_len, line_len);
 }
 
+/// A count the backend may not report, printed as `?` when unknown.
 #[cfg(unix)]
-fn display_symlink_count(metadata: &Metadata) -> String {
-	metadata
-		.nlink()
-		.map_or_else(|| "?".to_string(), |nlink| nlink.to_string())
+struct Known(Option<u64>);
+
+#[cfg(unix)]
+impl Display for Known {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			Some(count) => Display::fmt(&count, f),
+			None => f.pad("?"),
+		}
+	}
+}
+
+#[cfg(unix)]
+fn display_symlink_count(metadata: &Metadata) -> impl Display {
+	Known(metadata.nlink())
 }
 
 #[cfg(unix)]
 fn display_inode(metadata: &Metadata) -> impl Display {
-	metadata
-		.ino()
-		.map_or_else(|| "?".to_string(), |ino| ino.to_string())
+	Known(metadata.ino())
 }
 
 #[cfg(unix)]

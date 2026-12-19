@@ -175,7 +175,7 @@ pub(crate) fn base_app(name: &'static str, about: &'static str, usage: &'static 
 
 /// Runs the shared base-encoding implementation against the selected format.
 pub(crate) fn run_base(matches: &ArgMatches, format: Format, host: &mut Host) -> i32 {
-	let config = match Config::from(matches) {
+	let mut config = match Config::from(matches) {
 		Ok(config) => config,
 		Err(error) => {
 			host.error(error, BASE_CMD_PARSE_ERROR);
@@ -183,7 +183,7 @@ pub(crate) fn run_base(matches: &ArgMatches, format: Format, host: &mut Host) ->
 		},
 	};
 
-	let result = if let Some(name) = config.to_read.clone() {
+	let result = if let Some(name) = config.to_read.take() {
 		match host.fs().open(host.resolve(&name)) {
 			Ok(file) => {
 				let mut input = BufReader::with_capacity(DEFAULT_BUF_SIZE, file);

@@ -93,7 +93,6 @@ pub enum ParseNumberError {
 /// We know that the string has already been parsed correctly, so we don't
 /// need to be too careful.
 fn compute_num_digits(input: &str, ebd: ExtendedBigDecimal) -> PreciseNumber {
-	let input = input.to_lowercase();
 	let input = input.trim_start();
 
 	// Leading + is ignored for this.
@@ -103,20 +102,17 @@ fn compute_num_digits(input: &str, ebd: ExtendedBigDecimal) -> PreciseNumber {
 	// Fractional digits for an floating hex number is ill-defined, return None
 	// as we'll totally ignore that number for precision computations.
 	// Still return 0 for hex integers though.
-	if input.starts_with("0x") || input.starts_with("-0x") {
+	let unsigned = input.strip_prefix('-').unwrap_or(input);
+	if unsigned.get(..2).is_some_and(|prefix| prefix.eq_ignore_ascii_case("0x")) {
 		return PreciseNumber {
 			number:                ebd,
 			num_integral_digits:   0,
-			num_fractional_digits: if input.contains('.') || input.contains('p') {
-				None
-			} else {
-				Some(0)
-			},
+			num_fractional_digits: if input.contains(['.', 'p', 'P']) { None } else { Some(0) },
 		};
 	}
 
 	// Split the exponent part, if any
-	let parts: Vec<&str> = input.split('e').collect();
+	let parts: Vec<&str> = input.split(['e', 'E']).collect();
 	debug_assert!(parts.len() <= 2);
 
 	// Count all the digits up to `.`, `-` sign is included.
@@ -727,7 +723,10 @@ fn fast_print_seq(
 	let first_str = first.to_string();
 
 	// Makeshift log10.ceil
-	let last_length = last.to_string().len();
+	let last_length = last.to_u64().map_or_else(
+		|| last.to_string().len(),
+		|last| last.checked_ilog10().map_or(1, |digits| digits as usize + 1),
+	);
 
 	// Allocate a large u8 buffer, that contains a preformatted string
 	// of the number followed by the `separator`.

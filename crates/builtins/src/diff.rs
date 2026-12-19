@@ -8,6 +8,7 @@ use std::{
 	borrow::Cow,
 	collections::BTreeSet,
 	ffi::{OsStr, OsString},
+	fmt,
 	io::{Read, Write},
 	ops::Range,
 	path::{Path, PathBuf},
@@ -559,23 +560,56 @@ fn display_label(label: Option<&OsString>, name: &Path) -> String {
 
 /// Unified/context header field: the label verbatim when given, otherwise
 /// `NAME<TAB>TIMESTAMP` with the GNU timestamp format.
-fn header(label: Option<&OsString>, name: &Path, mtime: Option<SystemTime>, time_zone: &TimeZone) -> String {
+fn header<'a>(
+	label: Option<&'a OsString>,
+	name: &'a Path,
+	mtime: Option<SystemTime>,
+	time_zone: &TimeZone,
+) -> Header<'a> {
 	match label {
-		Some(label) => label.to_string_lossy().into_owned(),
-		None => format!("{}\t{}", name.display(), timestamp(mtime, time_zone)),
+		Some(label) => Header::Label(label),
+		None => Header::Named(name, timestamp(mtime, time_zone)),
+	}
+}
+
+/// A header field, formatted when written.
+enum Header<'a> {
+	Label(&'a OsString),
+	Named(&'a Path, Stamp),
+}
+
+impl fmt::Display for Header<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Label(label) => f.write_str(&label.to_string_lossy()),
+			Self::Named(name, stamp) => write!(f, "{}\t{stamp}", name.display()),
+		}
 	}
 }
 
 /// GNU header timestamp: `%Y-%m-%d %H:%M:%S.%N %z` in the shell's time zone.
 /// Stdin has no mtime and uses the current time, like GNU. Outside jiff's
 /// range, retain chrono's calendar format and nanoseconds in UTC.
-fn timestamp(mtime: Option<SystemTime>, time_zone: &TimeZone) -> String {
+fn timestamp(mtime: Option<SystemTime>, time_zone: &TimeZone) -> Stamp {
 	let time = mtime.unwrap_or_else(SystemTime::now);
 	match Timestamp::try_from(time) {
-		Ok(timestamp) => timestamp.to_zoned(time_zone.clone()).strftime("%Y-%m-%d %H:%M:%S.%N %z").to_string(),
-		Err(_) => chrono::DateTime::<chrono::Utc>::from(time)
-			.format("%Y-%m-%d %H:%M:%S%.9f %z")
-			.to_string(),
+		Ok(timestamp) => Stamp::Zoned(timestamp.to_zoned(time_zone.clone())),
+		Err(_) => Stamp::Utc(chrono::DateTime::<chrono::Utc>::from(time)),
+	}
+}
+
+/// A header timestamp, formatted when written.
+enum Stamp {
+	Zoned(jiff::Zoned),
+	Utc(chrono::DateTime<chrono::Utc>),
+}
+
+impl fmt::Display for Stamp {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Zoned(zoned) => write!(f, "{}", zoned.strftime("%Y-%m-%d %H:%M:%S.%N %z")),
+			Self::Utc(time) => write!(f, "{}", time.format("%Y-%m-%d %H:%M:%S%.9f %z")),
+		}
 	}
 }
 
@@ -680,12 +714,24 @@ fn group_padding(ops: &[LineEdit], first: usize, last: usize, context: usize) ->
 
 /// `@@` hunk range: `S,N` with 1-based start (the preceding line for an empty
 /// range); a count of 1 omits `,N`.
-fn unified_range(start: usize, count: usize) -> String {
-	match count {
-		0 => format!("{start},0"),
-		1 => (start + 1).to_string(),
-		_ => format!("{},{count}", start + 1),
+struct UnifiedRange {
+	start: usize,
+	count: usize,
+}
+
+impl fmt::Display for UnifiedRange {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let Self { start, count } = *self;
+		match count {
+			0 => write!(f, "{start},0"),
+			1 => write!(f, "{}", start + 1),
+			_ => write!(f, "{},{count}", start + 1),
+		}
 	}
+}
+
+fn unified_range(start: usize, count: usize) -> UnifiedRange {
+	UnifiedRange { start, count }
 }
 
 fn write_unified(
@@ -729,12 +775,24 @@ fn write_unified(
 }
 
 /// Context-format range: 1-based inclusive `S,E`; single line shows `S` only.
-fn context_range(start: usize, count: usize) -> String {
-	match count {
-		0 => start.to_string(),
-		1 => (start + 1).to_string(),
-		_ => format!("{},{}", start + 1, start + count),
+struct ContextRange {
+	start: usize,
+	count: usize,
+}
+
+impl fmt::Display for ContextRange {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let Self { start, count } = *self;
+		match count {
+			0 => write!(f, "{start}"),
+			1 => write!(f, "{}", start + 1),
+			_ => write!(f, "{},{}", start + 1, start + count),
+		}
 	}
+}
+
+fn context_range(start: usize, count: usize) -> ContextRange {
+	ContextRange { start, count }
 }
 
 fn write_context_format(

@@ -7,6 +7,7 @@
 //! Everything here reads files only; [`super::linux`] launches.
 
 use std::{
+	borrow::Cow,
 	fs,
 	io::{self, Read as _},
 	path::{Path, PathBuf},
@@ -121,13 +122,13 @@ impl Dirs {
 	/// suffix). A dash in an ID may stand for a subdirectory
 	/// (`kde4-okular.desktop` for `kde4/okular.desktop`).
 	pub(super) fn desktop_file(&self, id: &str) -> Option<PathBuf> {
-		let id = if id.ends_with(".desktop") { id.to_owned() } else { format!("{id}.desktop") };
+		let id: Cow<str> = if id.ends_with(".desktop") { id.into() } else { format!("{id}.desktop").into() };
 		if id.contains('/') {
 			return None;
 		}
 		for dir in &self.data {
 			let applications = dir.join("applications");
-			let flat = applications.join(&id);
+			let flat = applications.join(&*id);
 			if flat.is_file() {
 				return Some(flat);
 			}
@@ -201,11 +202,11 @@ impl Dirs {
 	pub(super) fn handler(&self, mime: &str) -> Option<PathBuf> {
 		let mut types = vec![mime.to_owned()];
 		let mut next = 0;
-		while let Some(mime) = types.get(next).cloned() {
-			if let Some(found) = self.default_application(&mime) {
+		while let Some(mime) = types.get(next) {
+			if let Some(found) = self.default_application(mime) {
 				return Some(found);
 			}
-			for parent in self.parents(&mime) {
+			for parent in self.parents(mime) {
 				if !types.contains(&parent) {
 					types.push(parent);
 				}
@@ -218,15 +219,15 @@ impl Dirs {
 	/// The MIME type of the file at `path`: `inode/directory`, else the best
 	/// glob of the shared MIME database for its name, else what its first
 	/// bytes look like.
-	pub(super) fn mime_type(&self, path: &Path) -> String {
+	pub(super) fn mime_type(&self, path: &Path) -> Cow<'static, str> {
 		if path.is_dir() {
-			return "inode/directory".to_owned();
+			return Cow::Borrowed("inode/directory");
 		}
 		path
 			.file_name()
 			.and_then(|name| name.to_str())
 			.and_then(|name| self.glob_type(name))
-			.unwrap_or_else(|| sniffed(path).to_owned())
+			.map_or_else(|| Cow::Borrowed(sniffed(path)), Cow::Owned)
 	}
 
 	/// The type of the heaviest, then longest, glob in `mime/globs2` matching
@@ -257,11 +258,14 @@ impl Dirs {
 				let case_sensitive = fields.next().is_some_and(|flags| flags.split(',').any(|flag| flag == "cs"));
 				if better(&exact, weight, glob) && glob_matches(glob.as_bytes(), name.as_bytes()) {
 					exact = Some((weight, glob.len(), mime.to_owned()));
-				} else if !case_sensitive
-					&& exact.is_none()
-					&& better(&loose, weight, glob)
-					&& glob_matches(glob.to_lowercase().as_bytes(), folded.as_bytes())
-				{
+				} else if !case_sensitive && exact.is_none() && better(&loose, weight, glob) && {
+					let folded_glob: Cow<str> = if glob.is_ascii() && !glob.bytes().any(|b| b.is_ascii_uppercase()) {
+						glob.into()
+					} else {
+						glob.to_lowercase().into()
+					};
+					glob_matches(folded_glob.as_bytes(), folded.as_bytes())
+				} {
 					loose = Some((weight, glob.len(), mime.to_owned()));
 				}
 			}
@@ -284,19 +288,30 @@ impl Dirs {
 			desktop_files(&dir.join("applications"), 2, &mut files);
 			files[first..].sort_unstable();
 		}
+		// `wanted` is lowercase, so for an ASCII candidate an ASCII-case-blind
+		// comparison is the same as lowercasing it first.
 		let by_id = |file: &&PathBuf| {
 			file.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| {
-				let stem = stem.to_lowercase();
-				stem == wanted || stem.rsplit('.').next() == Some(wanted.as_str())
+				if stem.is_ascii() {
+					stem.eq_ignore_ascii_case(&wanted)
+						|| stem.rsplit('.').next().is_some_and(|last| last.eq_ignore_ascii_case(&wanted))
+				} else {
+					let stem = stem.to_lowercase();
+					stem == wanted || stem.rsplit('.').next() == Some(wanted.as_str())
+				}
 			})
 		};
-		let by_name =
-			|file: &&PathBuf| Entry::read(file).is_ok_and(|entry| entry.name.to_lowercase() == wanted);
-		files
-			.iter()
-			.find(by_id)
-			.or_else(|| files.iter().find(by_name))
-			.cloned()
+		let by_name = |file: &&PathBuf| {
+			Entry::read(file).is_ok_and(|entry| {
+				if entry.name.is_ascii() {
+					entry.name.eq_ignore_ascii_case(&wanted)
+				} else {
+					entry.name.to_lowercase() == wanted
+				}
+			})
+		};
+		let index = files.iter().position(|file| by_id(&file)).or_else(|| files.iter().position(|file| by_name(&file)))?;
+		Some(files.swap_remove(index))
 	}
 }
 
@@ -394,8 +409,9 @@ fn sniffed(path: &Path) -> &'static str {
 	if text.contains('\0') {
 		return "application/octet-stream";
 	}
-	let start = text.trim_start().get(..15).unwrap_or(text.trim_start()).to_ascii_lowercase();
-	if start.starts_with("<!doctype html") || start.starts_with("<html") {
+	let start = text.trim_start().as_bytes();
+	let starts_with = |prefix: &[u8]| start.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+	if starts_with(b"<!doctype html") || starts_with(b"<html") {
 		"text/html"
 	} else {
 		"text/plain"

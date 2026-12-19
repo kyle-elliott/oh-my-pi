@@ -380,7 +380,9 @@ fn render<'f>(format: &'f [u8], subject: &Subject, number: usize, out: &mut Vec<
 			Some(b'n') => out.push(b'\n'),
 			Some(b't') => out.push(b'\t'),
 			Some(b'%') => out.push(b'%'),
-			Some(b'@') => out.extend_from_slice(number.to_string().as_bytes()),
+			Some(b'@') => {
+				let _ = write!(out, "{number}");
+			},
 			_ => {
 				let (spec, end) = parse_directive(format, start, i)?;
 				i = end;
@@ -1099,18 +1101,24 @@ fn convert(conversion: u8, pad: Pad, tm: &Tm, out: &mut Vec<u8>) -> bool {
 		b'R' => strftime_into(b"%H:%M", tm, out),
 		b'r' => strftime_into(b"%I:%M:%S %p", tm, out),
 		b'S' => number(out, tm.second, 2, true, pad),
-		b's' => out.extend_from_slice(tm.epoch.to_string().as_bytes()),
+		b's' => {
+			let _ = write!(out, "{}", tm.epoch);
+		},
 		b'T' | b'X' => strftime_into(b"%H:%M:%S", tm, out),
 		b't' => out.push(b'\t'),
 		b'U' => number(out, (tm.yday + 7 - tm.weekday as i64) / 7, 2, true, pad),
-		b'u' => out.extend_from_slice((if tm.weekday == 0 { 7 } else { tm.weekday }).to_string().as_bytes()),
+		b'u' => {
+			let _ = write!(out, "{}", if tm.weekday == 0 { 7 } else { tm.weekday });
+		},
 		b'V' => number(out, tm.iso_week, 2, true, pad),
 		b'v' => strftime_into(b"%e-%b-%Y", tm, out),
 		b'W' => {
 			let monday_offset = if tm.weekday == 0 { 6 } else { tm.weekday as i64 - 1 };
 			number(out, (tm.yday + 7 - monday_offset) / 7, 2, true, pad);
 		},
-		b'w' => out.extend_from_slice(tm.weekday.to_string().as_bytes()),
+		b'w' => {
+			let _ = write!(out, "{}", tm.weekday);
+		},
 		b'Y' => year_parts(out, tm.year, true, true),
 		b'y' => year_parts(out, tm.year, false, true),
 		b'Z' => out.extend_from_slice(tm.zone.as_bytes()),
