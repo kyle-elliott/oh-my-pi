@@ -410,6 +410,20 @@ pub struct P<'a> {
 	pub e: &'a mut Penv,
 }
 
+/// zsh `zlrputs(cap)` on the parts of the environment it touches, so a
+/// colour borrowed from `mcolors` can be passed: switch to colour `cap`
+/// (left code, `cap`, right code) unless it is the one in effect.
+fn zlrputs(out: &mut Vec<u8>, last_cap: &mut Vec<u8>, mcolors: &Listcols, cap: &[u8]) {
+	if last_cap.is_empty() || *last_cap != cap {
+		let mut buf = mcolors.col(COL_LC).unwrap_or_default().to_vec();
+		buf.extend_from_slice(cap);
+		buf.extend_from_slice(mcolors.col(COL_RC).unwrap_or_default());
+		let b = terminfo_db::tputs(&buf);
+		out.extend_from_slice(&b);
+		*last_cap = cap.to_vec();
+	}
+}
+
 impl P<'_> {
 	const fn l(&mut self) -> &mut State {
 		&mut self.c.list
@@ -475,21 +489,15 @@ impl P<'_> {
 	/// zsh `zlrputs(cap)`: switch to colour `cap` (left code, `cap`,
 	/// right code) unless it is the one in effect.
 	fn zlrputs(&mut self, cap: &[u8]) {
-		if self.e.last_cap.is_empty() || self.e.last_cap != cap {
-			let mut buf = self.e.mcolors.col(COL_LC).unwrap_or_default().to_vec();
-			buf.extend_from_slice(cap);
-			buf.extend_from_slice(self.e.mcolors.col(COL_RC).unwrap_or_default());
-			let b = terminfo_db::tputs(&buf);
-			self.e.out.extend_from_slice(&b);
-			self.e.last_cap = cap.to_vec();
-		}
+		zlrputs(&mut self.e.out, &mut self.e.last_cap, &self.e.mcolors, cap);
 	}
 
 	/// zsh `zcputs(group, colour)`: the colour of type `colour` for
 	/// `group`.
 	fn zcputs(&mut self, group: Option<&[u8]>, colour: usize) {
-		let env = self.e.env.env();
-		let hit = self.e.mcolors.files[colour]
+		let e = &mut *self.e;
+		let env = e.env.env();
+		let hit = e.mcolors.files[colour]
 			.iter()
 			.find(|fc| {
 				fc.col.is_some()
@@ -498,11 +506,8 @@ impl P<'_> {
 						_ => true,
 					}
 			})
-			.and_then(|fc| fc.col.clone());
-		match hit {
-			Some(col) => self.zlrputs(&col),
-			None => self.zlrputs(b"0"),
-		}
+			.and_then(|fc| fc.col.as_deref());
+		zlrputs(&mut e.out, &mut e.last_cap, &e.mcolors, hit.unwrap_or(b"0"));
 	}
 
 	/// zsh `zcoff()`: colouring off.
@@ -829,22 +834,17 @@ impl P<'_> {
 			self.zcputs(group, colour);
 			return false;
 		}
-		let env = self.e.env.env();
-		let ext = self
-			.e
-			.mcolors
-			.exts
-			.iter()
-			.find(|ec| {
-				filename.ends_with(&ec.ext)
-					&& match (&ec.prog, group) {
-						(Some(p), Some(g)) => p.matches(g, &env),
-						_ => true,
-					}
-			})
-			.map(|ec| ec.col.clone());
-		if let Some(col) = ext {
-			self.zlrputs(&col);
+		let e = &mut *self.e;
+		let env = e.env.env();
+		let ext = e.mcolors.exts.iter().find(|ec| {
+			filename.ends_with(&ec.ext)
+				&& match (&ec.prog, group) {
+					(Some(p), Some(g)) => p.matches(g, &env),
+					_ => true,
+				}
+		});
+		if let Some(ec) = ext {
+			zlrputs(&mut e.out, &mut e.last_cap, &e.mcolors, &ec.col);
 			return false;
 		}
 		// A suffix alias; the shortest valid suffix format is `a.b`.
