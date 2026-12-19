@@ -2755,6 +2755,34 @@ pub fn scope_binds(
 	})
 }
 
+/// The names [`scope_vars`] lists, without the variables.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn scope_var_names(
+	store: &mut dyn StateStore,
+	vp: &Vproc,
+	i: usize,
+) -> Result<Vec<BString>, StoreError> {
+	Ok(match scope_in(vp, i) {
+		In::Vec(i) => vp
+			.scopes
+			.get(i)
+			.map_or_default(|s| s.vars.keys().cloned().collect()),
+		In::Store(depth) => {
+			let mut names = Vec::new();
+			store.scan(Table::Local, &mut |key, _| {
+				if let Key::Local { depth: d, name } = key
+					&& d == depth
+				{
+					names.push(BString::from(name));
+				}
+			})?;
+			names
+		},
+	})
+}
+
 /// Every binding of scope `i` of `vp` (copies), in no particular order.
 ///
 /// # Errors

@@ -1604,20 +1604,19 @@ pub fn declare(ctx: &mut Ctx<'_, '_>, args: &[BString], kind: DeclareKind) -> R 
 	}
 	if o.rest.is_empty() && kind == DeclareKind::Local {
 		// `local` / `local -p`: the current function's own variables.
-		let mut vars: Vec<(BString, Option<Var>)> =
-			match state::func_scope(&ctx.k.root, ctx.cx.store, ctx.vp)? {
-				Some(i) => state::scope_vars(ctx.cx.store, ctx.vp, i)?,
-				None => Vec::new(),
-			};
-		vars.sort_by(|a, b| a.0.cmp(&b.0));
 		let mut out = Vec::new();
-		for (name, var) in &vars {
-			if name.as_slice() == b"-" {
-				out.extend_from_slice(b"local -\n");
-				continue;
+		if let Some(i) = state::func_scope(&ctx.k.root, ctx.cx.store, ctx.vp)? {
+			let mut names = state::scope_var_names(ctx.cx.store, ctx.vp, i)?;
+			names.sort();
+			for name in &names {
+				if name.as_slice() == b"-" {
+					out.extend_from_slice(b"local -\n");
+					continue;
+				}
+				let var = state::scope_var_ref(ctx.cx.store, ctx.vp, i, name)?.flatten();
+				declare_line(name, var, &mut out);
+				out.push(b'\n');
 			}
-			declare_line(name, var.as_ref(), &mut out);
-			out.push(b'\n');
 		}
 		ctx.out(&out);
 		return done(0);
