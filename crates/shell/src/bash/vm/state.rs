@@ -2702,10 +2702,27 @@ pub fn scope_var(
 	i: usize,
 	name: &[u8],
 ) -> Result<Option<Option<Var>>, StoreError> {
+	Ok(scope_var_ref(store, vp, i, name)?.map(|v| v.cloned()))
+}
+
+/// [`scope_var`], borrowed.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn scope_var_ref<'a>(
+	store: &'a mut dyn StateStore,
+	vp: &'a Vproc,
+	i: usize,
+	name: &[u8],
+) -> Result<Option<Option<&'a Var>>, StoreError> {
 	Ok(match scope_in(vp, i) {
-		In::Vec(i) => vp.scopes.get(i).and_then(|s| s.vars.get(name).cloned()),
+		In::Vec(i) => vp
+			.scopes
+			.get(i)
+			.and_then(|s| s.vars.get(name))
+			.map(Option::as_ref),
 		In::Store(depth) => match store.get(local_key(depth, name))? {
-			Some(Record::Var(v)) => Some(Some(v.clone())),
+			Some(Record::Var(v)) => Some(Some(v)),
 			Some(_) => Some(None),
 			None => None,
 		},

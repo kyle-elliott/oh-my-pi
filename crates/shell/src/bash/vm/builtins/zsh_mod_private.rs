@@ -195,7 +195,7 @@ fn plan_for(
 		return Ok(Ok(Plan::Keep));
 	}
 	// A parameter of this scope (`pm->old->level == locallevel - 1`).
-	if state::scope_var(ex.cx.store, ex.vp, level, pname)?.is_some() {
+	if state::scope_var_ref(ex.cx.store, ex.vp, level, pname)?.is_some() {
 		return Ok(Ok(Plan::Refuse));
 	}
 	let Some(sp) = specials::lookup(pname) else {

@@ -1794,7 +1794,7 @@ pub fn pop_frame(root: &mut Root, store: &mut dyn StateStore, vp: &mut Vproc) {
 		&& let Some(top) = top
 		&& state::scope_may_bind(root, vp, top)
 	{
-		match state::scope_var(store, vp, top, b"-") {
+		match state::scope_var_ref(store, vp, top, b"-") {
 			// `local -`: the function's `set -o` changes end with it.
 			Ok(Some(Some(saved))) => {
 				vp.restore_opts
@@ -1880,7 +1880,7 @@ fn zsh_pop(
 /// of the op waiting for it (the scope is popped next).
 fn pass_reply(root: &mut Root, store: &mut dyn StateStore, vp: &Vproc) {
 	let reply = match state::scope_count(root, vp).checked_sub(1) {
-		Some(top) => match state::scope_var(store, vp, top, b"REPLY") {
+		Some(top) => match state::scope_var_ref(store, vp, top, b"REPLY") {
 			Ok(var) => var
 				.flatten()
 				.and_then(|v| v.as_scalar().map(<[u8]>::to_vec))
