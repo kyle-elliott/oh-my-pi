@@ -1,6 +1,6 @@
 //! Snapshot-tag mismatch diagnostics.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use super::{
 	format::{
@@ -217,18 +217,19 @@ fn format_estimates(label: &str, expected_file_hash: &str, anchors: &[(u32, u32)
 
 /// `3, 7-9`: ascending, deduplicated line numbers grouped into runs.
 fn format_line_runs(lines: &[u32]) -> String {
-	lines
-		.chunk_by(|&a, &b| b == a + 1)
-		.map(|run| {
-			let (first, last) = (run[0], run[run.len() - 1]);
-			if first == last {
-				first.to_string()
-			} else {
-				format!("{first}-{last}")
-			}
-		})
-		.collect::<Vec<_>>()
-		.join(", ")
+	let mut out = String::new();
+	for (index, run) in lines.chunk_by(|&a, &b| b == a + 1).enumerate() {
+		if index > 0 {
+			out.push_str(", ");
+		}
+		let (first, last) = (run[0], run[run.len() - 1]);
+		if first == last {
+			let _ = write!(out, "{first}");
+		} else {
+			let _ = write!(out, "{first}-{last}");
+		}
+	}
+	out
 }
 
 /// `11→17, 20-22→26-28`: moves grouped into runs that shift together.
