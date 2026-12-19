@@ -28,8 +28,15 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	if license.is_none() && !is_appendix {
 		return None;
 	}
-	let slug: Cow<'static, str> = license
-		.map_or(Cow::Borrowed("appendix"), |slug| Cow::Owned(percent_decode(slug).to_lowercase()));
+	let slug: Cow<'static, str> = license.map_or(Cow::Borrowed("appendix"), |slug| {
+		let mut slug = percent_decode(slug);
+		if slug.is_ascii() {
+			slug.make_ascii_lowercase();
+			Cow::Owned(slug)
+		} else {
+			Cow::Owned(slug.to_lowercase())
+		}
+	});
 	let is_license = license.is_some();
 	let raw = if is_license {
 		format!("{RAW}/_licenses/{slug}.txt")
