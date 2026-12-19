@@ -356,7 +356,7 @@ impl Excludes {
 			.map_or_else(|_| absolute.clone(), normalize_display_path);
 		let name = path.file_name().map_or_default(normalize_os_str);
 		self.0.iter().any(|pattern| {
-			pattern.is_match(&absolute) || pattern.is_match(&relative) || pattern.is_match(&name)
+			pattern.is_match(&*absolute) || pattern.is_match(&*relative) || pattern.is_match(&*name)
 		})
 	}
 }
@@ -782,7 +782,7 @@ fn print_match<W: Write>(
 		None => {
 			let mut text = display_text(path, &config.separator);
 			if file_type == FileType::Dir {
-				text.push_str(&config.separator);
+				text.to_mut().push_str(&config.separator);
 			}
 			out.write_all(text.as_bytes())?;
 		},
@@ -1237,11 +1237,11 @@ fn parse_owner_side(value: &str) -> io::Result<Option<OwnerSide>> {
 /// valid UTF-8), or the full path under `--full-path`.
 fn match_target<'p>(path: &'p Path, base_dir: &Path, full_path: bool) -> Cow<'p, str> {
 	if full_path {
-		return Cow::Owned(normalize_display_path(path));
+		return normalize_display_path(path);
 	}
 	// A single name holds no separator to normalize.
 	path.file_name().map_or_else(
-		|| Cow::Owned(normalize_display_path(path.strip_prefix(base_dir).unwrap_or(path))),
+		|| normalize_display_path(path.strip_prefix(base_dir).unwrap_or(path)),
 		OsStr::to_string_lossy,
 	)
 }
@@ -1262,20 +1262,19 @@ fn strip_current_dir(path: &Path) -> &Path {
 }
 
 /// `path` printed with `/` separators, each replaced by `--path-separator`.
-fn display_text(path: &Path, separator: &str) -> String {
+fn display_text<'p>(path: &'p Path, separator: &str) -> Cow<'p, str> {
 	let text = normalize_display_path(path);
-	if separator == "/" { text } else { text.replace('/', separator) }
+	if separator == "/" { text } else { Cow::Owned(text.replace('/', separator)) }
 }
 
-fn normalize_display_path(path: &Path) -> String {
-	forward_slash_display(path)
-		.as_deref()
-		.unwrap_or(path)
-		.to_string_lossy()
-		.into_owned()
+fn normalize_display_path(path: &Path) -> Cow<'_, str> {
+	match forward_slash_display(path) {
+		Some(path) => Cow::Owned(path.to_string_lossy().into_owned()),
+		None => path.to_string_lossy(),
+	}
 }
 
-fn normalize_os_str(value: &OsStr) -> String {
+fn normalize_os_str(value: &OsStr) -> Cow<'_, str> {
 	normalize_display_path(Path::new(value))
 }
 
@@ -1403,7 +1402,7 @@ fn push_path(out: &mut OsString, path: &Path, separator: &str) {
 	if separator == "/" {
 		out.push(forward_slash_display(path).as_deref().unwrap_or(path));
 	} else {
-		out.push(display_text(path, separator));
+		out.push(&*display_text(path, separator));
 	}
 }
 
