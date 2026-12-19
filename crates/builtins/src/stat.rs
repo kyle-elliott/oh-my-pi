@@ -722,16 +722,17 @@ for details about the options it supports.";
 	/// precision prints whole seconds (so `stat -c %Y` survives shell
 	/// arithmetic), a bare `.` prints all nine fractional digits, and an
 	/// explicit precision truncates or zero-pads the fraction.
-	fn timestamp_string(sec: i64, nsec: u32, precision: Precision) -> String {
-		match precision {
-			Precision::NotSpecified | Precision::Number(0) => sec.to_string(),
-			Precision::NoNumber => format!("{sec}.{nsec:09}"),
+	fn write_timestamp(out: &mut String, sec: i64, nsec: u32, precision: Precision) {
+		use std::fmt::Write as _;
+		let _ = match precision {
+			Precision::NotSpecified | Precision::Number(0) => write!(out, "{sec}"),
+			Precision::NoNumber => write!(out, "{sec}.{nsec:09}"),
 			Precision::Number(p) if p <= 9 => {
 				let frac = format!("{nsec:09}");
-				format!("{sec}.{}", &frac[..p])
+				write!(out, "{sec}.{}", &frac[..p])
 			},
-			Precision::Number(p) => format!("{sec}.{nsec:09}{:0<pad$}", "", pad = p - 9),
-		}
+			Precision::Number(p) => write!(out, "{sec}.{nsec:09}{:0<pad$}", "", pad = p - 9),
+		};
 	}
 
 	fn print_timestamp(
@@ -750,7 +751,10 @@ for details about the options it supports.";
 		} else {
 			""
 		};
-		let extended = format!("{prefix}{}", timestamp_string(sec, nsec, precision));
+		// Seconds, a dot, and nine fraction digits fit without regrowing.
+		let mut extended = String::with_capacity(32);
+		extended.push_str(prefix);
+		write_timestamp(&mut extended, sec, nsec, precision);
 		pad_and_print(out, &extended, flags.left, width, padding_char);
 	}
 
@@ -1727,7 +1731,7 @@ for details about the options it supports.";
 	/// most intricate part of the utility and the print paths were repatched.
 	#[cfg(test)]
 	mod unit_tests {
-		use super::{Flags, Precision, ScanUtil, Stater, Token, group_num, timestamp_string};
+		use super::{Flags, Precision, ScanUtil, Stater, Token, group_num, write_timestamp};
 
 		#[test]
 		fn test_scanners() {
@@ -1804,6 +1808,12 @@ for details about the options it supports.";
 				Token::Byte(b'\n'),
 			];
 			assert_eq!(&expected, &Stater::generate_tokens(s, true, &mut Vec::new()).unwrap());
+		}
+
+		fn timestamp_string(sec: i64, nsec: u32, precision: Precision) -> String {
+			let mut out = String::new();
+			write_timestamp(&mut out, sec, nsec, precision);
+			out
 		}
 
 		#[test]
