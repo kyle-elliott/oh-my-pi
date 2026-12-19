@@ -218,7 +218,8 @@ fn edit_source(nodes: &[Node], final_path: &str, notes: &mut Vec<String>) -> Opt
 		}
 		let mut text = String::new();
 		push_text(nodes, tag.children.clone(), &mut text);
-		if !text.to_lowercase().contains("edit") {
+		// No non-ASCII character lowercases into a match of "edit".
+		if !crate::contains_ignore_ascii_case(&text, "edit") {
 			continue;
 		}
 		// A body link can say "edit" too and point at any repository; only the
