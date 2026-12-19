@@ -413,18 +413,18 @@ fn extname(name: &str) -> String {
 /// File extension of a payload: the `Content-Disposition` filename when it has
 /// one, else the URL path.
 pub fn extension_hint(url: &Url, content_disposition: Option<&str>) -> String {
-	if let Some(disposition) = content_disposition {
-		if let Some(at) = crate::find_ignore_ascii_case(disposition, "filename") {
-			let rest = disposition[at + "filename".len()..]
-				.trim_start_matches('*')
-				.trim_start();
-			if let Some(value) = rest.strip_prefix('=') {
-				let value = value.trim_start().trim_start_matches(['"', '\'']);
-				let end = value.find(['"', '\'', ';', '\n']).unwrap_or(value.len());
-				let ext = extname(&value[..end]);
-				if !ext.is_empty() {
-					return ext;
-				}
+	if let Some(disposition) = content_disposition
+		&& let Some(at) = crate::find_ignore_ascii_case(disposition, "filename")
+	{
+		let rest = disposition[at + "filename".len()..]
+			.trim_start_matches('*')
+			.trim_start();
+		if let Some(value) = rest.strip_prefix('=') {
+			let value = value.trim_start().trim_start_matches(['"', '\'']);
+			let end = value.find(['"', '\'', ';', '\n']).unwrap_or(value.len());
+			let ext = extname(&value[..end]);
+			if !ext.is_empty() {
+				return ext;
 			}
 		}
 	}

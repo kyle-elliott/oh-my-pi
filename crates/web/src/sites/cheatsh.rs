@@ -34,7 +34,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		let mut md = format!("# cheat.sh/{display}\n\n");
 		// Code examples and nested topics fence with their language; plain
 		// command cheatsheets fence without one.
-		let language = if has_code_indicators(&content) || display.contains('/') {
+		let language = if has_code_indicators(content) || display.contains('/') {
 			display
 				.split('/')
 				.next()
