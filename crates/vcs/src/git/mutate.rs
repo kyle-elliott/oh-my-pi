@@ -1917,23 +1917,21 @@ fn remap_composed_index_paths(
 	selected: BTreeSet<String>,
 ) -> BTreeSet<String> {
 	let mut exact = BTreeSet::new();
-	let mut by_composed = BTreeMap::new();
-	let mut dir_by_composed: BTreeMap<String, String> = BTreeMap::new();
+	// Composed spelling -> index spelling, both borrowed from the index unless
+	// composing changed the name.
+	let mut by_composed: BTreeMap<std::borrow::Cow<'_, str>, &str> = BTreeMap::new();
+	let mut dir_by_composed: BTreeMap<std::borrow::Cow<'_, str>, &str> = BTreeMap::new();
 	for entry in index.entries() {
 		let Ok(name) = entry.path(index).to_str() else {
 			continue;
 		};
 		exact.insert(name.to_owned());
-		by_composed
-			.entry(precomposed(name).into_owned())
-			.or_insert_with(|| name.to_owned());
+		by_composed.entry(precomposed(name)).or_insert(name);
 		let mut start = 0;
 		while let Some(slash) = name[start..].find('/') {
 			let dir = &name[..start + slash];
 			if !dir.is_empty() {
-				dir_by_composed
-					.entry(precomposed(dir).into_owned())
-					.or_insert_with(|| dir.to_owned());
+				dir_by_composed.entry(precomposed(dir)).or_insert(dir);
 			}
 			start += slash + 1;
 		}
@@ -1944,8 +1942,8 @@ fn remap_composed_index_paths(
 			if exact.contains(&path) {
 				return path;
 			}
-			if let Some(alias) = by_composed.get(precomposed(&path).as_ref())
-				&& alias != &path
+			if let Some(&alias) = by_composed.get(precomposed(&path).as_ref())
+				&& alias != path
 			{
 				let Ok(meta) = fs::symlink_metadata(root.join(&path)) else {
 					return path;
@@ -1954,12 +1952,12 @@ fn remap_composed_index_paths(
 					return path;
 				};
 				if same_worktree_file(&meta, &imeta) {
-					return alias.clone();
+					return alias.to_owned();
 				}
 			}
 			let composed = precomposed(&path);
-			if let Some(alias_dir) = dir_by_composed.get(composed.as_ref())
-				&& alias_dir != &path
+			if let Some(&alias_dir) = dir_by_composed.get(composed.as_ref())
+				&& alias_dir != path
 			{
 				let Ok(meta) = fs::symlink_metadata(root.join(&path)) else {
 					return path;
@@ -1968,7 +1966,7 @@ fn remap_composed_index_paths(
 					return path;
 				};
 				if same_worktree_file(&meta, &imeta) {
-					return alias_dir.clone();
+					return alias_dir.to_owned();
 				}
 			}
 			path
@@ -2086,7 +2084,7 @@ pub(super) fn reject_unmerged_index(index: &gix::index::File, context: &'static 
 	let mut paths = BTreeSet::new();
 	for entry in index.entries() {
 		if entry.stage() != gix::index::entry::Stage::Unconflicted {
-			paths.insert(entry.path(index).to_str_lossy().into_owned());
+			paths.insert(entry.path(index));
 		}
 	}
 	if paths.is_empty() {
@@ -2096,7 +2094,11 @@ pub(super) fn reject_unmerged_index(index: &gix::index::File, context: &'static 
 		context,
 		format!(
 			"the index has unmerged entries: {}",
-			paths.into_iter().collect::<Vec<_>>().join(", ")
+			paths
+				.into_iter()
+				.map(|path| path.to_str_lossy())
+				.collect::<Vec<_>>()
+				.join(", ")
 		),
 	))
 }
@@ -2258,13 +2260,13 @@ fn checkout_conflicts(
 	let mut conflicts = Vec::new();
 	let mut filter = WorktreeFilter::staging(repo, "git checkout")?;
 	for entry in current.entries() {
-		let path = entry.path(current).to_str_lossy().into_owned();
+		let path = entry.path(current).to_str_lossy();
 		let target_entry = target.entry_by_path(path.as_bytes().as_bstr());
 		if target_entry.is_some_and(|e| e.id == entry.id && e.mode == entry.mode) {
 			continue;
 		}
 		if worktree_id(repo, &mut filter, root, &path, entry.mode)? != Some(entry.id) {
-			conflicts.push(path);
+			conflicts.push(path.into_owned());
 		}
 	}
 	conflicts.sort();
@@ -2286,13 +2288,15 @@ fn worktree_id(
 	if !absolute.exists() && fs::symlink_metadata(&absolute).is_err() {
 		return Ok(None);
 	}
-	let data = if mode == gix::index::entry::Mode::SYMLINK {
-		fs::read_link(&absolute)?
-			.to_string_lossy()
-			.into_owned()
-			.into_bytes()
+	let link;
+	let data: std::borrow::Cow<'_, [u8]> = if mode == gix::index::entry::Mode::SYMLINK {
+		link = fs::read_link(&absolute)?;
+		match link.to_string_lossy() {
+			std::borrow::Cow::Borrowed(text) => std::borrow::Cow::Borrowed(text.as_bytes()),
+			std::borrow::Cow::Owned(text) => std::borrow::Cow::Owned(text.into_bytes()),
+		}
 	} else {
-		filter.worktree_to_git(path, fs::read(&absolute)?)?
+		std::borrow::Cow::Owned(filter.worktree_to_git(path, fs::read(&absolute)?)?)
 	};
 	Ok(Some(
 		gix::objs::compute_hash(repo.object_hash(), gix::objs::Kind::Blob, &data)
