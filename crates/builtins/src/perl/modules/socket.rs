@@ -324,8 +324,12 @@ fn unpack_in(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 fn sockaddr_in(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 	if args.len() == 6 && cx != Cx::List {
 		interp.warn_category("deprecated", "6-ARG sockaddr_in call is deprecated");
-		let quad: Vec<String> = args[2..].iter().map(|sv| sv.get().to_pstr().to_string_lossy().into_owned()).collect();
-		let Some(ip) = parse_inet_aton(&quad.join(".")) else { return one(Value::Undef) };
+		let mut quad = String::new();
+		for (n, sv) in args[2..].iter().enumerate() {
+			if n != 0 { quad.push('.'); }
+			quad.push_str(&sv.get().to_pstr().to_string_lossy());
+		}
+		let Some(ip) = parse_inet_aton(&quad) else { return one(Value::Undef) };
 		return one(packed(&pack_sockaddr(&SockAddr::from(SocketAddrV4::new(ip, port_arg(&args, 1))))));
 	}
 	if cx == Cx::List {
