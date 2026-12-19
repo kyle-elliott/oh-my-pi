@@ -100,9 +100,8 @@ fn description(game: &Value) -> Option<String> {
 	if let Some(raw) = str_of(game, "description_raw") {
 		return Some(raw.to_owned());
 	}
-	let rendered = html_to_markdown(str_of(game, "description")?, None);
-	let rendered = rendered.trim();
-	(!rendered.is_empty()).then(|| rendered.to_owned())
+	let rendered = crate::trimmed(html_to_markdown(str_of(game, "description")?, None));
+	(!rendered.is_empty()).then_some(rendered)
 }
 
 #[cfg(test)]
