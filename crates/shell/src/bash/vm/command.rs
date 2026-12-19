@@ -1986,11 +1986,11 @@ fn lookup(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, typeset: bool
 					return None;
 				},
 				Resolved::NotFound if has_slash => {
-					let name = argv[0].clone();
-					if zsh && zsh_path_dirs(k, cx, vp, &name) {
+					let name = &current_argv(vp)[0];
+					if zsh && zsh_path_dirs(k, cx, vp, name) {
 						break Target::Search;
 					}
-					break Target::External(absolute(&vp.cwd, &name));
+					break Target::External(absolute(&vp.cwd, name));
 				},
 				Resolved::NotFound => break Target::Search,
 				// A shell that replaces this one (zsh's `exec` precommand) or
