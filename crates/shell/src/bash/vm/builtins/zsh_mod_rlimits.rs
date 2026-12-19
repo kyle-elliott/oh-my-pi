@@ -231,14 +231,19 @@ impl State {
 /// `resource:soft:hard` (`-` for unlimited), as [`MiscKey::ZshRlimits`]
 /// keeps an applied limit.
 fn encode(res: Rlimit, l: Lim) -> BString {
-	let n = |v: u64| {
+	let name = <&'static str>::from(res);
+	// The name, two `:` and two u64s at most.
+	let mut s = Vec::with_capacity(name.len() + 42);
+	s.extend_from_slice(name.as_bytes());
+	for v in [l.cur, l.max] {
+		s.push(b':');
 		if v == INF {
-			String::from("-")
+			s.push(b'-');
 		} else {
-			v.to_string()
+			s.extend_from_slice(v.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
-	};
-	format!("{}:{}:{}", <&'static str>::from(res), n(l.cur), n(l.max)).into()
+	}
+	s.into()
 }
 
 /// [`encode`] backwards (malformed entries are skipped).
