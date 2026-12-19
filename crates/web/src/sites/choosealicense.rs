@@ -2,7 +2,7 @@
 //! the license's YAML front matter (title, SPDX id, permissions, conditions,
 //! limitations) plus its full text, from the site's own raw files.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use url::Url;
 
@@ -28,8 +28,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	if license.is_none() && !is_appendix {
 		return None;
 	}
-	let slug =
-		license.map_or_else(|| "appendix".to_owned(), |slug| percent_decode(slug).to_lowercase());
+	let slug: Cow<'static, str> = license
+		.map_or(Cow::Borrowed("appendix"), |slug| Cow::Owned(percent_decode(slug).to_lowercase()));
 	let is_license = license.is_some();
 	let raw = if is_license {
 		format!("{RAW}/_licenses/{slug}.txt")
@@ -41,11 +41,11 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		let content = reply.body_text()?;
 		let (frontmatter, body) = parse_frontmatter(&content);
 		let title = frontmatter.title.unwrap_or_else(|| format_label(&slug));
-		let spdx_id = frontmatter.spdx_id.unwrap_or_else(|| "Unknown".to_owned());
-		let source = if is_license {
-			format!("/licenses/{slug}/")
+		let spdx_id = frontmatter.spdx_id.as_deref().unwrap_or("Unknown");
+		let source: Cow<'_, str> = if is_license {
+			Cow::Owned(format!("/licenses/{slug}/"))
 		} else {
-			"/appendix".to_owned()
+			Cow::Borrowed("/appendix")
 		};
 
 		let mut md = format!("# {title}\n\n");
@@ -211,7 +211,8 @@ fn percent_decode(text: &str) -> String {
 		out.push(bytes[index]);
 		index += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {
