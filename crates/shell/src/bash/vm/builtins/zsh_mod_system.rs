@@ -587,9 +587,9 @@ fn sysread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	{
 		return zerr(ctx, d);
 	}
-	let outvar = outvar.unwrap_or_else(|| b"REPLY".to_vec());
+	let outvar: &[u8] = outvar.as_deref().unwrap_or(b"REPLY");
 	// Even when nothing was read.
-	if let Err(d) = setsparam(ctx, &outvar, &data)? {
+	if let Err(d) = setsparam(ctx, outvar, &data)? {
 		return zerr(ctx, d);
 	}
 	done(if count == 0 { 5 } else { 0 })
@@ -713,8 +713,8 @@ fn sysopen(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	} else {
 		0o666
 	};
-	let name = args.first().cloned().unwrap_or_default();
-	let path = absolute(&ctx.vp.cwd, &name);
+	let name: &[u8] = args.first().map_or(&[], |a| a.as_slice());
+	let path = absolute(&ctx.vp.cwd, name);
 	let slot = explicit.map_or(FdSlot::Free(10), FdSlot::At);
 	let open = FdProbe::Open { path, flags, mode: perms, slot, fd_flags };
 	let fd = match fd_probe(ctx, open)? {
@@ -771,8 +771,8 @@ fn sysseek(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	} else {
 		Whence::Set
 	};
-	let text = args.first().cloned().unwrap_or_default();
-	let pos = match mathevali(ctx, &text)? {
+	let text: &[u8] = args.first().map_or(&[], |a| a.as_slice());
+	let pos = match mathevali(ctx, text)? {
 		Ok(p) => p,
 		Err(d) => return zerr(ctx, d),
 	};
@@ -874,7 +874,6 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut fdvar: Option<Vec<u8>> = None;
 	let mut i = 0;
 	while let Some(word) = args.get(i).filter(|a| a.first() == Some(&b'-')) {
-		let word = word.clone();
 		i += 1;
 		let opts: &[u8] = &word.as_slice()[1..];
 		if opts.is_empty() || opts == b"-" {
@@ -905,13 +904,13 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 				},
 				b'r' => readlock = true,
 				b't' | b'i' => {
-					let arg = if j + 1 < opts.len() {
-						let v = opts[j + 1..].to_vec();
+					let arg: &[u8] = if j + 1 < opts.len() {
+						let v = &opts[j + 1..];
 						j = opts.len() - 1;
 						v
 					} else if let Some(next) = args.get(i) {
 						i += 1;
-						next.to_vec()
+						next
 					} else {
 						ctx.usage(if opt == b't' {
 							"flock: option t requires a numeric timeout"
@@ -920,7 +919,7 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 						});
 						return done(1);
 					};
-					let n = match matheval(ctx, &arg)? {
+					let n = match matheval(ctx, arg)? {
 						Ok(n) => n,
 						Err(d) => return zerr(ctx, d),
 					};
@@ -930,14 +929,14 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 					};
 					if opt == b't' {
 						if v > 1_073_741_823.0 {
-							ctx.usage(format!("flock: invalid timeout value: '{}'", BStr::new(&arg)));
+							ctx.usage(format!("flock: invalid timeout value: '{}'", BStr::new(arg)));
 							return done(1);
 						}
 						timeout = v;
 					} else {
 						let us = (v * 1e6).ceil();
 						if !(1.0..=0.999 * i64::MAX as f64).contains(&us) {
-							ctx.usage(format!("flock: invalid interval value: '{}'", BStr::new(&arg)));
+							ctx.usage(format!("flock: invalid interval value: '{}'", BStr::new(arg)));
 							return done(1);
 						}
 						interval_us = us as i64;
@@ -958,14 +957,14 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			ctx.usage("flock: not enough arguments");
 			return done(1);
 		},
-		[f] => f.clone(),
+		[f] => f,
 		_ => {
 			ctx.usage("flock: too many arguments");
 			return done(1);
 		},
 	};
 	if unlock {
-		let fd = match mathevali(ctx, &file)? {
+		let fd = match mathevali(ctx, file)? {
 			Ok(v) => v as i32,
 			Err(d) => return zerr(ctx, d),
 		};
@@ -1008,7 +1007,7 @@ fn flock(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		fd_flags = fd_flags.with(FdFlags::CLOEXEC);
 	}
 	let probe = FdProbe::Lock {
-		path: absolute(&ctx.vp.cwd, &file),
+		path: absolute(&ctx.vp.cwd, file),
 		write: !readlock,
 		timeout_ns,
 		interval_ns,

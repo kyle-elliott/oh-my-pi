@@ -13,7 +13,7 @@
 
 use std::io;
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Chunk, Ctx, Need, R, done,
@@ -172,7 +172,7 @@ pub(super) fn errmsg(e: &FsErr) -> String {
 
 /// `s` as zsh's `nicezputs` shows it in a message.
 pub(super) fn nice(cs: Charset, s: &[u8]) -> String {
-	String::from_utf8_lossy(&niceformat(s, false, cs)).into_owned()
+	niceformat(s, false, cs).into_string_lossy()
 }
 
 /// A user's argument as the file system sees it (relative to the vproc's
@@ -784,7 +784,7 @@ fn chown(
 			group = Some(&spec[1..]);
 		} else {
 			let user = &spec[..end.unwrap_or(spec.len())];
-			let mut pw = q.user(PwQuery::UserName(user.into()))?.cloned();
+			let mut pw = q.user(PwQuery::UserName(user.into()))?;
 			let id = match &pw {
 				Some(p) => p.id,
 				None => {
@@ -803,7 +803,7 @@ fn chown(
 					let p = &spec[e + 1..];
 					if p.is_empty() {
 						if pw.is_none() {
-							pw = q.user(PwQuery::Uid(id))?.cloned();
+							pw = q.user(PwQuery::Uid(id))?;
 						}
 						let Some(pw) = pw else {
 							ctx.usage(format!("{}: no such user", nice(cs, user)));
@@ -919,7 +919,7 @@ fn ln(
 					return Ok(1);
 				}
 				if f.force {
-					let _ = q.op(FsReq::Unlink { path: rp.clone() })?;
+					let _ = q.op(FsReq::Unlink { path: rp })?;
 					have_dir = false;
 				} else {
 					let e = FsErr::of(&io::ErrorKind::AlreadyExists.into());

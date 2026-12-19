@@ -5,7 +5,9 @@
 //! (c) 1996-1997 Peter Stephenson) and `ztrftime` from `Src/utils.c`
 //! (Copyright (c) 1992-1997 Paul Falstad and the zsh development group).
 
-use bstr::BString;
+use std::borrow::Cow;
+
+use bstr::{BStr, BString};
 
 use super::{
 	Ctx, Need, R, done,
@@ -72,11 +74,11 @@ pub fn stat(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 				}
 			}
 			if found > 1 {
-				ctx.usage(format!("{}: ambiguous stat element", BString::from(arg)));
+				ctx.usage(format!("{}: ambiguous stat element", BStr::new(arg)));
 				return done(1);
 			}
 			if found == 0 {
-				ctx.usage(format!("{}: no such stat element", BString::from(arg)));
+				ctx.usage(format!("{}: no such stat element", BStr::new(arg)));
 				return done(1);
 			}
 			// The name of a link is wanted: lstat it.
@@ -239,8 +241,11 @@ pub fn stat(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 		let st = match st {
 			Ok(st) => st,
 			Err(e) => {
-				let what = fname.map_or_else(|| fd.to_string(), |f| nice(cs, f));
-				ctx.usage(format!("{what}: {}", errmsg(&e)));
+				let msg = match fname {
+					Some(f) => format!("{}: {}", nice(cs, f), errmsg(&e)),
+					None => format!("{fd}: {}", errmsg(&e)),
+				};
+				ctx.usage(msg);
 				ret = 1;
 				if opt(b'f') || arrnam.is_some() {
 					break;
@@ -373,10 +378,11 @@ fn statprint(
 				}
 			}
 			if flags & STF_STRING != 0 {
-				let (offset, abbr) = if flags & STF_GMT != 0 {
-					(0, BString::from("UTC"))
+				let (offset, abbr): (_, Cow<'_, [u8]>) = if flags & STF_GMT != 0 {
+					(0, Cow::Borrowed(&b"UTC"[..]))
 				} else {
-					zx(ctx, |ex| local_zone(ex, secs))?.unwrap_or_else(|_| (0, BString::from("UTC")))
+					zx(ctx, |ex| local_zone(ex, secs))?
+						.map_or((0, Cow::Borrowed(&b"UTC"[..])), |(o, a)| (o, Cow::Owned(a.into())))
 				};
 				out.extend_from_slice(&ztrftime(timefmt, secs, nsec, offset, &abbr, 40));
 				if flags & STF_RAW != 0 {
