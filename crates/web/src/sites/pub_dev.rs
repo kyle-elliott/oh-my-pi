@@ -150,9 +150,8 @@ fn readme_markdown(reply: &Fetched) -> Option<String> {
 	let expression =
 		Regex::new(r#"(?is)<div[^>]*class="[^"]*markdown-body[^"]*"[^>]*>(.*?)</div>"#).ok()?;
 	let body = expression.captures(&html)?.get(1)?.as_str();
-	let readme = html_to_markdown(body, None);
-	let readme = readme.trim();
-	(readme.chars().nth(MIN_README_CHARS).is_some()).then(|| readme.to_owned())
+	let readme = crate::trimmed(html_to_markdown(body, None));
+	(readme.chars().nth(MIN_README_CHARS).is_some()).then_some(readme)
 }
 
 /// The string value of an environment constraint, or its JSON text for
