@@ -5061,17 +5061,26 @@ impl LegacyKeyWarning {
 		}
 	}
 
-	fn replacement_key_display(&self) -> String {
-		let start_field = self.from_field.saturating_add(1);
-		match self.to_field {
-			Some(to_field) => {
-				let end_field = match self.to_char {
-					Some(0) | None => to_field.max(1),
-					Some(_) => to_field.saturating_add(1),
-				};
-				format!("{start_field},{end_field}")
-			},
-			None => start_field.to_string(),
+	fn replacement_key_display(&self) -> ReplacementKey {
+		let end_field = self.to_field.map(|to_field| match self.to_char {
+			Some(0) | None => to_field.max(1),
+			Some(_) => to_field.saturating_add(1),
+		});
+		ReplacementKey { start_field: self.from_field.saturating_add(1), end_field }
+	}
+}
+
+/// The `-k` key that replaces an obsolescent `+POS` key: `START[,END]`.
+struct ReplacementKey {
+	start_field: usize,
+	end_field:   Option<usize>,
+}
+
+impl std::fmt::Display for ReplacementKey {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.end_field {
+			Some(end_field) => write!(f, "{},{end_field}", self.start_field),
+			None => write!(f, "{}", self.start_field),
 		}
 	}
 }
