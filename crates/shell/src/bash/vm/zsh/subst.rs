@@ -2595,11 +2595,6 @@ fn paramsubst(
 	} else {
 		Vec::new()
 	};
-	let idname = {
-		let mut x = idbeg.clone();
-		untokenize(&mut x);
-		BString::from(unmetafy(&x))
-	};
 	let c = at(src, sp);
 	if inbrace
 		&& (c == b'+'
@@ -2741,7 +2736,7 @@ fn paramsubst(
 							expr_end,
 							fstr,
 							ps,
-							State { chkset, colf: true, inbrace, idname, horrible_offset_hack },
+							State { chkset, colf: true, inbrace, idbeg, horrible_offset_hack },
 							Post {
 								plan9,
 								globsubst,
@@ -2852,9 +2847,7 @@ fn paramsubst(
 							}
 						})?;
 						ps.aval = Some(if arrasg > 1 {
-							let mut nm = idbeg;
-							untokenize(&mut nm);
-							let mut fv = params::fetchvalue(ex, &nm, &mut 0, 1, hkeys | hvals)?;
+							let mut fv = params::fetchvalue(ex, &name, &mut 0, 1, hkeys | hvals)?;
 							match fv.as_mut() {
 								Some(fv) => fv.getarrvalue(ex)?,
 								None => Vec::new(),
@@ -2869,7 +2862,7 @@ fn paramsubst(
 						// the assigned text, not a pattern (`${x=*}` is `*`).
 						untokenize(&mut ps.val);
 						let val = ps.val.clone();
-						let mut name = idbeg;
+						let mut name = idbeg.clone();
 						untokenize(&mut name);
 						redo(ex, &name, |ex| {
 							params::assignsparam_meta(ex, &name, val, params::ASSPM_WARN)
@@ -2906,9 +2899,9 @@ fn paramsubst(
 					// zsh: an interactive shell goes back to its prompt;
 					// any other shell exits.
 					if opt(ex, ZshOpt::Interactive)? {
-						return Err(Stop::Fail(Diag::ParamUnset { name: idname, msg }));
+						return Err(Stop::Fail(Diag::ParamUnset { name: idname(&idbeg), msg }));
 					}
-					return Err(Stop::Fatal(Diag::ParamUnset { name: idname, msg }));
+					return Err(Stop::Fatal(Diag::ParamUnset { name: idname(&idbeg), msg }));
 				}
 				// `NO_EXEC`: zsh's `paramsubst` gives up on the word
 				// without an error; nothing runs it, so the (empty)
@@ -2960,7 +2953,7 @@ fn paramsubst(
 				} else {
 					if ps.vunset != 0 {
 						if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-							return Err(Stop::Fail(Diag::Unbound { name: idname }));
+							return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 						}
 						ps.val = Vec::new();
 					}
@@ -3034,7 +3027,7 @@ fn paramsubst(
 		}
 		if ps.vunset != 0 {
 			if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-				return Err(Stop::Fail(Diag::Unbound { name: idname }));
+				return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 			}
 			ps.val = Vec::new();
 		} else {
@@ -3094,7 +3087,7 @@ fn paramsubst(
 				ps.aval = Some(a);
 			} else if ps.vunset != 0 {
 				if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-					return Err(Stop::Fail(Diag::Unbound { name: idname }));
+					return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 				}
 				ps.val = Vec::new();
 			} else if set.contains(&ps.val) != intersect {
@@ -3109,7 +3102,7 @@ fn paramsubst(
 		}
 		if ps.vunset != 0 {
 			if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-				return Err(Stop::Fail(Diag::Unbound { name: idname }));
+				return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 			}
 			ps.val = Vec::new();
 		}
@@ -3126,7 +3119,7 @@ fn paramsubst(
 			expr_end,
 			fstr,
 			ps,
-			State { chkset, colf, inbrace, idname, horrible_offset_hack },
+			State { chkset, colf, inbrace, idbeg, horrible_offset_hack },
 			Post {
 				plan9,
 				globsubst,
@@ -3217,8 +3210,17 @@ struct State {
 	chkset:               bool,
 	colf:                 bool,
 	inbrace:              bool,
-	idname:               BString,
+	/// The parameter name as written (metafied, tokenized): [`idname`].
+	idbeg:                Vec<u8>,
 	horrible_offset_hack: bool,
+}
+
+/// The parameter name `paramsubst` reports in an error: `idbeg`
+/// untokenized and unmetafied.
+fn idname(idbeg: &[u8]) -> BString {
+	let mut x = idbeg.to_vec();
+	untokenize(&mut x);
+	BString::from(unmetafy(&x))
 }
 
 /// The flags the tail of `paramsubst` applies.
@@ -3295,7 +3297,7 @@ fn finish_colon(
 		ps.isarr = 0;
 	} else if ps.vunset != 0 {
 		if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-			return Err(Stop::Fail(Diag::Unbound { name: st.idname }));
+			return Err(Stop::Fail(Diag::Unbound { name: idname(&st.idbeg) }));
 		}
 		ps.val = Vec::new();
 	}
