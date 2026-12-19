@@ -25,6 +25,14 @@ pub(crate) fn trimmed(mut text: String) -> String {
 	text
 }
 
+/// Whether `str::to_lowercase` turns a non-ASCII character of `text` into
+/// ASCII: the Kelvin sign (into `k`) or capital I with dot above (into `i`
+/// and a combining dot). Without them, matching ASCII words ignoring ASCII
+/// case finds what matching the lowercased text finds.
+pub(crate) fn lowercases_into_ascii(text: &str) -> bool {
+	text.contains(['\u{212A}', '\u{130}'])
+}
+
 /// Whether `haystack` contains `needle` ignoring ASCII case:
 /// `haystack.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())`
 /// without the copies.

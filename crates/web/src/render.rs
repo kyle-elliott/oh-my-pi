@@ -322,11 +322,17 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 
 /// A heading naming a page's FAQ section.
 fn is_faq_heading(text: &str) -> bool {
-	let lower = text.to_lowercase();
-	lower.contains("frequently asked")
-		|| lower
+	let lower;
+	let text = if crate::lowercases_into_ascii(text) {
+		lower = text.to_lowercase();
+		&lower
+	} else {
+		text
+	};
+	crate::contains_ignore_ascii_case(text, "frequently asked")
+		|| text
 			.split(|c: char| !c.is_alphanumeric())
-			.any(|word| word == "faq" || word == "faqs")
+			.any(|word| word.eq_ignore_ascii_case("faq") || word.eq_ignore_ascii_case("faqs"))
 }
 
 /// Text of a Markdown line without its block markers, link targets, emphasis
