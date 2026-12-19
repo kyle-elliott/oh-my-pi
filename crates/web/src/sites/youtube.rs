@@ -3,7 +3,8 @@
 
 use std::{borrow::Cow, fmt::Write as _};
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use url::{Url, form_urlencoded};
 
 use super::{
@@ -88,15 +89,39 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 	players(id, canonical)
 }
 
+/// A player request body, serialized from borrowed fields.
+#[derive(Serialize)]
+struct PlayerRequest<'a> {
+	context:  PlayerContext<'a>,
+	#[serde(rename = "videoId")]
+	video_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct PlayerContext<'a> {
+	client: PlayerClient<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayerClient<'a> {
+	client_name:    &'a str,
+	client_version: &'a str,
+	hl:             &'a str,
+}
+
 fn player(id: &str, name: &str, version: &str, agent: &str) -> Fetch {
-	Fetch::post_json(
-		PLAYER,
-		&json!({
-			"context": { "client": { "clientName": name, "clientVersion": version, "hl": "en" } },
-			"videoId": id,
-		}),
-	)
-	.header("User-Agent", agent)
+	let body = PlayerRequest {
+		context:  PlayerContext {
+			client: PlayerClient {
+				client_name:    name,
+				client_version: version,
+				hl:             "en",
+			},
+		},
+		video_id: id,
+	};
+	Fetch::post_json(PLAYER, &body).header("User-Agent", agent)
 }
 
 fn json_reply(reply: &Fetched) -> Value {
@@ -297,6 +322,8 @@ fn transcript(data: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+	use serde_json::json;
+
 	use super::{
 		super::testing::{Setup, run, run_with},
 		*,
