@@ -724,7 +724,9 @@ fn uncolor(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 				},
 				30..=37 | 40..=47 | 90..=97 | 100..=107 => {
 					let (prefix, off) = match n { 30..=37 => ("", 30), 40..=47 => ("on_", 40), 90..=97 => ("bright_", 90), _ => ("on_bright_", 100) };
-					format!("{prefix}{}", ANSI_HUES[(n - off) as usize].to_ascii_lowercase())
+					let mut name = format!("{prefix}{}", ANSI_HUES[(n - off) as usize]);
+					name.make_ascii_lowercase();
+					name
 				},
 				_ => ANSI_BASIC.iter().find(|(_, code)| u16::from(*code) == n).map(|(name, _)| name.to_ascii_lowercase())
 					.ok_or_else(|| interp.die_msg(format!("No name for escape sequence {n}")))?,
