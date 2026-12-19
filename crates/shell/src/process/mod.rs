@@ -400,11 +400,8 @@ pub fn start(argv: &[BString], whole_stdin: bool) -> Start {
 	let args = match ShellArgs::parse_exe(argv, &exe) {
 		Ok(args) => args,
 		Err(err) => {
-			let name = argv
-				.first()
-				.cloned()
-				.unwrap_or_else(|| BString::from("bash"));
-			let _ = io::stderr().write_all(&err.render(&name));
+			let name: &[u8] = argv.first().map_or(b"bash", |name| name.as_slice());
+			let _ = io::stderr().write_all(&err.render(name));
 			return Start::Exit(err.status());
 		},
 	};
@@ -540,10 +537,10 @@ pub fn shell_init(
 ) -> ShellInit {
 	let interactive = args.is_interactive(io::stdin().is_terminal() && io::stderr().is_terminal());
 	let mut options = args.startup_options(&env, interactive);
-	let home = env
+	let home: &[u8] = env
 		.iter()
 		.find(|(n, _)| n.as_slice() == b"HOME")
-		.map_or_else(BString::default, |(_, v)| v.clone());
+		.map_or(&[], |(_, v)| v.as_slice());
 	let report = |what: &[u8], msg: &[u8]| {
 		let mut line = args.shell_name.to_vec();
 		if !what.is_empty() {
@@ -556,7 +553,7 @@ pub fn shell_init(
 		let _ = io::stderr().write_all(&line);
 	};
 	let mut startup = Vec::new();
-	match args.startup_files(&env, &home, interactive) {
+	match args.startup_files(&env, home, interactive) {
 		Ok(mut files) => {
 			let newuser = newuser_scripts(args, &env, interactive);
 			if !newuser.is_empty() {
