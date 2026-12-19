@@ -575,11 +575,16 @@ fn inspect_entries(input: &str) -> (Vec<String>, Vec<(String, String)>, Vec<File
 					.or_insert(added);
 			}
 		}
-		if entry.op == Operation::Delete {
-			file_ops.push(FileOpIntent::Delete { path: entry.path.clone() });
-		}
-		if let Some(rename) = entry.rename {
-			file_ops.push(FileOpIntent::Move { from: entry.path, to: rename });
+		let delete = entry.op == Operation::Delete;
+		match entry.rename {
+			Some(to) => {
+				if delete {
+					file_ops.push(FileOpIntent::Delete { path: entry.path.clone() });
+				}
+				file_ops.push(FileOpIntent::Move { from: entry.path, to });
+			},
+			None if delete => file_ops.push(FileOpIntent::Delete { path: entry.path }),
+			None => {},
 		}
 	}
 	let matcher_entries = order
