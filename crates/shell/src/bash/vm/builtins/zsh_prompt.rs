@@ -691,32 +691,29 @@ impl Bv<'_> {
 	/// `%_`/`%^`: `n` words of the parser stack, from the top (`%^`
 	/// reversed).
 	fn cmdwords(&mut self, arg: i64, reverse: bool) {
-		let stack = &self.env.cmdstack;
+		let env = self.env;
+		let stack = env.cmdstack.as_slice();
 		let sp = i64::try_from(stack.len()).unwrap_or(i64::MAX);
 		if sp == 0 {
 			return;
 		}
-		let words: Vec<&'static str> = if arg >= 0 {
+		let words = if arg >= 0 {
 			let n = if arg > sp || arg == 0 { sp } else { arg };
 			let n = usize::try_from(n).unwrap_or(0);
-			if reverse {
-				stack.iter().rev().take(n).copied().collect()
-			} else {
-				stack[stack.len() - n..].to_vec()
-			}
+			&stack[stack.len() - n..]
 		} else {
-			let n = usize::try_from((-arg).min(sp)).unwrap_or(0);
-			if reverse {
-				stack[..n].iter().rev().copied().collect()
-			} else {
-				stack[..n].to_vec()
-			}
+			&stack[..usize::try_from((-arg).min(sp)).unwrap_or(0)]
 		};
-		for (k, w) in words.iter().enumerate() {
+		let mut add = |k: usize, w: &str| {
 			if k > 0 {
 				self.buf.push(b' ');
 			}
 			self.stradd(w.as_bytes());
+		};
+		if reverse {
+			words.iter().rev().enumerate().for_each(|(k, w)| add(k, w));
+		} else {
+			words.iter().enumerate().for_each(|(k, w)| add(k, w));
 		}
 	}
 
