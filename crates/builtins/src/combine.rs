@@ -89,16 +89,19 @@ fn command() -> Command {
 }
 
 fn execute(file1: &OsStr, op: &str, file2: &OsStr, host: &mut Host) -> Result<(), Error> {
-	let op = match op.to_ascii_lowercase().as_str() {
-		"and" => Op::And,
-		"not" => Op::Not,
-		"or" => Op::Or,
-		"xor" => Op::Xor,
-		other => {
-			return Err(Error::Msg(format!(
-				"unknown operation '{other}' (expected and, not, or, xor)"
-			)));
-		},
+	let op = if op.eq_ignore_ascii_case("and") {
+		Op::And
+	} else if op.eq_ignore_ascii_case("not") {
+		Op::Not
+	} else if op.eq_ignore_ascii_case("or") {
+		Op::Or
+	} else if op.eq_ignore_ascii_case("xor") {
+		Op::Xor
+	} else {
+		return Err(Error::Msg(format!(
+			"unknown operation '{}' (expected and, not, or, xor)",
+			op.to_ascii_lowercase()
+		)));
 	};
 	let dash = OsStr::new("-");
 	if file1 == dash && file2 == dash {
