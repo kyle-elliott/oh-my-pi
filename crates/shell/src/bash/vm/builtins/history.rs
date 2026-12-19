@@ -522,7 +522,8 @@ pub fn fc(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut out = Vec::new();
 	let mut line = |i: usize| {
 		if numbered {
-			out.extend_from_slice((i as i64 + list.base).to_string().as_bytes());
+			let n = i as i64 + list.base;
+			out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
 		out.extend_from_slice(sep);
 		out.extend_from_slice(&list.entries[i]);
