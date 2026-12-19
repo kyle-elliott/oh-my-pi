@@ -176,21 +176,21 @@ fn resolve_by<'a>(
 /// bundles put in their display names (one chat app's starts with U+200E, a
 /// left-to-right mark), which no one types, then lowercased.
 fn unmarked_lowercase(name: &str) -> String {
-	name
-		.chars()
-		.filter(|char| {
-			!matches!(
-				char,
-				'\u{061C}'
-					| '\u{200E}'
-					| '\u{200F}'
-					| '\u{202A}'..='\u{202E}'
-					| '\u{2066}'..='\u{2069}'
-					| '\u{FEFF}'
-			)
-		})
-		.collect::<String>()
-		.to_lowercase()
+	// The marks are format characters: lowercasing keeps them and, as case
+	// ignorable, they never change a final sigma, so they can go afterwards.
+	let mut lower = name.to_lowercase();
+	lower.retain(|char| {
+		!matches!(
+			char,
+			'\u{061C}'
+				| '\u{200E}'
+				| '\u{200F}'
+				| '\u{202A}'..='\u{202E}'
+				| '\u{2066}'..='\u{2069}'
+				| '\u{FEFF}'
+		)
+	});
+	lower
 }
 
 /// Whether `app` is a helper rather than an application a user opens: an
