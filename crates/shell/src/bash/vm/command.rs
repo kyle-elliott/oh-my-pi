@@ -2386,11 +2386,11 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, line: u32) 
 					},
 				};
 			let extra = extra_fds(vp);
-			let argv = st(vp).argv.clone();
-			let tag = st(vp).tag;
-			let jobs = job_pids(vp, &argv);
+			let s = current_exec(vp).expect("Exec state is created first");
+			let (argv, tag) = (s.argv.as_slice(), s.tag);
+			let jobs = job_pids(vp, argv);
 			let inv = Invocation {
-				argv: &argv,
+				argv,
 				env: &env,
 				cwd: BStr::new(&vp.cwd),
 				stdio: [vp.fds.handle(0), vp.fds.handle(1), vp.fds.handle(2)],
@@ -2406,7 +2406,8 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, line: u32) 
 					let s = st(vp);
 					s.waiting = Some(Awaited::Task(native));
 					s.stage = Stage::Await;
-					k.emit_op(cx, vp, op.node, EventData::TaskStart { native, argv: &argv });
+					let argv = &current_exec(vp).expect("Exec state is created first").argv;
+					k.emit_op(cx, vp, op.node, EventData::TaskStart { native, argv });
 				},
 				Err(err) => {
 					let name = argv0(vp);
