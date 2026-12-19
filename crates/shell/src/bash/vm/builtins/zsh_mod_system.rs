@@ -75,10 +75,11 @@ pub(super) fn setiparam(
 	name: &[u8],
 	v: i64,
 ) -> Result<Result<(), Diag>, super::Need> {
-	let text = v.to_string();
+	let mut buf = std::fmt::NumBuffer::new();
+	let text = v.format_into(&mut buf).as_bytes();
 	// zsh's `outputradix` is 0 outside arithmetic: a new parameter prints
 	// as `typeset -i`, not `-i10`.
-	zx(ctx, |ex| params::setnparam(ex, name, Number::Int(v), text.as_bytes(), 0).map(|_| ()))
+	zx(ctx, |ex| params::setnparam(ex, name, Number::Int(v), text, 0).map(|_| ()))
 }
 
 /// zsh `setsparam`: `name` (may carry a subscript) gets scalar `v`.
