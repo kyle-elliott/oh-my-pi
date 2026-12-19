@@ -570,7 +570,11 @@ impl Created {
 		let null_oid = "0".repeat(self.head.len());
 		Some(vec![
 			"-C".to_owned(),
-			self.path.to_string_lossy().into_owned(),
+			self
+				.path
+				.into_os_string()
+				.into_string()
+				.unwrap_or_else(|path| path.to_string_lossy().into_owned()),
 			"hook".to_owned(),
 			"run".to_owned(),
 			"--ignore-missing".to_owned(),
