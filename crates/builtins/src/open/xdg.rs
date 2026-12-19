@@ -258,11 +258,14 @@ impl Dirs {
 				let case_sensitive = fields.next().is_some_and(|flags| flags.split(',').any(|flag| flag == "cs"));
 				if better(&exact, weight, glob) && glob_matches(glob.as_bytes(), name.as_bytes()) {
 					exact = Some((weight, glob.len(), mime.to_owned()));
-				} else if !case_sensitive
-					&& exact.is_none()
-					&& better(&loose, weight, glob)
-					&& glob_matches(glob.to_lowercase().as_bytes(), folded.as_bytes())
-				{
+				} else if !case_sensitive && exact.is_none() && better(&loose, weight, glob) && {
+					let folded_glob: Cow<str> = if glob.is_ascii() && !glob.bytes().any(|b| b.is_ascii_uppercase()) {
+						glob.into()
+					} else {
+						glob.to_lowercase().into()
+					};
+					glob_matches(folded_glob.as_bytes(), folded.as_bytes())
+				} {
 					loose = Some((weight, glob.len(), mime.to_owned()));
 				}
 			}
