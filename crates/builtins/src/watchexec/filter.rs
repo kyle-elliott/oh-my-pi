@@ -164,7 +164,6 @@ fn below<'a>(base: &Path, path: &'a Path) -> Cow<'a, [u8]> {
 /// The ignore files of a project and of the user.
 struct IgnoreFiles {
 	fs:      BlockingFs,
-	origin:  PathBuf,
 	/// Names of the files every directory may have, strongest first.
 	names:   Vec<&'static str>,
 	/// The rules of the files that apply to the whole project, relative to
@@ -197,8 +196,8 @@ impl IgnoreFiles {
 
 	/// Whether an ignore file covers `path`: the nearest directory with a
 	/// rule for it or for a directory it lies in decides, then the project's
-	/// and the user's files.
-	fn ignores(&self, path: &Path, is_dir: bool) -> bool {
+	/// and the user's files, whose patterns are relative to `origin`.
+	fn ignores(&self, origin: &Path, path: &Path, is_dir: bool) -> bool {
 		let verdict = |rules: &Rules, base: &Path| match rules
 			.matched_path_or_parents(&below(base, path), is_dir)
 		{
@@ -206,14 +205,14 @@ impl IgnoreFiles {
 			Match::Whitelist => Some(false),
 			Match::None => None,
 		};
-		if !self.names.is_empty() && path.starts_with(&self.origin) {
+		if !self.names.is_empty() && path.starts_with(origin) {
 			for dir in path.ancestors().skip(1) {
 				if let Some(rules) = self.of_dir(dir)
 					&& let Some(ignored) = rules.iter().find_map(|rules| verdict(rules, dir))
 				{
 					return ignored;
 				}
-				if dir == self.origin {
+				if dir == origin {
 					break;
 				}
 			}
@@ -221,7 +220,7 @@ impl IgnoreFiles {
 		self
 			.fixed
 			.iter()
-			.find_map(|rules| verdict(rules, &self.origin))
+			.find_map(|rules| verdict(rules, origin))
 			.unwrap_or(false)
 	}
 
@@ -416,7 +415,6 @@ impl Filterer {
 			watched_files,
 			ignore_files: IgnoreFiles {
 				fs: fs.clone(),
-				origin: origin.clone(),
 				names,
 				fixed,
 				per_dir: Mutex::new(HashMap::new()),
@@ -452,7 +450,7 @@ impl Filterer {
 			return true;
 		}
 		let is_dir = change.is_dir();
-		if self.ignore_files.ignores(path, is_dir) {
+		if self.ignore_files.ignores(&self.origin, path, is_dir) {
 			return false;
 		}
 		let relative = below(&self.origin, path);
@@ -488,7 +486,7 @@ impl Filterer {
 		if self.watched_files.iter().any(|file| file.starts_with(dir)) {
 			return true;
 		}
-		if self.ignore_files.ignores(dir, true) {
+		if self.ignore_files.ignores(&self.origin, dir, true) {
 			return false;
 		}
 		// Names no file has, two levels down: `dir/*` does not cover them,
