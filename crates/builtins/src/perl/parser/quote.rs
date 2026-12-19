@@ -394,7 +394,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 					lit.bytes.extend(std::iter::repeat_n(b'\\', pairs));
 				} else if mode == Mode::Replacement && matches!(escaped, b'1'..=b'9') && !bytes.get(at).is_some_and(u8::is_ascii_digit) {
 					flush(&mut parts, &mut lit);
-					let expr = Expr { location: location.clone(), cache: NodeCache::default(), kind: ExprKind::Variable(Sigil::Scalar, char::from(escaped).to_string().into()) };
+					let name = Rc::<str>::from(&*char::from(escaped).encode_utf8(&mut [0; 4]));
+					let expr = Expr { location: location.clone(), cache: NodeCache::default(), kind: ExprKind::Variable(Sigil::Scalar, name) };
 					parts.push(QuotePart::Expr(expr, false));
 				} else {
 					let (cp, end) = string_escape(bytes, at, escaped, utf8).map_err(|message| self.diagnostic(location.clone(), message))?;
