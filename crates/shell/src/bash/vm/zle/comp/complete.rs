@@ -3,6 +3,8 @@
 //! `CURRENT`, `PREFIX`, …, `compstate`) and the `-prefix`, `-suffix`,
 //! `-after`, `-between` conditions.
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 use xutf::{Utf8Decoder, Utf8Step};
 
@@ -70,8 +72,9 @@ pub struct State {
 	pub complastprompt:   Option<BString>,
 	/// `$IPREFIX`.
 	pub compiprefix:      Option<BString>,
-	/// `compstate[context]`.
-	pub compcontext:      Option<BString>,
+	/// `compstate[context]`: the context's name, or what a completion
+	/// function assigned.
+	pub compcontext:      Option<Cow<'static, [u8]>>,
 	/// `compstate[parameter]`.
 	pub compparameter:    Option<BString>,
 	/// `compstate[redirect]`.
@@ -454,7 +457,6 @@ const KEYS: [(&str, Kt, bool); 26] = [
 /// The string variable behind a plain `compstate` key.
 const fn key_var(s: &mut State, i: i32) -> Option<&mut Option<BString>> {
 	Some(match i {
-		kpn::CONTEXT => &mut s.compcontext,
 		kpn::PARAMETER => &mut s.compparameter,
 		kpn::REDIRECT => &mut s.compredirect,
 		kpn::QUOTE => &mut s.compquote,
@@ -524,6 +526,12 @@ fn key_value(ex: &mut Expander<'_, '_>, c: &mut Comp, i: i32) -> BString {
 		kpn::LISTLINES => int(i64::from(super::compresult::list_lines(ex, c))),
 		kpn::QUOTES => get_compqstack(c),
 		kpn::IGNORED => int(c.complete.compignored),
+		kpn::CONTEXT => c
+			.complete
+			.compcontext
+			.as_deref()
+			.map(BString::from)
+			.unwrap_or_default(),
 		_ => key_var(&mut c.complete, i)
 			.and_then(|v| v.clone())
 			.unwrap_or_default(),
@@ -588,7 +596,9 @@ fn set_compstate(ex: &mut Expander<'_, '_>, c: &mut Comp, new: Vec<(BString, BSt
 				if i == kpn::PATMATCH {
 					c.complete.comppatmatch_gen = c.complete.comppatmatch_gen.wrapping_add(1);
 				}
-				if let Some(var) = key_var(&mut c.complete, i) {
+				if i == kpn::CONTEXT {
+					c.complete.compcontext = Some(Cow::Owned(mv.into()));
+				} else if let Some(var) = key_var(&mut c.complete, i) {
 					*var = Some(mv);
 				}
 			},
@@ -604,7 +614,9 @@ fn set_compstate(ex: &mut Expander<'_, '_>, c: &mut Comp, new: Vec<(BString, BSt
 		if ro {
 			return Err(Stop::Fail(Diag::Readonly { name: BString::from(name) }));
 		}
-		if kt == Kt::Str
+		if i == kpn::CONTEXT {
+			c.complete.compcontext = Some(Cow::Borrowed(b""));
+		} else if kt == Kt::Str
 			&& let Some(var) = key_var(&mut c.complete, i)
 		{
 			*var = Some(BString::default());

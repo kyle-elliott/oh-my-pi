@@ -7,6 +7,8 @@
 //! Everything that runs shell code or waits is continuation-passing
 //! ([`K`]).
 
+use std::borrow::Cow;
+
 use bstr::BString;
 
 use super::{
@@ -540,7 +542,7 @@ pub fn callcompfunc(zw: &mut Zw<'_, '_>, s: BString, func: BString, k: K<()>) ->
 		aadd = 1;
 		"value"
 	};
-	c.complete.compcontext = Some(BString::from(context));
+	c.complete.compcontext = Some(Cow::Borrowed(context.as_bytes()));
 	c.complete.compwords = if usea && (aadd == 0 || !c.tricky.clwords.is_empty()) {
 		c.tricky
 			.clwords
