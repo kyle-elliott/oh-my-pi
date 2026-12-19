@@ -45,7 +45,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		let content = root.map_or_else(String::new, |index| {
 			let mut html = String::new();
 			serialize(&nodes, children(&nodes, index), &mut html);
-			html_to_markdown(&html, None).trim().to_owned()
+			crate::trimmed(html_to_markdown(&html, None))
 		});
 
 		let page = final_url.path();
