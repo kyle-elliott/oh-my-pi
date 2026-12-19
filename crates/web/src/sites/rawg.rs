@@ -36,9 +36,13 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 
 /// True when the API answered with a message about a missing API key.
 fn requires_api_key(game: &Value) -> bool {
-	let detail =
+	let mut detail =
 		format!("{} {}", str_of(game, "detail").unwrap_or(""), str_of(game, "error").unwrap_or(""));
-	let detail = detail.to_lowercase();
+	if detail.is_ascii() {
+		detail.make_ascii_lowercase();
+	} else {
+		detail = detail.to_lowercase();
+	}
 	detail.contains("api key") || detail.contains("key is required") || detail.contains("apikey")
 }
 
