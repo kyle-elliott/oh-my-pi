@@ -458,7 +458,7 @@ fn open_temp(interp: &mut Interp<'_>, mode: crate::perl::io::OpenMode, layers: L
 	let cwd = interp.resolve_path(b".");
 	let dir = if omp_vfs::is_virtual_path(&cwd) { cwd } else { interp.resolve_path(&temp_dir(interp)) };
 	let fs = interp.host().fs();
-	let (path, mut file) = fs.create_temp(&dir, &TempOptions::new().prefix(".perl-open.").random_len(16))?;
+	let (path, mut file) = fs.create_temp(&dir, &TempOptions::new().prefix(std::ffi::OsStr::new(".perl-open.")).random_len(16))?;
 	if mode.append {
 		file.close()?;
 		let mut options = OpenOptions::new();

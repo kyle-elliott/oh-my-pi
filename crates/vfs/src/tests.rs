@@ -370,7 +370,7 @@ impl TempDir {
 		let path = fs
 			.create_temp_dir(
 				std::env::temp_dir(),
-				&TempOptions::new().prefix(format!("pi-vfs-{tag}-")),
+				&TempOptions::new().prefix(std::ffi::OsString::from(format!("pi-vfs-{tag}-"))),
 			)
 			.unwrap();
 		Self(std::fs::canonicalize(path).unwrap())
@@ -473,7 +473,12 @@ fn creation_mask_clears_bits_from_host_creations() {
 	fs.create(dir.0.join("file")).unwrap();
 	fs.create_dir(dir.0.join("dir")).unwrap();
 	let (temp, _file) = fs
-		.create_temp(&dir.0, &TempOptions::new().prefix("t").mode(0o644))
+		.create_temp(
+			&dir.0,
+			&TempOptions::new()
+				.prefix(std::ffi::OsStr::new("t"))
+				.mode(0o644),
+		)
 		.unwrap();
 	assert_eq!(mode(&dir.0.join("file")), 0o600);
 	assert_eq!(mode(&dir.0.join("dir")), 0o700);

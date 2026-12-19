@@ -3424,7 +3424,7 @@ impl TmpDirWrapper {
 		assert_eq!(self.size, 0);
 		let dir = self
 			.fs
-			.create_temp_dir(&self.parent_path, &TempOptions::new().prefix("uutils_sort"))
+			.create_temp_dir(&self.parent_path, &TempOptions::new().prefix(std::ffi::OsStr::new("uutils_sort")))
 			.map_err(|_| SortError::TmpFileCreationFailed { path: self.parent_path.clone() })?;
 		self.temp_dir = Some(dir);
 		Ok(())

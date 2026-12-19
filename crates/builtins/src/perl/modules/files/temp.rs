@@ -185,8 +185,8 @@ fn create(interp: &mut Interp<'_>, spec: &Spec, kind: Kind) -> PResult<(PStr, Pa
 	if spec.suffix.bytes.contains(&b'/') || template.bytes.contains(&0) || (cfg!(windows) && spec.suffix.bytes.contains(&b'\\')) {
 		return Err(create_error(interp, kind, &template, "Invalid argument"));
 	}
-	let mut opts = TempOptions::new().prefix(os(&name[..name.len() - xs]).into_owned())
-		.suffix(os(&spec.suffix.bytes).into_owned()).random_len(xs);
+	let mut opts = TempOptions::new().prefix(os(&name[..name.len() - xs]))
+		.suffix(os(&spec.suffix.bytes)).random_len(xs);
 	if let Some(mode) = spec.mode { opts = opts.mode(mode); }
 	let parent = interp.resolve_path(if dir.is_empty() { b"." } else { &dir.bytes });
 	let safety = interp.sv("File::Temp::_safe_level").get().to_i64();

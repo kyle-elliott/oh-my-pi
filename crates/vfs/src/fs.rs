@@ -133,7 +133,7 @@ fn random_name(len: usize) -> String {
 	out
 }
 
-fn temp_file_options(options: &TempOptions) -> OpenOptions {
+fn temp_file_options(options: &TempOptions<'_>) -> OpenOptions {
 	let mut open = OpenOptions::new();
 	open
 		.read(true)
@@ -143,7 +143,7 @@ fn temp_file_options(options: &TempOptions) -> OpenOptions {
 	open
 }
 
-fn temp_dir_options(options: &TempOptions) -> DirOptions {
+fn temp_dir_options(options: &TempOptions<'_>) -> DirOptions {
 	DirOptions::new().mode(options.get_mode().unwrap_or(0o700))
 }
 
@@ -1069,7 +1069,7 @@ impl Fs {
 	pub async fn create_temp(
 		&self,
 		dir: impl AsRef<Path>,
-		options: &TempOptions,
+		options: &TempOptions<'_>,
 	) -> io::Result<(PathBuf, File)> {
 		let dir = dir.as_ref();
 		let open = temp_file_options(options);
@@ -1094,7 +1094,7 @@ impl Fs {
 	pub async fn create_temp_dir(
 		&self,
 		dir: impl AsRef<Path>,
-		options: &TempOptions,
+		options: &TempOptions<'_>,
 	) -> io::Result<PathBuf> {
 		let dir = dir.as_ref();
 		let create = temp_dir_options(options);
@@ -1761,7 +1761,7 @@ impl BlockingFs {
 	pub fn create_temp(
 		&self,
 		dir: impl AsRef<Path>,
-		options: &TempOptions,
+		options: &TempOptions<'_>,
 	) -> io::Result<(PathBuf, File)> {
 		let dir = dir.as_ref();
 		let open = temp_file_options(options);
@@ -1786,7 +1786,7 @@ impl BlockingFs {
 	pub fn create_temp_dir(
 		&self,
 		dir: impl AsRef<Path>,
-		options: &TempOptions,
+		options: &TempOptions<'_>,
 	) -> io::Result<PathBuf> {
 		let dir = dir.as_ref();
 		let create = temp_dir_options(options);
