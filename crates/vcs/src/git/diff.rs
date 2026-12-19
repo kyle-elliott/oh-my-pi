@@ -1,6 +1,7 @@
 //! Git-compatible patch generation.
 
 use std::{
+	borrow::Cow,
 	fmt::{NumBuffer, Write as _},
 	io::Write as _,
 	path::Path,
@@ -927,11 +928,12 @@ fn render_changes(
 						} else {
 							format!("{input_limit} B")
 						};
-					let display_path = if change.new_path.bytes().any(|b| b < 0x20 || b == 0x7f) {
-						format!("\"{}\"", change.new_path.escape_default())
-					} else {
-						change.new_path.clone()
-					};
+					let display_path: Cow<'_, str> =
+						if change.new_path.bytes().any(|b| b < 0x20 || b == 0x7f) {
+							Cow::Owned(format!("\"{}\"", change.new_path.escape_default()))
+						} else {
+							Cow::Borrowed(&change.new_path)
+						};
 					let _ = writeln!(
 						text,
 						"File {display_path} exceeds input diff limit ({limit_label}); skipped"
