@@ -1074,23 +1074,24 @@ fn parse_size_filter(value: &str) -> io::Result<SizeFilter> {
 	let count = rest[..split]
 		.parse::<u64>()
 		.map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err.to_string()))?;
-	let unit = rest[split..].to_ascii_lowercase();
-	let multiplier = match unit.as_str() {
-		"" | "b" => 1,
-		"k" => 1_000,
-		"m" => 1_000_000,
-		"g" => 1_000_000_000,
-		"t" => 1_000_000_000_000,
-		"ki" => 1_024,
-		"mi" => 1_048_576,
-		"gi" => 1_073_741_824,
-		"ti" => 1_099_511_627_776,
-		_ => {
-			return Err(io::Error::new(
-				io::ErrorKind::InvalidInput,
-				format!("invalid size unit: {unit}"),
-			));
-		},
+	const UNITS: [(&str, u64); 10] = [
+		("", 1),
+		("b", 1),
+		("k", 1_000),
+		("m", 1_000_000),
+		("g", 1_000_000_000),
+		("t", 1_000_000_000_000),
+		("ki", 1_024),
+		("mi", 1_048_576),
+		("gi", 1_073_741_824),
+		("ti", 1_099_511_627_776),
+	];
+	let unit = &rest[split..];
+	let Some(&(_, multiplier)) = UNITS.iter().find(|(name, _)| unit.eq_ignore_ascii_case(name)) else {
+		return Err(io::Error::new(
+			io::ErrorKind::InvalidInput,
+			format!("invalid size unit: {}", unit.to_ascii_lowercase()),
+		));
 	};
 	let bytes = count.checked_mul(multiplier).ok_or_else(|| {
 		io::Error::new(io::ErrorKind::InvalidInput, format!("size is too large: {value}"))
