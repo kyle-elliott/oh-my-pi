@@ -482,7 +482,7 @@ fn dispatch(interp: &mut Interp<'_>, av: &Av, stream: &mut VecDeque<Sv>, cv: &cr
 		Err(Flow::Die(value)) => {
 			let p = value.to_pstr();
 			if p.bytes.starts_with(b"!FINISH") { return Err(Flow::Die(value)); }
-			interp.warn(p.to_string_lossy().into_owned());
+			interp.warn(p.to_string_lossy());
 			Ok(false)
 		}
 		Err(flow) => Err(flow),
