@@ -1,5 +1,7 @@
 //! Character encoding detection and decoding for web documents.
 
+use std::borrow::Cow;
+
 use encoding_rs::{Encoding, UTF_8, WINDOWS_1252};
 
 use crate::dom;
@@ -55,7 +57,7 @@ fn meta_charset(bytes: &[u8]) -> Option<&'static Encoding> {
 ///
 /// Strip control characters other than the whitespace used for document
 /// layout.
-pub fn decode(bytes: &[u8], content_type: Option<&str>, html: bool) -> String {
+pub fn decode<'a>(bytes: &'a [u8], content_type: Option<&str>, html: bool) -> Cow<'a, str> {
 	let declared = Encoding::for_bom(bytes).or_else(|| {
 		content_type
 			.and_then(charset)
@@ -64,7 +66,7 @@ pub fn decode(bytes: &[u8], content_type: Option<&str>, html: bool) -> String {
 	});
 	let mut body = match declared {
 		None => match str::from_utf8(bytes) {
-			Ok(text) => std::borrow::Cow::Borrowed(text),
+			Ok(text) => Cow::Borrowed(text),
 			Err(_) => WINDOWS_1252.decode_without_bom_handling(bytes).0,
 		},
 		Some((encoding, skip)) => encoding.decode_without_bom_handling(&bytes[skip..]).0,
@@ -73,7 +75,7 @@ pub fn decode(bytes: &[u8], content_type: Option<&str>, html: bool) -> String {
 	if !body.chars().all(shown) {
 		body.to_mut().retain(shown);
 	}
-	body.into_owned()
+	body
 }
 
 #[cfg(test)]

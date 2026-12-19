@@ -22,7 +22,6 @@ fn open(url: &Url, context: &Context) -> Option<Action> {
 	if gist_id.is_empty() || !gist_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
 		return None;
 	}
-	let gist_id = gist_id.to_owned();
 	let request = Fetch::get(format!("https://api.github.com/gists/{gist_id}"))
 		.header("Accept", ACCEPT)
 		.bearer(context.credential("github"));

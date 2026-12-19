@@ -1,7 +1,7 @@
 //! dev.to (`dev.to`): tag listings, user profiles and articles from the dev.to
 //! API, so an article shows its Markdown body rather than the page chrome.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -37,12 +37,11 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		),
 		[username, slug, ..] => {
 			let username = (*username).to_owned();
-			let slug = (*slug).to_owned();
 			fetch(
 				Fetch::get(format!(
 					"https://dev.to/api/articles/{}/{}",
 					segment(&username),
-					segment(&slug)
+					segment(slug)
 				)),
 				move |reply, _| {
 					let article = reply.json_value()?;
@@ -195,13 +194,13 @@ fn article_markdown(article: &Value, username: &str) -> Option<String> {
 		.get("body_markdown")
 		.and_then(Value::as_str)
 		.filter(|body| !body.is_empty())
-		.map(str::to_owned)
+		.map(Cow::Borrowed)
 		.or_else(|| {
 			article
 				.get("body_html")
 				.and_then(Value::as_str)
 				.filter(|body| !body.is_empty())
-				.map(|html| html_to_markdown(html, None))
+				.map(|html| Cow::Owned(html_to_markdown(html, None)))
 		});
 	if let Some(body) = body {
 		md.push_str(&body);

@@ -1,4 +1,4 @@
-use std::{fmt::Write as _, sync::LazyLock};
+use std::{borrow::Cow, fmt::Write as _, sync::LazyLock};
 
 use quick_xml::{Reader, XmlVersion, events::Event};
 use regex::Regex;
@@ -50,9 +50,17 @@ const fn field(entry: &mut Entry, name: Field) -> &mut Option<String> {
 	}
 }
 
-fn clean(text: &str) -> String {
-	let decoded = crate::entities::decode_html_entities(text);
-	TAG.replace_all(&decoded, "").trim().to_owned()
+fn clean(text: String) -> String {
+	let decoded = match crate::entities::decode_html_entities(&text) {
+		Cow::Owned(decoded) => Some(decoded),
+		Cow::Borrowed(_) => None,
+	};
+	let decoded = decoded.unwrap_or(text);
+	let stripped = match TAG.replace_all(&decoded, "") {
+		Cow::Owned(stripped) => Some(stripped),
+		Cow::Borrowed(_) => None,
+	};
+	crate::trimmed(stripped.unwrap_or(decoded))
 }
 
 fn write_entry(out: &mut String, entry: Entry) {
@@ -158,7 +166,7 @@ pub fn to_markdown(xml: &str, max_items: usize) -> Option<String> {
 						Some(item) => field(item, key),
 						None => &mut title,
 					};
-					*slot = Some(clean(&text));
+					*slot = Some(clean(text));
 				}
 				if let Some((depth, _)) = scope {
 					if level == depth + 1

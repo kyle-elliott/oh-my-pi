@@ -44,10 +44,9 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 fn module(name: String) -> Option<Action> {
 	fetch(Fetch::get(format!("{API}/module/{name}")), move |reply, _| {
 		let module = reply.json_value()?;
-		let distribution = str_of(&module, "distribution")
-			.unwrap_or("undefined")
-			.to_owned();
-		fetch(Fetch::get(format!("{API}/release/{distribution}")), move |reply, _| {
+		let distribution = str_of(&module, "distribution").unwrap_or("undefined");
+		let release_url = format!("{API}/release/{distribution}");
+		fetch(Fetch::get(release_url), move |reply, _| {
 			let release = reply.json_value();
 			let title = str_of(&module, "name").unwrap_or("undefined").to_owned();
 			Done::new(module_markdown(&module, release.as_ref()), METHOD)
@@ -200,7 +199,8 @@ fn decode(text: &str) -> String {
 		out.push(bytes[index]);
 		index += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

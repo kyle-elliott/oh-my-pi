@@ -4,6 +4,8 @@
 //! A wall refusing this host may let them in. This module builds their requests
 //! and parses their replies; the reader decides when to use them.
 
+use std::borrow::Cow;
+
 use serde_json::{Value, json};
 use url::Url;
 
@@ -100,8 +102,8 @@ fn firecrawl_endpoint(backend: &Backend) -> Option<String> {
 	url.set_fragment(None);
 	let mut path = url.path().trim_end_matches('/').to_owned();
 	let versioned = path.len() >= 3 && {
-		let tail = path[path.len() - 3..].to_ascii_lowercase();
-		tail == "/v1" || tail == "/v2"
+		let tail = &path.as_bytes()[path.len() - 3..];
+		tail.eq_ignore_ascii_case(b"/v1") || tail.eq_ignore_ascii_case(b"/v2")
 	};
 	if !versioned {
 		path.push_str("/v2");
@@ -217,21 +219,31 @@ pub fn parse(kind: Kind, response: &Response) -> Option<String> {
 	}
 	let text =
 		crate::decode::decode(&response.body, header(&response.headers, "content-type"), false);
+	let payload: Value;
 	let content = match kind {
-		Kind::Jina => jina(&text)?,
-		Kind::Firecrawl => firecrawl(&serde_json::from_str(&text).ok()?)?,
-		Kind::Parallel => parallel(&serde_json::from_str(&text).ok()?)?,
+		Kind::Jina => Cow::Borrowed(jina(&text)?),
+		Kind::Firecrawl => {
+			payload = serde_json::from_str(&text).ok()?;
+			Cow::Borrowed(firecrawl(&payload)?)
+		},
+		Kind::Parallel => {
+			payload = serde_json::from_str(&text).ok()?;
+			parallel(&payload)?
+		},
 	};
-	let content = content.trim();
-	if !strategy::longer_than(content, MIN_CONTENT_CHARS) || wall::is_block_page(content) {
+	let trimmed = content.trim();
+	if !strategy::longer_than(trimmed, MIN_CONTENT_CHARS) || wall::is_block_page(trimmed) {
 		return None;
 	}
-	Some(content.to_owned())
+	Some(match content {
+		Cow::Borrowed(content) => content.trim().to_owned(),
+		Cow::Owned(content) => crate::trimmed(content),
+	})
 }
 
 /// Jina's reply after its `Markdown Content:` marker, unless its header warns
 /// that the target answered with an error page.
-fn jina(body: &str) -> Option<String> {
+fn jina(body: &str) -> Option<&str> {
 	let start = body.find(JINA_MARKDOWN_MARKER)?;
 	if body[..start]
 		.lines()
@@ -243,12 +255,12 @@ fn jina(body: &str) -> Option<String> {
 	if content.starts_with("Loading...") || content.starts_with("Please enable JavaScript") {
 		return None;
 	}
-	Some(content.to_owned())
+	Some(content)
 }
 
 /// Firecrawl's `data.markdown`, unless the scrape failed or the target answered
 /// with an error status.
-fn firecrawl(payload: &Value) -> Option<String> {
+fn firecrawl(payload: &Value) -> Option<&str> {
 	if payload.get("success").and_then(Value::as_bool) == Some(false) {
 		return None;
 	}
@@ -257,14 +269,11 @@ fn firecrawl(payload: &Value) -> Option<String> {
 	if status.is_some_and(|status| status >= 400) {
 		return None;
 	}
-	data
-		.get("markdown")
-		.and_then(Value::as_str)
-		.map(str::to_owned)
+	data.get("markdown").and_then(Value::as_str)
 }
 
 /// Parallel's first result: its non-empty excerpts, else its full content.
-fn parallel(payload: &Value) -> Option<String> {
+fn parallel(payload: &Value) -> Option<Cow<'_, str>> {
 	let first = payload
 		.get("results")?
 		.as_array()?
@@ -282,12 +291,12 @@ fn parallel(payload: &Value) -> Option<String> {
 				.join("\n\n")
 		});
 	if !excerpts.trim().is_empty() {
-		return Some(excerpts);
+		return Some(Cow::Owned(excerpts));
 	}
 	first
 		.get("full_content")
 		.and_then(Value::as_str)
-		.map(str::to_owned)
+		.map(Cow::Borrowed)
 }
 
 #[cfg(test)]

@@ -42,13 +42,13 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			let data = reply.json_value()?;
 			let latest = data.get("latest")?;
 			let pubspec = latest.get("pubspec")?;
-			let version = str_of(latest, "version").unwrap_or_default().to_owned();
+			let version = str_of(latest, "version").unwrap_or_default();
 			let title = str_of(&data, "name").unwrap_or(name.as_str()).to_owned();
-			let mut md = summary(&data, pubspec, &version);
+			let mut md = summary(&data, pubspec, version);
 			let readme_url = format!(
 				"https://pub.dev/packages/{}/versions/{}/readme",
 				segment(&name),
-				segment(&version)
+				segment(version)
 			);
 			fetch(Fetch::get(readme_url), move |reply, _| {
 				if let Some(readme) = readme_markdown(&reply) {
@@ -150,9 +150,8 @@ fn readme_markdown(reply: &Fetched) -> Option<String> {
 	let expression =
 		Regex::new(r#"(?is)<div[^>]*class="[^"]*markdown-body[^"]*"[^>]*>(.*?)</div>"#).ok()?;
 	let body = expression.captures(&html)?.get(1)?.as_str();
-	let readme = html_to_markdown(body, None);
-	let readme = readme.trim();
-	(readme.chars().nth(MIN_README_CHARS).is_some()).then(|| readme.to_owned())
+	let readme = crate::trimmed(html_to_markdown(body, None));
+	(readme.chars().nth(MIN_README_CHARS).is_some()).then_some(readme)
 }
 
 /// The string value of an environment constraint, or its JSON text for
@@ -180,7 +179,8 @@ fn decode(text: &str) -> String {
 		out.push(bytes[index]);
 		index += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

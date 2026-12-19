@@ -86,7 +86,7 @@ fn chars_at_most(text: &str, max: usize) -> bool {
 /// count on an error status. Pass an empty body to judge headers alone.
 pub fn http(status: u16, headers: &[(String, String)], body: &str) -> Option<String> {
 	let content_type = header(headers, "content-type")?;
-	if !content_type.to_ascii_lowercase().contains("html") {
+	if !crate::contains_ignore_ascii_case(content_type, "html") {
 		return None;
 	}
 	if header(headers, "cf-mitigated").is_some_and(|v| v.trim().eq_ignore_ascii_case("challenge")) {
@@ -143,11 +143,19 @@ pub fn is_block_page(text: &str) -> bool {
 	if !chars_at_most(text, BLOCK_PAGE_MAX_CHARS) {
 		return false;
 	}
-	let lower = text.to_lowercase();
+	let lower;
+	let text = if crate::lowercases_into_ascii(text) {
+		lower = text.to_lowercase();
+		lower.as_str()
+	} else {
+		text
+	};
 	BLOCK_PAGE_PHRASES
 		.iter()
-		.any(|(phrase, _)| lower.contains(phrase))
-		|| JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+		.any(|(phrase, _)| crate::contains_ignore_ascii_case(text, phrase))
+		|| JS_GATE_PHRASES
+			.iter()
+			.any(|phrase| crate::contains_ignore_ascii_case(text, phrase))
 }
 
 /// Judge a rendered page: a wall's block page, a script shell, nothing, or
@@ -159,15 +167,23 @@ pub fn page(nodes: &[Node], facts: &Facts, rendered: &str) -> Verdict {
 	}
 	let text = rendered.trim();
 	if chars_at_most(text, BLOCK_PAGE_MAX_CHARS) {
-		let lower = text.to_lowercase();
+		let lower;
+		let folded = if crate::lowercases_into_ascii(text) {
+			lower = text.to_lowercase();
+			lower.as_str()
+		} else {
+			text
+		};
 		if let Some((_, name)) = BLOCK_PAGE_PHRASES
 			.iter()
-			.find(|(phrase, _)| lower.contains(phrase))
+			.find(|(phrase, _)| crate::contains_ignore_ascii_case(folded, phrase))
 		{
 			return Verdict::Wall((*name).to_owned());
 		}
 		if chars_at_most(text, JS_GATE_MAX_CHARS - 1)
-			&& JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+			&& JS_GATE_PHRASES
+				.iter()
+				.any(|phrase| crate::contains_ignore_ascii_case(folded, phrase))
 		{
 			return Verdict::JsShell;
 		}
@@ -219,8 +235,10 @@ fn noscript_gate(nodes: &[Node]) -> bool {
 				let Node::Text(text) = child else {
 					return false;
 				};
-				let lower = text.to_lowercase();
-				JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+				// No non-ASCII character lowercases into a match of these phrases.
+				JS_GATE_PHRASES
+					.iter()
+					.any(|phrase| crate::contains_ignore_ascii_case(text, phrase))
 			})
 	})
 }

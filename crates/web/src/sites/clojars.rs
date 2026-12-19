@@ -1,7 +1,7 @@
 //! Clojars (`clojars.org/<artifact>` and `clojars.org/<group>/<artifact>`):
 //! artifact metadata, licenses and dependencies from the Clojars API.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -104,7 +104,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	})
 }
 
-fn format_licenses(value: Option<&Value>) -> Vec<String> {
+fn format_licenses(value: Option<&Value>) -> Vec<Cow<'_, str>> {
 	let Some(entries) = value.and_then(Value::as_array) else {
 		return Vec::new();
 	};
@@ -113,15 +113,15 @@ fn format_licenses(value: Option<&Value>) -> Vec<String> {
 		if let Some(text) = entry.as_str() {
 			let text = text.trim();
 			if !text.is_empty() {
-				out.push(text.to_owned());
+				out.push(Cow::Borrowed(text));
 			}
 			continue;
 		}
 		if entry.is_object() {
 			match (str_of(entry, "name"), str_of(entry, "url")) {
-				(Some(name), Some(url)) => out.push(format!("{name} ({url})")),
-				(Some(name), None) => out.push(name.to_owned()),
-				(None, Some(url)) => out.push(url.to_owned()),
+				(Some(name), Some(url)) => out.push(Cow::Owned(format!("{name} ({url})"))),
+				(Some(name), None) => out.push(Cow::Borrowed(name)),
+				(None, Some(url)) => out.push(Cow::Borrowed(url)),
 				(None, None) => {},
 			}
 		}
@@ -212,7 +212,8 @@ fn percent_decode(text: &str) -> String {
 		out.push(bytes[index]);
 		index += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

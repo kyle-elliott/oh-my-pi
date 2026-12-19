@@ -1,7 +1,7 @@
 //! VS Code Marketplace (`marketplace.visualstudio.com/items?itemName=…`):
 //! extension metadata from the gallery `extensionquery` API.
 
-use std::{collections::HashMap, fmt::Write as _};
+use std::{borrow::Cow, collections::HashMap, fmt::Write as _};
 
 use serde_json::{Value, json};
 use url::Url;
@@ -60,12 +60,12 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			.or_else(|| opt_str(extension, "description"))
 			.filter(|text| !text.is_empty());
 		let publisher_display = publisher.and_then(|publisher| opt_str(publisher, "displayName"));
-		let publisher_label = match publisher_display {
+		let publisher_label: Cow<'_, str> = match publisher_display {
 			Some(display) if !display.is_empty() && display != publisher_name => {
-				format!("{display} ({publisher_name})")
+				Cow::Owned(format!("{display} ({publisher_name})"))
 			},
-			Some(display) => display.to_owned(),
-			None => publisher_name.to_owned(),
+			Some(display) => Cow::Borrowed(display),
+			None => Cow::Borrowed(publisher_name),
 		};
 
 		let versions = arr_of(extension, "versions");
@@ -175,14 +175,28 @@ fn repo_link(props: &[Value]) -> Option<&str> {
 		})
 		.collect::<Vec<_>>();
 	for (key, value) in pairs.iter().copied() {
-		let lower = key.to_lowercase();
-		if lower.contains("links.source") || lower.contains("repository") {
+		let lower;
+		let key = if crate::lowercases_into_ascii(key) {
+			lower = key.to_lowercase();
+			lower.as_str()
+		} else {
+			key
+		};
+		if crate::contains_ignore_ascii_case(key, "links.source")
+			|| crate::contains_ignore_ascii_case(key, "repository")
+		{
 			return Some(value);
 		}
 	}
+	// No non-ASCII character lowercases into a match of "source".
 	for (key, value) in pairs.iter().copied() {
-		let lower = key.to_lowercase();
-		if lower == "source" || lower.ends_with(".source") {
+		let suffix = key
+			.len()
+			.checked_sub(".source".len())
+			.map(|start| &key.as_bytes()[start..]);
+		if key.eq_ignore_ascii_case("source")
+			|| suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".source"))
+		{
 			return Some(value);
 		}
 	}
@@ -206,7 +220,8 @@ fn decode(text: &str) -> String {
 		out.push(bytes[i]);
 		i += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 fn hex(byte: u8) -> Option<u8> {

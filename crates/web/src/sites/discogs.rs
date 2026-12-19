@@ -1,7 +1,7 @@
 //! Discogs (`discogs.com/release|master/<id>`): release and master metadata
 //! from the Discogs API, rendered as a tracklist with credits.
 
-use std::{fmt::Write as _, sync::LazyLock};
+use std::{borrow::Cow, fmt::Write as _, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -66,11 +66,11 @@ fn format_artists(artists: &[Value]) -> String {
 			let _ = write!(out, " {join} ");
 		}
 	}
-	let mut text = out.trim_end().to_owned();
-	if text.ends_with(',') || text.ends_with('&') {
-		text.pop();
+	out.truncate(out.trim_end().len());
+	if out.ends_with(',') || out.ends_with('&') {
+		out.pop();
 	}
-	text.trim().to_owned()
+	crate::trimmed(out)
 }
 
 fn format_track(track: &Value) -> String {
@@ -136,8 +136,8 @@ fn format_labels(labels: &[Value]) -> String {
 		.map(|label| {
 			let name = str_of(label, "name").unwrap_or_default();
 			match str_of(label, "catno") {
-				Some(catno) if catno != "none" => format!("{name} ({catno})"),
-				_ => name.to_owned(),
+				Some(catno) if catno != "none" => Cow::Owned(format!("{name} ({catno})")),
+				_ => Cow::Borrowed(name),
 			}
 		})
 		.collect::<Vec<_>>()

@@ -173,6 +173,7 @@ use std::{
 	sync::{Arc, LazyLock, Mutex, PoisonError},
 };
 
+use serde::Serialize;
 use serde_json::Value;
 use url::Url;
 
@@ -538,8 +539,9 @@ impl Fetch {
 	}
 
 	/// A POST request with a JSON body.
-	pub fn post_json(url: impl Into<String>, body: &Value) -> Self {
-		Self { method: "POST", body: Some(body.to_string().into_bytes()), ..Self::get(url) }
+	pub fn post_json(url: impl Into<String>, body: &(impl Serialize + ?Sized)) -> Self {
+		let body = serde_json::to_vec(body).expect("a JSON request body serializes");
+		Self { method: "POST", body: Some(body), ..Self::get(url) }
 			.header("Content-Type", "application/json")
 			.accept_json()
 	}
@@ -598,9 +600,9 @@ impl Fetched {
 
 	/// The decoded body of a 2xx reply.
 	pub fn body_text(&self) -> Option<String> {
-		self
-			.ok()
-			.then(|| decode::decode(&self.body, header(&self.headers, "content-type"), false))
+		self.ok().then(|| {
+			decode::decode(&self.body, header(&self.headers, "content-type"), false).into_owned()
+		})
 	}
 
 	/// The parsed JSON body of a 2xx reply.
@@ -795,9 +797,11 @@ pub fn decode_segment(text: &str) -> Option<Cow<'_, str>> {
 /// Compact count: `999`, `1.2K`, `45K`, `3.4M`, `120M`, `1.5B`.
 pub fn format_number(n: f64) -> String {
 	fn one_decimal(n: f64) -> String {
-		let s = format!("{n:.1}");
-		s.strip_suffix(".0")
-			.map_or_else(|| s.clone(), str::to_owned)
+		let mut s = format!("{n:.1}");
+		if s.ends_with(".0") {
+			s.truncate(s.len() - 2);
+		}
+		s
 	}
 	if n < 1_000.0 {
 		return if n.fract() == 0.0 {

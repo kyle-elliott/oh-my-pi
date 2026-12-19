@@ -45,11 +45,11 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		let content = root.map_or_else(String::new, |index| {
 			let mut html = String::new();
 			serialize(&nodes, children(&nodes, index), &mut html);
-			html_to_markdown(&html, None).trim().to_owned()
+			crate::trimmed(html_to_markdown(&html, None))
 		});
 
-		let page = final_url.path().to_owned();
-		let Some(source) = edit_source(&nodes, &page, &mut notes) else {
+		let page = final_url.path();
+		let Some(source) = edit_source(&nodes, page, &mut notes) else {
 			return finish(content, notes);
 		};
 		fetch(Fetch::get(source.clone()), move |reply, _| {
@@ -218,7 +218,8 @@ fn edit_source(nodes: &[Node], final_path: &str, notes: &mut Vec<String>) -> Opt
 		}
 		let mut text = String::new();
 		push_text(nodes, tag.children.clone(), &mut text);
-		if !text.to_lowercase().contains("edit") {
+		// No non-ASCII character lowercases into a match of "edit".
+		if !crate::contains_ignore_ascii_case(&text, "edit") {
 			continue;
 		}
 		// A body link can say "edit" too and point at any repository; only the
@@ -389,7 +390,8 @@ fn percent_decode(segment: &str) -> String {
 			},
 		}
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 fn hex(byte: u8) -> Option<u8> {

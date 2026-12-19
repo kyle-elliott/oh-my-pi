@@ -30,13 +30,12 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			let name = str_of(&spec, "shortname").unwrap_or(&shortname).to_owned();
 			let description = str_of(&spec, "description").or_else(|| str_of(&spec, "abstract"));
 			let abstract_md = description
-				.map(|description| html_to_markdown(description, None).trim().to_owned())
+				.map(|description| crate::trimmed(html_to_markdown(description, None)))
 				.filter(|abstract_md| !abstract_md.is_empty());
 			let latest_version = str_of(&latest, "uri")
 				.or_else(|| str_of(&latest, "shortlink"))
 				.or_else(|| str_of(&spec, "shortlink"))
 				.map(str::to_owned);
-			let status = str_of(&latest, "status").map(str::to_owned);
 			let history = link(&spec, "version-history").map(str::to_owned);
 			let editors_url = link(&latest, "editors").map(str::to_owned);
 
@@ -45,7 +44,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 					&name,
 					title.as_deref(),
 					abstract_md.as_deref(),
-					status.as_deref(),
+					str_of(&latest, "status"),
 					&editors,
 					latest_version.as_deref(),
 					history.as_deref(),
@@ -124,17 +123,24 @@ fn is_year(segment: &str) -> bool {
 
 /// `WD`/`CR`/`PR`/`REC` with the API's own wording as the label.
 fn status_code(status: &str) -> Option<&'static str> {
-	let lower = status.to_lowercase();
-	if lower.contains("working draft") {
+	let lower;
+	let status = if crate::lowercases_into_ascii(status) {
+		lower = status.to_lowercase();
+		lower.as_str()
+	} else {
+		status
+	};
+	let has = |phrase| crate::contains_ignore_ascii_case(status, phrase);
+	if has("working draft") {
 		return Some("WD");
 	}
-	if lower.contains("candidate recommendation") {
+	if has("candidate recommendation") {
 		return Some("CR");
 	}
-	if lower.contains("proposed recommendation") {
+	if has("proposed recommendation") {
 		return Some("PR");
 	}
-	if lower.contains("recommendation") {
+	if has("recommendation") {
 		return Some("REC");
 	}
 	None
@@ -195,7 +201,8 @@ fn decode(text: &str) -> String {
 		out.push(bytes[i]);
 		i += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 fn hex(byte: u8) -> Option<u8> {

@@ -31,12 +31,13 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	}
 	let api = format!("https://api.opencorporates.com/v0.4/companies/{jurisdiction}/{number}");
 	fetch(Fetch::get(api).accept_json(), move |reply, _| {
-		let company = reply.json_value()?.get("results")?.get("company")?.clone();
-		let markdown = render(&company)?;
+		let root = reply.json_value()?;
+		let company = root.get("results")?.get("company")?;
+		let markdown = render(company)?;
 		let mut done = Done::new(markdown, METHOD)
-			.title(str_of(&company, "name").unwrap_or_default())
+			.title(str_of(company, "name").unwrap_or_default())
 			.note("Fetched via OpenCorporates API");
-		done.url = str_of(&company, "opencorporates_url").map(str::to_owned);
+		done.url = str_of(company, "opencorporates_url").map(str::to_owned);
 		done.finish()
 	})
 }
@@ -288,7 +289,8 @@ fn percent_decode(text: &str) -> String {
 			index += 1;
 		}
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

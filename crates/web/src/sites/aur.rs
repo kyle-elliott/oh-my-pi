@@ -1,7 +1,7 @@
 //! AUR (`aur.archlinux.org/packages/<name>`): package metadata, dependencies
 //! and install instructions from the AUR RPC API in one request.
 
-use std::{fmt::Write, sync::LazyLock};
+use std::{borrow::Cow, fmt::Write, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -71,9 +71,9 @@ fn markdown(package: &Value) -> String {
 		md,
 		"**Last Updated:** {} · **First Submitted:** {}",
 		u64_of(package, "LastModified")
-			.map_or_else(|| "unknown".to_owned(), |date| unix_date(date as i64)),
+			.map_or(Cow::Borrowed("unknown"), |date| Cow::Owned(unix_date(date as i64))),
 		u64_of(package, "FirstSubmitted")
-			.map_or_else(|| "unknown".to_owned(), |date| unix_date(date as i64))
+			.map_or(Cow::Borrowed("unknown"), |date| Cow::Owned(unix_date(date as i64)))
 	);
 
 	let licenses = strs_of(package, "License");
@@ -145,7 +145,8 @@ fn decode_segment(text: &str) -> String {
 			i += 1;
 		}
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 #[cfg(test)]

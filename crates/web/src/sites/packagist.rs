@@ -1,7 +1,7 @@
 //! Packagist (`packagist.org/packages/<vendor>/<name>`): package metadata and
 //! the latest stable version from the Packagist JSON API.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -54,7 +54,7 @@ fn markdown(pkg: &Value) -> String {
 		let _ = write!(md, "{description}\n\n");
 	}
 
-	let _ = write!(md, "**Latest:** {}", if key.is_empty() { "unknown" } else { &key });
+	let _ = write!(md, "**Latest:** {}", if key.is_empty() { "unknown" } else { key });
 	if let Some(license) = latest
 		.map(|version| strs_of(version, "license"))
 		.filter(|list| !list.is_empty())
@@ -80,7 +80,7 @@ fn markdown(pkg: &Value) -> String {
 	md.push('\n');
 
 	if let Some(version) = latest {
-		let authors: Vec<String> = arr_of(version, "authors").iter().map(author_line).collect();
+		let authors: Vec<Cow<'_, str>> = arr_of(version, "authors").iter().map(author_line).collect();
 		if !authors.is_empty() {
 			let _ = writeln!(md, "**Authors:** {}", authors.join(", "));
 		}
@@ -128,9 +128,9 @@ fn markdown(pkg: &Value) -> String {
 /// The latest stable version entry, falling back to a dev branch. The returned
 /// key is the one the TS handler reported (the object key, or the `version`
 /// field for the fallback).
-fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (String, Option<&Value>) {
+fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (&str, Option<&Value>) {
 	let Some(versions) = versions else {
-		return (String::new(), None);
+		return ("", None);
 	};
 	let mut latest: Option<(&String, &Value)> = None;
 	for (key, version) in versions {
@@ -147,18 +147,16 @@ fn latest_version(versions: Option<&serde_json::Map<String, Value>>) -> (String,
 		}
 	}
 	if let Some((key, version)) = latest {
-		return (key.clone(), Some(version));
+		return (key, Some(version));
 	}
 	for key in DEV_BRANCHES {
 		if let Some(version) = versions.get(key) {
-			return (str_of(version, "version").unwrap_or_default().to_owned(), Some(version));
+			return (str_of(version, "version").unwrap_or_default(), Some(version));
 		}
 	}
 	match versions.iter().next() {
-		Some((_, version)) => {
-			(str_of(version, "version").unwrap_or_default().to_owned(), Some(version))
-		},
-		None => (String::new(), None),
+		Some((_, version)) => (str_of(version, "version").unwrap_or_default(), Some(version)),
+		None => ("", None),
 	}
 }
 
@@ -168,11 +166,11 @@ fn is_dev(key: &str) -> bool {
 }
 
 /// `name <email>` for one author entry.
-fn author_line(entry: &Value) -> String {
+fn author_line(entry: &Value) -> Cow<'_, str> {
 	let name = str_of(entry, "name").unwrap_or_default();
 	match str_of(entry, "email") {
-		Some(email) => format!("{name} <{email}>"),
-		None => name.to_owned(),
+		Some(email) => Cow::Owned(format!("{name} <{email}>")),
+		None => Cow::Borrowed(name),
 	}
 }
 
@@ -223,7 +221,8 @@ fn decode(text: &str) -> String {
 		out.push(bytes[index]);
 		index += 1;
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

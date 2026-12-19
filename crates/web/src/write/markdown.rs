@@ -613,12 +613,13 @@ impl<'a> Writer<'a> {
 			}
 			if self.inline_only == 0
 				&& next_is_pre(siblings.clone())
-				&& let Some(label) = chrome_label(self.nodes, self.dropped, el)
+				&& let Some(mut label) = chrome_label(self.nodes, self.dropped, el)
 			{
 				// A code-block toolbar: its label names the language, or (a
 				// file name) stays as a caption; its buttons never show.
 				if is_lang(&label) {
-					self.chrome_lang = Some(label.to_ascii_lowercase());
+					label.make_ascii_lowercase();
+					self.chrome_lang = Some(label);
 				} else if !label.is_empty() {
 					self.flush();
 					self.gap();
@@ -2487,8 +2488,9 @@ fn has_class(el: &Element, token: &str) -> bool {
 fn class_contains(el: &Element, needles: &[&str]) -> bool {
 	el.attr("class").is_some_and(|class| {
 		class.split_ascii_whitespace().any(|token| {
-			let token = token.to_ascii_lowercase();
-			needles.iter().any(|needle| token.contains(needle))
+			needles
+				.iter()
+				.any(|needle| crate::contains_ignore_ascii_case(token, needle))
 		})
 	})
 }
@@ -2582,7 +2584,7 @@ fn is_code_like(el: &Element, nodes: &[Node]) -> bool {
 pub(super) fn is_gutter(el: &Element) -> bool {
 	el.attr("class").is_some_and(|class| {
 		class.split_ascii_whitespace().any(|token| {
-			let token = token.to_ascii_lowercase();
+			let token = token.as_bytes();
 			[
 				"line-number",
 				"linenumber",
@@ -2596,10 +2598,11 @@ pub(super) fn is_gutter(el: &Element) -> bool {
 			]
 			.iter()
 			.any(|name| {
-				token == *name
-					|| token
-						.strip_suffix(name)
-						.is_some_and(|rest| rest.ends_with(['-', '_']))
+				let name = name.as_bytes();
+				token.eq_ignore_ascii_case(name)
+					|| token.len() > name.len()
+						&& token[token.len() - name.len()..].eq_ignore_ascii_case(name)
+						&& matches!(token[token.len() - name.len() - 1], b'-' | b'_')
 			})
 		})
 	})
@@ -2767,42 +2770,50 @@ pub(super) fn admonition_kind(el: &Element) -> Option<&'static str> {
 /// Whether alt text describes nothing: a generic word, a file name, a
 /// separator bar or bare punctuation.
 fn is_decorative_alt(alt: &str) -> bool {
-	let lower = alt.to_lowercase();
-	if matches!(
-		lower.as_str(),
-		"image"
-			| "img"
-			| "photo"
-			| "picture"
-			| "icon"
-			| "logo"
-			| "screenshot"
-			| "graphic"
-			| "thumbnail"
-			| "placeholder"
-			| "spacer"
-	) || !alt.chars().any(char::is_alphanumeric)
+	// Words compare ignoring ASCII case, which is lowercasing unless the alt
+	// holds a character lowercasing into ASCII.
+	let lower;
+	let folded = if crate::lowercases_into_ascii(alt) {
+		lower = alt.to_lowercase();
+		lower.as_str()
+	} else {
+		alt
+	};
+	let one_of =
+		|text: &str, words: &[&str]| words.iter().any(|word| text.eq_ignore_ascii_case(word));
+	if one_of(folded, &[
+		"image",
+		"img",
+		"photo",
+		"picture",
+		"icon",
+		"logo",
+		"screenshot",
+		"graphic",
+		"thumbnail",
+		"placeholder",
+		"spacer",
+	]) || !alt.chars().any(char::is_alphanumeric)
 		|| ["--", "==", "__", "**"]
 			.iter()
 			.any(|rule| alt.starts_with(rule) || alt.ends_with(rule))
-		|| lower
+		|| folded
 			.split(|ch: char| !ch.is_alphanumeric())
-			.any(|word| matches!(word, "separator" | "divider" | "spacer"))
-		|| lower
+			.any(|word| one_of(word, &["separator", "divider", "spacer"]))
+		|| folded
 			.split(|ch: char| !ch.is_alphanumeric())
 			.rfind(|word| !word.is_empty())
-			.is_some_and(|word| matches!(word, "logo" | "icon" | "avatar"))
+			.is_some_and(|word| one_of(word, &["logo", "icon", "avatar"]))
 	{
 		return true;
 	}
 	if alt.contains(char::is_whitespace) {
 		return false;
 	}
-	lower.rsplit_once('.').is_some_and(|(_, extension)| {
-		matches!(
-			extension,
-			"png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "avif" | "bmp" | "ico" | "tif" | "tiff"
-		)
+	folded.rsplit_once('.').is_some_and(|(_, extension)| {
+		one_of(extension, &[
+			"png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "bmp", "ico", "tif", "tiff",
+		])
 	}) || (alt.contains('_')
 		&& alt
 			.chars()

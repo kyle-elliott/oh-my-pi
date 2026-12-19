@@ -26,14 +26,15 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	let request =
 		Fetch::get(format!("https://cheat.sh/{}?T", segment(topic))).header("Accept", "text/plain");
 	fetch(request, move |reply, _| {
-		let content = reply.body_text()?.trim().to_owned();
+		let body = reply.body_text()?;
+		let content = body.trim();
 		if content.is_empty() {
 			return None;
 		}
 		let mut md = format!("# cheat.sh/{display}\n\n");
 		// Code examples and nested topics fence with their language; plain
 		// command cheatsheets fence without one.
-		let language = if has_code_indicators(&content) || display.contains('/') {
+		let language = if has_code_indicators(content) || display.contains('/') {
 			display
 				.split('/')
 				.next()

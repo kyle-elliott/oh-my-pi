@@ -46,17 +46,24 @@ fn extract_cik(url: &Url) -> Option<String> {
 	{
 		return Some(normalize_cik(&cik));
 	}
+	// A URL path is ASCII, so ASCII case folding is its lowercasing.
 	let path = url.path();
-	let lower = path.to_lowercase();
-	for rest in lower.split("/cik/").skip(1) {
-		let digits = leading_digits(rest);
+	let mut from = 0;
+	while let Some(found) = crate::find_ignore_ascii_case(&path[from..], "/cik/") {
+		from += found + "/cik/".len();
+		let digits = leading_digits(&path[from..]);
 		if !digits.is_empty() {
 			return Some(normalize_cik(digits));
 		}
 	}
-	if let Some(rest) = lower.split("/submissions/cik").nth(1) {
+	if let Some(found) = crate::find_ignore_ascii_case(path, "/submissions/cik") {
+		let rest = &path[found + "/submissions/cik".len()..];
 		let digits = leading_digits(rest);
-		if !digits.is_empty() && rest[digits.len()..].starts_with(".json") {
+		if !digits.is_empty()
+			&& rest.as_bytes()[digits.len()..]
+				.get(..".json".len())
+				.is_some_and(|extension| extension.eq_ignore_ascii_case(b".json"))
+		{
 			return Some(normalize_cik(digits));
 		}
 	}

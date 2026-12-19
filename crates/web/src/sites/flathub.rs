@@ -177,7 +177,8 @@ fn installs(app: &Value) -> Option<f64> {
 	let metadata = app.get("metadata")?.as_object()?;
 	metadata
 		.iter()
-		.filter(|(key, _)| key.to_lowercase().contains("install"))
+		// No non-ASCII character lowercases into a match of "install".
+		.filter(|(key, _)| crate::contains_ignore_ascii_case(key, "install"))
 		.find_map(|(_, value)| parse_number(Some(value)))
 }
 
@@ -194,7 +195,8 @@ fn permissions(app: &Value) -> Vec<String> {
 		return out;
 	};
 	for (key, value) in metadata {
-		if !key.to_lowercase().contains("permission") {
+		// No non-ASCII character lowercases into a match of "permission".
+		if !crate::contains_ignore_ascii_case(key, "permission") {
 			continue;
 		}
 		let list = string_list(Some(value));
@@ -206,13 +208,12 @@ fn permissions(app: &Value) -> Vec<String> {
 			}
 			continue;
 		}
-		let scalar = match value {
-			Value::String(text) => text.clone(),
-			Value::Number(number) => number.to_string(),
-			Value::Bool(flag) => flag.to_string(),
+		let entry = match value {
+			Value::String(text) => format!("{key}: {text}"),
+			Value::Number(number) => format!("{key}: {number}"),
+			Value::Bool(flag) => format!("{key}: {flag}"),
 			_ => continue,
 		};
-		let entry = format!("{key}: {scalar}");
 		if !out.contains(&entry) {
 			out.push(entry);
 		}
@@ -323,7 +324,7 @@ fn one_line(text: &str) -> String {
 		}
 		out.push(ch);
 	}
-	out.trim().to_owned()
+	crate::trimmed(out)
 }
 
 #[cfg(test)]

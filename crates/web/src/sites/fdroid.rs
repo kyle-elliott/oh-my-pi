@@ -30,14 +30,14 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			.accept_json(),
 		move |reply, _| {
 			let data = reply.json_value()?;
-			let display_name = localized(data.get("name")).unwrap_or_else(|| package.clone());
+			let display_name = localized(data.get("name"));
 			let summary = localized(data.get("summary"));
 			let description = localized(data.get("description"));
-			let author = author(&data).map(str::to_owned);
-			let email = author_email(&data).map(str::to_owned);
+			let author = author(&data);
+			let email = author_email(&data);
 			let features = anti_features(&data);
 
-			let mut md = format!("# {display_name}\n\n");
+			let mut md = format!("# {}\n\n", display_name.as_deref().unwrap_or(&package));
 			if let Some(summary) = &summary {
 				let _ = write!(md, "{summary}\n\n");
 			}
@@ -89,7 +89,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			}
 
 			Done::new(md, METHOD)
-				.title(display_name)
+				.title(display_name.unwrap_or(package))
 				.note("Fetched via F-Droid API")
 				.finish()
 		},

@@ -303,8 +303,8 @@ fn is_collapsed_panel(tag: &Element) -> bool {
 			.attr("aria-hidden")
 			.is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
 		&& !tag.attr("style").is_some_and(|style| {
-			let style = style.to_ascii_lowercase();
-			style.contains("display:none") || style.contains("display: none")
+			crate::contains_ignore_ascii_case(style, "display:none")
+				|| crate::contains_ignore_ascii_case(style, "display: none")
 		})
 		&& (tag
 			.attr("hidden")
@@ -567,12 +567,15 @@ fn restore_footnotes(
 			let Node::Tag(tag) = node else { return None };
 			let id = tag.attr("id")?;
 			let named = |text: &str| {
-				let text = text.to_ascii_lowercase();
-				text.contains("footnote") || text.contains("endnote")
+				crate::contains_ignore_ascii_case(text, "footnote")
+					|| crate::contains_ignore_ascii_case(text, "endnote")
 			};
 			(targets.contains(id)
 				&& (named(id)
-					|| id.to_ascii_lowercase().starts_with("fn")
+					|| id
+						.as_bytes()
+						.get(..2)
+						.is_some_and(|start| start.eq_ignore_ascii_case(b"fn"))
 					|| tag.attr("class").is_some_and(named)))
 			.then_some(index)
 		})
@@ -1289,8 +1292,8 @@ fn promo_bar(tree: &Tree, dropped: &[bool]) -> Option<usize> {
 				.split_ascii_whitespace()
 				.any(|token| token == "sticky" || token == "fixed")
 		}) || tag.attr("style").is_some_and(|style| {
-			let style: String = style.chars().filter(|ch| !ch.is_whitespace()).collect();
-			let style = style.to_ascii_lowercase();
+			let mut style: String = style.chars().filter(|ch| !ch.is_whitespace()).collect();
+			style.make_ascii_lowercase();
 			style.contains("position:sticky") || style.contains("position:fixed")
 		});
 		let inner = &nodes[tag.children.clone()];
@@ -1566,8 +1569,8 @@ fn is_off_screen(tag: &Element) -> bool {
 		let style: String = style
 			.chars()
 			.filter(|ch| !ch.is_whitespace())
-			.collect::<String>()
-			.to_ascii_lowercase();
+			.map(|ch| ch.to_ascii_lowercase())
+			.collect();
 		["translatex(-100%)", "translatey(-100%)", "translatex(100%)", "translatey(100%)"]
 			.iter()
 			.any(|offset| style.contains(offset))
@@ -2371,8 +2374,8 @@ fn inline_in_prose(tree: &Tree, tag: &Element) -> bool {
 fn names_chrome(tag: &Element) -> bool {
 	if is_heading(tag.name())
 		|| tag.attr("class").is_some_and(|class| {
-			let class = class.to_ascii_lowercase();
-			class.contains("admonition") || class.contains("callout")
+			crate::contains_ignore_ascii_case(class, "admonition")
+				|| crate::contains_ignore_ascii_case(class, "callout")
 		}) {
 		return false;
 	}

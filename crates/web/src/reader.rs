@@ -15,7 +15,7 @@
 //! candidates and its first linked document, then the browser for a JS shell,
 //! then the remote readers.
 
-use std::{collections::VecDeque, mem};
+use std::{borrow::Cow, collections::VecDeque, mem};
 
 use url::Url;
 
@@ -420,16 +420,16 @@ pub struct Reader {
 
 impl Reader {
 	/// A reader configured by `options`.
-	pub fn new(options: Options) -> Self {
+	pub fn new(mut options: Options) -> Self {
 		let agents = if options.user_agents.is_empty() {
 			agent_ladder(options.now_ms).into()
 		} else {
-			options.user_agents.clone()
+			mem::take(&mut options.user_agents)
 		};
 		let context = sites::Context {
-			credentials: options.site_credentials.clone(),
+			credentials: mem::take(&mut options.site_credentials),
 			now_ms:      options.now_ms,
-			settings:    options.site_settings.clone(),
+			settings:    mem::take(&mut options.site_settings),
 			remote:      options.remote.clone(),
 			cache:       sites::Cache::default(),
 		};
@@ -622,7 +622,7 @@ impl Reader {
 		let url = if response.url.is_empty() {
 			self.target.clone()
 		} else {
-			response.url.clone()
+			response.url
 		};
 		let status = response.status;
 
@@ -684,7 +684,7 @@ impl Reader {
 		let kind = sniff::classify(content_type_opt, &page_url, prefix);
 		let is_html = kind == Kind::Html;
 		let text = if kind == Kind::Blob {
-			String::new()
+			Cow::Borrowed("")
 		} else {
 			decode::decode(&response.body, content_type_opt, is_html)
 		};
@@ -714,7 +714,7 @@ impl Reader {
 					status,
 					url,
 					wall: blocked,
-					text,
+					text: text.into_owned(),
 					content_type,
 					truncated: response.truncated,
 				});
@@ -741,7 +741,7 @@ impl Reader {
 				status,
 				url,
 				wall: blocked,
-				text,
+				text: text.into_owned(),
 				content_type,
 				truncated: response.truncated,
 			});
@@ -809,7 +809,7 @@ impl Reader {
 		}
 		if self.options.raw {
 			return done(Page {
-				content: text,
+				content: text.into_owned(),
 				format: "raw",
 				content_type: mime,
 				title: None,
@@ -835,12 +835,12 @@ impl Reader {
 			});
 		}
 		let passthrough =
-			|content: String, format: &'static str, strategy: &str, notes: Vec<String>| Page {
+			move |content: String, format: &'static str, strategy: &str, notes: Vec<String>| Page {
 				content,
 				format,
-				content_type: mime.clone(),
+				content_type: mime,
 				title: None,
-				url: url.clone(),
+				url,
 				strategy: strategy.to_owned(),
 				verdict: Verdict::Ok.as_str().to_owned(),
 				status,
@@ -976,7 +976,7 @@ impl Reader {
 		let url = if response.url.is_empty() {
 			probe.url().to_string()
 		} else {
-			response.url.clone()
+			response.url
 		};
 		let content_type = header(&response.headers, "content-type").unwrap_or_default();
 		let content_type_opt = (!content_type.is_empty()).then_some(content_type);
@@ -1069,6 +1069,9 @@ impl Reader {
 		let shell =
 			matches!(html.rendered.verdict, Verdict::JsShell) && html.rendered.strategy != "embedded";
 		let browse = shell && self.options.browser && !self.browsed;
+		if !browse && !nothing {
+			return Step::Done(self.html_output(html));
+		}
 		let url = html.url.clone();
 		let output = self.html_output(html);
 		let remote = nothing.then(|| "The page rendered no usable content".to_owned());
@@ -1145,19 +1148,19 @@ impl Reader {
 
 	fn on_browse(&mut self, response: Response, fallback: Output, remote: Option<String>) -> Step {
 		if response.status == 0 {
-			let error = response.error.unwrap_or_else(|| "no response".to_owned());
+			let error = response.error.as_deref().unwrap_or("no response");
 			return self.after_browse(
 				fallback,
 				format!("The headless browser failed: {error}"),
 				remote,
 			);
 		}
-		let url = if response.url.is_empty() {
-			self.target.clone()
+		let url: &str = if response.url.is_empty() {
+			&self.target
 		} else {
-			response.url.clone()
+			&response.url
 		};
-		let Ok(page_url) = Url::parse(&url) else {
+		let Ok(page_url) = Url::parse(url) else {
 			return self.after_browse(
 				fallback,
 				"The headless browser returned an invalid URL".to_owned(),
@@ -1435,14 +1438,12 @@ const fn done(page: Page) -> Step {
 /// True when `to` is another page than `from`, not the same one under another
 /// scheme, `www.` host, trailing slash, query or fragment.
 fn moved(from: &Url, to: &Url) -> bool {
-	let host = |url: &Url| {
+	fn host(url: &Url) -> &str {
 		let host = url.host_str().unwrap_or_default();
-		host
-			.strip_prefix("www.")
-			.unwrap_or(host)
-			.to_ascii_lowercase()
-	};
-	host(from) != host(to) || from.path().trim_end_matches('/') != to.path().trim_end_matches('/')
+		host.strip_prefix("www.").unwrap_or(host)
+	}
+	!host(from).eq_ignore_ascii_case(host(to))
+		|| from.path().trim_end_matches('/') != to.path().trim_end_matches('/')
 }
 
 /// Cheap check before parsing a raw body for a meta refresh.

@@ -42,10 +42,10 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		move |reply, _| {
 			let data = reply.json_value()?;
 			let krate = data.get("crate")?;
-			let max_version = str_of(krate, "max_version")?.to_owned();
+			let max_version = str_of(krate, "max_version")?;
 			let mut md = summary(&name, krate, arr_of(&data, "versions"));
 			let readme =
-				format!("https://docs.rs/crate/{name}/{}/source/README.md", segment(&max_version));
+				format!("https://docs.rs/crate/{name}/{}/source/README.md", segment(max_version));
 			fetch(Fetch::get(readme), move |reply, _| {
 				if let Some(text) = reply.body_text()
 					&& text.chars().nth(MIN_README_CHARS).is_some()

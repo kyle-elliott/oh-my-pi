@@ -396,12 +396,16 @@ pub fn pretty_json(text: &str) -> Option<String> {
 
 /// Lowercased extension of a file name (`.tar.gz` kept whole), or empty.
 fn extname(name: &str) -> String {
-	let base = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
-	if base.ends_with(".tar.gz") {
+	let base = name.rsplit('/').next().unwrap_or(name);
+	let tar_gz = base
+		.len()
+		.checked_sub(".tar.gz".len())
+		.is_some_and(|start| base.as_bytes()[start..].eq_ignore_ascii_case(b".tar.gz"));
+	if tar_gz {
 		return ".tar.gz".to_owned();
 	}
 	match base.rfind('.') {
-		Some(dot) if dot > 0 => base[dot..].to_owned(),
+		Some(dot) if dot > 0 => base[dot..].to_ascii_lowercase(),
 		_ => String::new(),
 	}
 }
@@ -409,19 +413,18 @@ fn extname(name: &str) -> String {
 /// File extension of a payload: the `Content-Disposition` filename when it has
 /// one, else the URL path.
 pub fn extension_hint(url: &Url, content_disposition: Option<&str>) -> String {
-	if let Some(disposition) = content_disposition {
-		let lower = disposition.to_ascii_lowercase();
-		if let Some(at) = lower.find("filename") {
-			let rest = disposition[at + "filename".len()..]
-				.trim_start_matches('*')
-				.trim_start();
-			if let Some(value) = rest.strip_prefix('=') {
-				let value = value.trim_start().trim_start_matches(['"', '\'']);
-				let end = value.find(['"', '\'', ';', '\n']).unwrap_or(value.len());
-				let ext = extname(&value[..end]);
-				if !ext.is_empty() {
-					return ext;
-				}
+	if let Some(disposition) = content_disposition
+		&& let Some(at) = crate::find_ignore_ascii_case(disposition, "filename")
+	{
+		let rest = disposition[at + "filename".len()..]
+			.trim_start_matches('*')
+			.trim_start();
+		if let Some(value) = rest.strip_prefix('=') {
+			let value = value.trim_start().trim_start_matches(['"', '\'']);
+			let end = value.find(['"', '\'', ';', '\n']).unwrap_or(value.len());
+			let ext = extname(&value[..end]);
+			if !ext.is_empty() {
+				return ext;
 			}
 		}
 	}
@@ -480,12 +483,11 @@ pub fn is_soft_404(markdown: &str) -> bool {
 		.find(|l| l.starts_with('#'))
 		.map(|l| l.trim_start_matches('#').trim());
 	[title, heading].into_iter().flatten().any(|text| {
-		let lower = text.to_ascii_lowercase();
-		lower.starts_with("404")
-			|| lower == "not found"
-			|| lower.contains("page not found")
-			|| lower.contains("page does not exist")
-			|| lower.contains("page doesn't exist")
+		text.starts_with("404")
+			|| text.eq_ignore_ascii_case("not found")
+			|| crate::contains_ignore_ascii_case(text, "page not found")
+			|| crate::contains_ignore_ascii_case(text, "page does not exist")
+			|| crate::contains_ignore_ascii_case(text, "page doesn't exist")
 	})
 }
 

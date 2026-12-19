@@ -29,9 +29,8 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	let path = url
 		.path()
 		.strip_prefix('/')
-		.filter(|path| !path.is_empty())?
-		.to_owned();
-	let (module, version) = split_version(&path);
+		.filter(|path| !path.is_empty())?;
+	let (module, version) = split_version(path);
 	// Standard-library packages (`net/http`, `fmt`: no dot in the first path
 	// element) belong to module `std`, which the module proxy does not serve.
 	let standard_library = !module.split('/').next().unwrap_or_default().contains('.');
@@ -111,9 +110,9 @@ fn read_page(
 	let module = actual_module(&nodes, module, standard_library);
 	let version = named_version(&nodes, version, info.is_some());
 	let license = license(&nodes);
-	let import_path = import_path(&nodes, &module);
+	let import_path = import_path(&nodes, module);
 
-	let mut sections = header(&import_path, &module, &version, &license);
+	let mut sections = header(&import_path, module, &version, &license);
 	synopsis(&nodes, &mut sections);
 	documentation(&nodes, &mut sections);
 	index(&nodes, &mut sections, &mut notes);
@@ -122,9 +121,9 @@ fn read_page(
 }
 
 /// The module the breadcrumb names, which is where a subpackage belongs.
-fn actual_module(nodes: &[Node], module: &str, standard_library: bool) -> String {
+fn actual_module<'a>(nodes: &'a [Node], module: &'a str, standard_library: bool) -> &'a str {
 	if standard_library {
-		return module.to_owned();
+		return module;
 	}
 	find_tag(nodes, 0..nodes.len(), |element| has_class(element, "go-Breadcrumb"))
 		.and_then(|(_, breadcrumb)| {
@@ -136,17 +135,13 @@ fn actual_module(nodes: &[Node], module: &str, standard_library: bool) -> String
 			})
 		})
 		.and_then(|(_, link)| link.attr("href"))
-		.map_or_else(
-			|| module.to_owned(),
-			|href| {
-				href
-					.trim_start_matches('/')
-					.split('@')
-					.next()
-					.unwrap_or_default()
-					.to_owned()
-			},
-		)
+		.map_or(module, |href| {
+			href
+				.trim_start_matches('/')
+				.split('@')
+				.next()
+				.unwrap_or_default()
+		})
 }
 
 /// The page's version chip (`go1.x` for a standard-library package) when the
@@ -156,8 +151,7 @@ fn named_version(nodes: &[Node], version: &str, known: bool) -> String {
 		return version.to_owned();
 	}
 	find_tag(nodes, 0..nodes.len(), |element| has_class(element, "go-Chip"))
-		.map(|(_, chip)| text_of(nodes, chip.children.clone()))
-		.map(|text| text.trim().to_owned())
+		.map(|(_, chip)| crate::trimmed(text_of(nodes, chip.children.clone())))
 		.filter(|text| text.starts_with('v') || text.starts_with("go"))
 		.unwrap_or_else(|| version.to_owned())
 }
@@ -166,7 +160,7 @@ fn license(nodes: &[Node]) -> String {
 	find_tag(nodes, 0..nodes.len(), |element| {
 		element.attr("data-test-id") == Some("UnitHeader-license")
 	})
-	.map(|(_, element)| text_of(nodes, element.children.clone()).trim().to_owned())
+	.map(|(_, element)| crate::trimmed(text_of(nodes, element.children.clone())))
 	.filter(|license| !license.is_empty())
 	.unwrap_or_else(|| "Unknown".to_owned())
 }
@@ -225,7 +219,7 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 		find_tag(nodes, section.children.clone(), |element| has_class(element, "go-Message"))
 	{
 		let overview = html_to_markdown(&inner_html(nodes, message.children.clone()), None);
-		sections.push(overview.trim().to_owned());
+		sections.push(crate::trimmed(overview));
 		sections.push(String::new());
 	}
 
@@ -234,7 +228,7 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 	}) else {
 		return;
 	};
-	let mut parts = Vec::new();
+	let mut paragraphs = String::new();
 	for (_, paragraph) in find_all(nodes, content.children.clone(), |element| element.name() == "p")
 		.into_iter()
 		.take(PARAGRAPHS)
@@ -242,11 +236,14 @@ fn documentation(nodes: &[Node], sections: &mut Vec<String>) {
 		let text = html_to_markdown(&inner_html(nodes, paragraph.children.clone()), None);
 		let text = text.trim();
 		if !text.is_empty() {
-			parts.push(text.to_owned());
+			if !paragraphs.is_empty() {
+				paragraphs.push_str("\n\n");
+			}
+			paragraphs.push_str(text);
 		}
 	}
-	if !parts.is_empty() {
-		sections.push(parts.join("\n\n"));
+	if !paragraphs.is_empty() {
+		sections.push(paragraphs);
 		sections.push(String::new());
 	}
 }

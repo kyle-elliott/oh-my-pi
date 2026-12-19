@@ -256,7 +256,7 @@ pub fn faq(facts: &Facts) -> Vec<(String, String)> {
 }
 
 /// Markdown for FAQ entries, questions as headings at `level`.
-pub fn faq_markdown(entries: &[(String, String)], level: usize) -> String {
+pub fn faq_markdown<Q: AsRef<str>, A: AsRef<str>>(entries: &[(Q, A)], level: usize) -> String {
 	let mut out = String::new();
 	for (question, answer) in entries {
 		if !out.is_empty() {
@@ -264,9 +264,9 @@ pub fn faq_markdown(entries: &[(String, String)], level: usize) -> String {
 		}
 		out.push_str(&"#".repeat(level));
 		out.push(' ');
-		out.push_str(question);
+		out.push_str(question.as_ref());
 		out.push_str("\n\n");
-		out.push_str(answer);
+		out.push_str(answer.as_ref());
 	}
 	out
 }

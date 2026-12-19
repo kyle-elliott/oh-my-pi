@@ -47,20 +47,21 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 
 /// Resolve registration pages in order, fetching those whose items are remote.
 fn walk(
-	pages: Vec<Value>,
+	mut pages: Vec<Value>,
 	mut slots: Vec<Option<Vec<Value>>>,
 	requested: Option<String>,
 	package: String,
 ) -> Option<Action> {
-	let Some(page) = pages.first().cloned() else {
+	if pages.is_empty() {
 		return finish(slots, requested, package);
-	};
-	let rest = pages[1..].to_vec();
+	}
+	let mut page = pages.remove(0);
+	let rest = pages;
 	if let Some(items) = entries(&page) {
 		slots.push(Some(items));
 		return walk(rest, slots, requested, package);
 	}
-	if let Some(id) = str_of(&page, "@id").map(str::to_owned) {
+	if let Some(Value::String(id)) = page.get_mut("@id").map(Value::take) {
 		fetch(Fetch::get(id).accept_json(), move |reply, _| {
 			slots.push(reply.json_value().as_ref().and_then(entries));
 			walk(rest, slots, requested, package)
@@ -210,7 +211,8 @@ fn percent_decode(text: &str) -> String {
 			index += 1;
 		}
 	}
-	String::from_utf8_lossy(&out).into_owned()
+	String::from_utf8(out)
+		.unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
 }
 
 const fn hex(byte: u8) -> Option<u8> {

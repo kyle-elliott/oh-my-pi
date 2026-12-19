@@ -25,13 +25,10 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		return None;
 	}
 	let name = segments.next().filter(|name| !name.is_empty())?.to_owned();
-	let version = segments
-		.next()
-		.filter(|version| !version.is_empty())
-		.map(str::to_owned);
+	let version = segments.next().filter(|version| !version.is_empty());
 
 	let filter = format!("Id%20eq%20'{}'", segment(&name));
-	let query = match &version {
+	let query = match version {
 		Some(version) => format!("$filter={filter}%20and%20Version%20eq%20'{}'", segment(version)),
 		None => format!("$filter={filter}&$orderby=Version%20desc&$top=1"),
 	};
@@ -43,8 +40,9 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			return None;
 		}
 		let package = json_package(&reply).or_else(|| xml_package(&reply))?;
-		let title = package.title.clone().unwrap_or_else(|| package.id.clone());
-		Done::new(markdown(&package, &name), METHOD)
+		let md = markdown(&package, &name);
+		let title = package.title.unwrap_or(package.id);
+		Done::new(md, METHOD)
 			.title(title)
 			.note("Fetched via Chocolatey NuGet API")
 			.finish()
@@ -119,19 +117,17 @@ fn xml_package(reply: &Fetched) -> Option<Package> {
 /// First `<d:field ...>value</d:field>` of an `OData` Atom reply
 /// (case-insensitive).
 fn xml_field(xml: &str, field: &str) -> Option<String> {
-	let lower = xml.to_ascii_lowercase();
-	let field = field.to_ascii_lowercase();
 	let open = format!("<d:{field}");
 	let close = format!("</d:{field}>");
 	let mut search = 0;
-	while let Some(offset) = lower[search..].find(&open) {
+	while let Some(offset) = crate::find_ignore_ascii_case(&xml[search..], &open) {
 		let after_open = search + offset + open.len();
 		search = after_open;
-		let Some(tag_end) = lower[after_open..].find('>') else {
+		let Some(tag_end) = xml[after_open..].find('>') else {
 			continue;
 		};
 		let start = after_open + tag_end + 1;
-		let Some(end) = lower[start..].find(&close) else {
+		let Some(end) = crate::find_ignore_ascii_case(&xml[start..], &close) else {
 			continue;
 		};
 		if let Some(value) = xml

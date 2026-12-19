@@ -98,7 +98,7 @@ fn abstract_text(nodes: &[Node]) -> String {
 		.find(|(_, element)| text_of(nodes, element.children.clone()).contains("Abstract"))
 		.and_then(|(index, _)| parent_of(nodes, index))
 		.and_then(|parent| find_tag(nodes, parent.children.clone(), |element| element.name() == "p"))
-		.map(|(_, element)| text_of(nodes, element.children.clone()).trim().to_owned())
+		.map(|(_, element)| crate::trimmed(text_of(nodes, element.children.clone())))
 		.filter(|text| !text.is_empty())
 		.or_else(|| meta_content(nodes, "description"))
 		.unwrap_or_else(|| "No abstract available.".to_owned())

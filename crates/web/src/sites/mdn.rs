@@ -29,7 +29,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 
 		let mut parts = vec![format!("# {title}")];
 		if let Some(summary) = str_of(doc, "summary") {
-			parts.push(html_to_markdown(summary, None).trim().to_owned());
+			parts.push(crate::trimmed(html_to_markdown(summary, None)));
 		}
 		let body = arr_of(doc, "body");
 		if !body.is_empty() {
@@ -72,7 +72,7 @@ fn body_markdown(sections: &[Value]) -> String {
 				for item in arr_of(value, "items") {
 					parts.push(format!("**{}**", str_of(item, "term").unwrap_or_default()));
 					let description = str_of(item, "description").unwrap_or_default();
-					parts.push(html_to_markdown(description, None).trim().to_owned());
+					parts.push(crate::trimmed(html_to_markdown(description, None)));
 				}
 			},
 			"table" => table(value, &mut parts),
@@ -86,7 +86,7 @@ fn prose(value: &Value, parts: &mut Vec<String>) {
 	let Some(content) = str_of(value, "content") else {
 		return;
 	};
-	let markdown = html_to_markdown(content, None).trim().to_owned();
+	let markdown = crate::trimmed(html_to_markdown(content, None));
 	match str_of(value, "title") {
 		Some(title) => {
 			let level = if value.get("isH3").and_then(Value::as_bool).unwrap_or(false) {
@@ -107,11 +107,7 @@ fn table(value: &Value, parts: &mut Vec<String>) {
 		row.as_array().map_or_else(Vec::new, |cells| {
 			cells
 				.iter()
-				.map(|cell| {
-					html_to_markdown(cell.as_str().unwrap_or_default(), None)
-						.trim()
-						.to_owned()
-				})
+				.map(|cell| crate::trimmed(html_to_markdown(cell.as_str().unwrap_or_default(), None)))
 				.collect()
 		})
 	};

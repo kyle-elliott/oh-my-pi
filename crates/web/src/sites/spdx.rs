@@ -1,7 +1,7 @@
 //! SPDX (`spdx.org/licenses/<id>`). The license list's JSON carries the
 //! metadata, cross references and full license text in one request.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -53,8 +53,10 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			}
 		}
 		let text = str_of(&license, "licenseText")
-			.map(str::to_owned)
-			.or_else(|| str_of(&license, "licenseTextHtml").map(|html| html_to_markdown(html, None)));
+			.map(Cow::Borrowed)
+			.or_else(|| {
+				str_of(&license, "licenseTextHtml").map(|html| Cow::Owned(html_to_markdown(html, None)))
+			});
 		if let Some(text) = text {
 			let _ = write!(md, "\n## License Text\n\n```\n{text}\n```\n");
 		}
