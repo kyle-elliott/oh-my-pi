@@ -1741,17 +1741,19 @@ fn xsymlinks(
 			}
 			continue;
 		}
-		let mut path = xbuf.clone();
-		path.push(b'/');
-		path.extend_from_slice(comp);
-		let Ok(link) =
-			q.bytes(crate::bash::vm::fsprobe::FsReq::ReadLink { path: path.clone().into() })?
+		let dir = xbuf.len();
+		xbuf.push(b'/');
+		xbuf.extend_from_slice(comp);
+		let Ok(link) = q.bytes(crate::bash::vm::fsprobe::FsReq::ReadLink {
+			path: BString::from(xbuf.as_slice()),
+		})?
 		else {
-			*xbuf = path;
 			continue;
 		};
+		xbuf.truncate(dir);
 		if link.first() == Some(&b'/') {
-			*xbuf = link.to_vec();
+			xbuf.clear();
+			xbuf.extend_from_slice(link);
 		} else {
 			xbuf.push(b'/');
 			xbuf.extend_from_slice(link);
