@@ -180,6 +180,18 @@ impl PStr {
 		}
 		Cow::Owned(s)
 	}
+
+	/// Render as [`Self::to_string_lossy`] does, reusing the buffer when it already holds valid UTF-8.
+	pub fn into_string_lossy(self) -> String {
+		if self.utf8 || self.bytes.is_ascii() {
+			match String::from_utf8(self.bytes) {
+				Ok(s) => s,
+				Err(e) => Self::new(e.into_bytes(), self.utf8).to_string_lossy().into_owned(),
+			}
+		} else {
+			self.to_string_lossy().into_owned()
+		}
+	}
 }
 
 // On ASCII platforms Perl extends UTF-8's leading-one scheme through 0xfe;

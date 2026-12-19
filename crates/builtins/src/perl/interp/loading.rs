@@ -69,7 +69,7 @@ impl Interp<'_> {
 			if direct { return Err(self.die_msg(format!("Can't locate {name}"))); }
 			let hint = module.filter(|v| v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_')))
 				.map_or_else(String::new, |module| format!(" (you may need to install the {module} module)"));
-			let dirs: Vec<_> = self.av("main::INC").elems().iter().map(|v| v.get().to_pstr().to_string_lossy().into_owned()).collect();
+			let dirs: Vec<_> = self.av("main::INC").elems().iter().map(|v| v.get().to_pstr().into_string_lossy()).collect();
 			return Err(self.die_msg(format!("Can't locate {name} in @INC{hint} (@INC contains: {})", dirs.join(" "))));
 		};
 		inc.entries_mut().entry(key.clone()).or_insert_with(|| new_sv(source.inc_value));
