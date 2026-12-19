@@ -56,7 +56,7 @@ fn stage_update(read: &FileRead, text: String) -> Result<StagedFile, EditError> 
 	let output = update_diff(read, &text, false);
 	let mut file = staged_file(read, FileOp::Update);
 	file.persisted = Some(read.persist(&text)?);
-	file.after = text;
+	file.after = Some(text);
 	file.diff = output.diff;
 	file.first_changed_line = output.first_changed_line;
 	Ok(file)
@@ -241,8 +241,9 @@ impl ModeEngine for SloppyEngine {
 					file
 				},
 				Applied::Unchanged(error) => {
+					// `staged_file` set `before` to the read text, which is also
+					// the unchanged `after`.
 					let mut file = staged_file(&read, FileOp::Noop);
-					file.after.clone_from(&read.text);
 					let message = error.to_string();
 					file
 						.after_preview

@@ -1117,7 +1117,7 @@ fn stage_section(
 	item.move_to = move_to;
 	item.before_raw = Some(read.raw.clone());
 	item.before.clone_from(&read.text);
-	item.after = apply.text;
+	item.after = Some(apply.text);
 	item.persisted = persisted;
 	item.diff = diff.diff;
 	item.first_changed_line = apply.first_changed_line.or(diff.first_changed_line);

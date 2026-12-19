@@ -228,7 +228,7 @@ impl ModeEngine for ReplaceEngine {
 		let mut staged = StagedFile::new(display, read.resolved.location.clone(), FileOp::Update);
 		staged.before_raw = Some(read.raw.clone());
 		staged.before.clone_from(&read.text);
-		staged.after = after;
+		staged.after = Some(after);
 		staged.persisted = Some(persisted);
 		staged.diff = output.diff;
 		staged.first_changed_line = output.first_changed_line;

@@ -395,7 +395,7 @@ impl Session {
 				FileOp::Delete => self.store.invalidate(&canonical),
 				FileOp::Noop => {
 					if file.record_snapshot {
-						tag = Some(self.store.record(&canonical, &file.after, None));
+						tag = Some(self.store.record(&canonical, file.after_text(), None));
 					}
 				},
 				FileOp::Create | FileOp::Update => {
@@ -408,7 +408,7 @@ impl Session {
 					}
 					if file.record_snapshot {
 						let recorded = recorded_view(&file, &response.written);
-						if recorded != file.after {
+						if recorded != file.after_text() {
 							// The host reformatted the write (LSP format-on-write,
 							// editor format-on-save): render the result from what
 							// landed so the rows match the tag minted below.
@@ -424,13 +424,15 @@ impl Session {
 							file.diff = diff.diff;
 							file.preview_diff = None;
 							file.first_changed_line = diff.first_changed_line;
-							file.after = recorded;
+							file.after = Some(recorded);
 						}
 						let key = dest_canonical.unwrap_or_else(|| canonical.clone());
 						tag = Some(if track_provenance {
-							self.store.record_edit(&key, &file.before, &file.after)
+							self
+								.store
+								.record_edit(&key, &file.before, file.after_text())
 						} else {
-							self.store.record(&key, &file.after, None)
+							self.store.record(&key, file.after_text(), None)
 						});
 						if track_provenance {
 							provenance = Some(key);
@@ -448,7 +450,7 @@ impl Session {
 				.as_ref()
 				.map_or(file.display.as_str(), |m| m.display.as_str());
 			let response_tag = match file.header {
-				HeaderKind::HashlineTag => Some(tag.unwrap_or_else(|| file_hash(&file.after))),
+				HeaderKind::HashlineTag => Some(tag.unwrap_or_else(|| file_hash(file.after_text()))),
 				HeaderKind::Path => None,
 			};
 			let header = response_tag
@@ -460,14 +462,14 @@ impl Session {
 				if !seen_lines.is_empty() {
 					self
 						.store
-						.record_seen_lines_for_content(&key, &file.after, seen_lines);
+						.record_seen_lines_for_content(&key, file.after_text(), seen_lines);
 				}
 			}
 			let parse_regressed = file.op != FileOp::Delete
 				&& file.op != FileOp::Noop
 				&& file.existed
 				&& source_parses(&file.before, &file.display)
-				&& !source_parses(&file.after, &file.display);
+				&& !source_parses(file.after_text(), &file.display);
 
 			let old_text = if file.op == FileOp::Create {
 				None
@@ -515,11 +517,11 @@ impl Session {
 /// notebook falls back to `after`).
 fn recorded_view(file: &StagedFile, written: &str) -> String {
 	if file.persisted.as_deref() == Some(written) {
-		return file.after.clone();
+		return file.after_text().to_owned();
 	}
 	if file.location.is_notebook() {
 		return notebook::notebook_to_editable_text(written, &file.display).map_or_else(
-			|_| file.after.clone(),
+			|_| file.after_text().to_owned(),
 			|text| {
 				if let Cow::Owned(lf) = normalize_to_lf(&text) {
 					lf

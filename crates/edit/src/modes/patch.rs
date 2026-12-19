@@ -1511,7 +1511,7 @@ fn stage_from_parts(
 	staged.existed = read.is_some();
 	staged.before_raw = read.as_ref().map(|value| value.raw.clone());
 	staged.before = before;
-	staged.after = after.unwrap_or_else(|| staged.before.clone());
+	staged.after = after;
 	staged.persisted = persisted;
 	staged.diff = unified.diff;
 	staged.preview_diff = Some(preview.diff);

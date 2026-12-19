@@ -236,13 +236,13 @@ async fn after_preview_matches_application_and_supports_inline_payloads() {
 	let staged = engine
 		.stage(&args, &mut files, &workspace.store)
 		.expect("stage insertion");
-	assert_eq!(staged[0].after, "anchor\nfirst\nsecond\nnext\n");
+	assert_eq!(staged[0].after_text(), "anchor\nfirst\nsecond\nnext\n");
 	assert_eq!(preview[0].diff.as_deref(), Some(staged[0].diff.as_str()));
 	workspace
 		.apply_json(&json!({ "input": args.input }), &DiskWriter::default())
 		.await
 		.expect("apply insertion");
-	assert_eq!(workspace.read("a.txt").unwrap(), staged[0].after);
+	assert_eq!(workspace.read("a.txt").unwrap(), staged[0].after_text());
 }
 
 #[tokio::test]
