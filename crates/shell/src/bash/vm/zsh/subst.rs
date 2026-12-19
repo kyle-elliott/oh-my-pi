@@ -3552,7 +3552,8 @@ fn finish(
 		} else {
 			count_len(&seps, &ps.val, p.spsep.as_deref(), p.getlen)
 		};
-		ps.val = len.to_string().into_bytes();
+		ps.val.clear();
+		let _ = std::io::Write::write_fmt(&mut ps.val, format_args!("{len}"));
 		ps.isarr = 0;
 		p.ms_flags = 0;
 	}
