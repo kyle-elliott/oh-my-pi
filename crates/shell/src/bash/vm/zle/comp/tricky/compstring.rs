@@ -616,7 +616,7 @@ pub fn get_comp_string_in(
 			if varq {
 				tt = words.get(ix(i64::from(t.clwpos))).cloned().flatten();
 			}
-			let ttv = tt.clone().unwrap_or_default();
+			let mut ttv = tt.clone().unwrap_or_default();
 			let mut si = ident_end(&ttv, 0, false);
 			let name = &ttv[..si];
 			t.varname = Some(BString::from(name));
@@ -634,7 +634,8 @@ pub fn get_comp_string_in(
 				if i64::from(zlemetacs_qsub) > i64::from(wb) + si as i64 {
 					si += 1;
 					wb += si as i32;
-					s = Some(ttv[si.min(ttv.len())..].to_vec());
+					ttv.drain(..si.min(ttv.len()));
+					s = Some(ttv);
 					inwhat = IN_ENV;
 				} else {
 					let mut p = si;
