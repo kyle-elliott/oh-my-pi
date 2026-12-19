@@ -483,12 +483,11 @@ pub fn is_soft_404(markdown: &str) -> bool {
 		.find(|l| l.starts_with('#'))
 		.map(|l| l.trim_start_matches('#').trim());
 	[title, heading].into_iter().flatten().any(|text| {
-		let lower = text.to_ascii_lowercase();
-		lower.starts_with("404")
-			|| lower == "not found"
-			|| lower.contains("page not found")
-			|| lower.contains("page does not exist")
-			|| lower.contains("page doesn't exist")
+		text.starts_with("404")
+			|| text.eq_ignore_ascii_case("not found")
+			|| crate::contains_ignore_ascii_case(text, "page not found")
+			|| crate::contains_ignore_ascii_case(text, "page does not exist")
+			|| crate::contains_ignore_ascii_case(text, "page doesn't exist")
 	})
 }
 
