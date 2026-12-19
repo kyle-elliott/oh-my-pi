@@ -650,11 +650,12 @@ fn has_dot_dot(name: &[u8]) -> bool {
 /// The components of `name` left after `--strip-components`, `None` when
 /// nothing is left.
 fn strip_components(name: &[u8], strip: usize) -> Option<Vec<&[u8]>> {
-	let parts: Vec<&[u8]> = name.split(|&b| b == b'/').filter(|part| !part.is_empty()).collect();
+	let mut parts: Vec<&[u8]> = name.split(|&b| b == b'/').filter(|part| !part.is_empty()).collect();
 	if strip > 0 && parts.len() <= strip {
 		return None;
 	}
-	Some(parts[strip.min(parts.len())..].to_vec())
+	parts.drain(..strip.min(parts.len()));
+	Some(parts)
 }
 
 /// GNU `fnmatch` without `FNM_PATHNAME`/`FNM_PERIOD`: `*` and `?` match `/`,
