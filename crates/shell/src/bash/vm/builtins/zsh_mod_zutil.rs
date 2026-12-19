@@ -103,7 +103,8 @@ fn setaparam(
 
 /// zsh `setiparam`: an integer parameter when new.
 fn setiparam(ex: &mut Expander<'_, '_>, name: &[u8], val: i64) -> X<()> {
-	params::setnparam(ex, name, Number::Int(val), val.to_string().as_bytes(), 0)?;
+	let mut buf = std::fmt::NumBuffer::new();
+	params::setnparam(ex, name, Number::Int(val), val.format_into(&mut buf).as_bytes(), 0)?;
 	Ok(())
 }
 
