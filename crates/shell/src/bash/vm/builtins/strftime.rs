@@ -190,7 +190,8 @@ struct Field {
 impl Field {
 	fn num(self, out: &mut Vec<u8>, v: i64, digits: usize, default: Pad) {
 		let pad = self.pad.unwrap_or(default);
-		let text = v.unsigned_abs().to_string();
+		let mut buf = std::fmt::NumBuffer::new();
+		let text = v.unsigned_abs().format_into(&mut buf);
 		let sign = if v < 0 { "-" } else { "" };
 		let width = self.width.unwrap_or(digits);
 		let fill = width.saturating_sub(text.len() + sign.len());
