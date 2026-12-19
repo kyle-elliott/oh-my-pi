@@ -3,7 +3,7 @@
 //! and the editor operations shell code may ask for (`-M`, `-U`, `-K`,
 //! `-R`, `-I`, `-f`, `-F`, `-T`).
 
-use std::sync::Arc;
+use std::{io::Write as _, sync::Arc};
 
 use bstr::{BString, ByteSlice};
 
@@ -88,7 +88,8 @@ fn active(ctx: &Ctx<'_, '_>) -> bool {
 /// `name` for a message (zsh `%s` of `zwarnnam`: `nicezputs`).
 fn nice(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> Result<String, Need> {
 	let cs = charset(ctx)?;
-	Ok(String::from_utf8_lossy(&niceformat(s, false, cs)).into_owned())
+	Ok(String::from_utf8(niceformat(s, false, cs))
+		.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 /// zsh `bin_zle_list`.
@@ -553,7 +554,7 @@ fn fd(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			if w.widget {
 				out.extend_from_slice(b"-w ");
 			}
-			out.extend_from_slice(w.fd.to_string().as_bytes());
+			let _ = write!(out, "{}", w.fd);
 			out.push(b' ');
 			out.extend_from_slice(&w.func);
 			out.push(b'\n');

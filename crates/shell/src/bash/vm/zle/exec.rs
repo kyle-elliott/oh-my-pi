@@ -10,7 +10,7 @@
 //! function (run as a frame of the editing vproc). The task stack runs
 //! nested widgets as zsh's C recursion would, one step at a time.
 
-use std::task::Context as TaskContext;
+use std::{borrow::Cow, task::Context as TaskContext};
 
 use bstr::{BStr, BString};
 
@@ -806,7 +806,7 @@ fn exec_immortal(zw: &mut Zw<'_, '_>, mut t: Box<ExecTask>) -> Next {
 	let mut dotted = BString::from(".");
 	dotted.extend_from_slice(&t.name);
 	if zw.zle.widgets.exists(&dotted) {
-		let child = ExecTask::new(dotted, t.args.clone(), t.from_key, false, false);
+		let child = ExecTask::new(dotted, std::mem::take(&mut t.args), t.from_key, false, false);
 		t.state = ExecState::Immortal;
 		return Next::Call(Task::Exec(t), Task::Exec(Box::new(child)));
 	}
@@ -1070,7 +1070,7 @@ fn exec_finish(zw: &mut Zw<'_, '_>, mut t: ExecTask) -> Next {
 	if t.set_lbindk {
 		zw.ed.lbindk = t.saved_lbindk.take();
 	} else if t.ran {
-		zw.ed.lbindk = Some(t.name.clone());
+		zw.ed.lbindk = Some(std::mem::take(&mut t.name));
 	}
 	if t.set_bindk {
 		zw.ed.bindk = t.saved_bindk.take();
@@ -1646,8 +1646,12 @@ fn core_step(zw: &mut Zw<'_, '_>, mut t: CoreTask) -> Next {
 			}
 			zw.ed.statusline = None;
 			zw.ed.ls.vilinerange = false;
-			let cur = zw.ed.keymap.clone();
-			let _ = selectkeymap(&zw.zle.keymaps, zw.ed, &cur, true);
+			// selectkeymap() with the current keymap only falls back when
+			// that keymap is gone.
+			if !zw.zle.keymaps.exists(&zw.ed.keymap) {
+				let cur = zw.ed.keymap.clone();
+				let _ = selectkeymap(&zw.zle.keymaps, zw.ed, &cur, true);
+			}
 			if !zw.ed.hooks.is_empty() {
 				return Next::Call(Task::Core(t), Task::Hooks);
 			}
@@ -1735,9 +1739,9 @@ fn redrawhook(zw: &Zw<'_, '_>) -> Option<Task> {
 pub struct ReadTask {
 	/// The hook widget run when the line starts (`zle-line-init`, or
 	/// `vared -i`).
-	pub(crate) init:   BString,
+	pub(crate) init:   Cow<'static, [u8]>,
 	/// The hook widget run when it is accepted.
-	pub(crate) finish: BString,
+	pub(crate) finish: Cow<'static, [u8]>,
 	phase:             ReadPhase,
 }
 
@@ -1752,8 +1756,8 @@ enum ReadPhase {
 
 impl ReadTask {
 	/// A `zleread` with these hooks.
-	pub fn new(init: &[u8], finish: &[u8]) -> Self {
-		Self { init: BString::from(init), finish: BString::from(finish), phase: ReadPhase::Start }
+	pub const fn new(init: Cow<'static, [u8]>, finish: Cow<'static, [u8]>) -> Self {
+		Self { init, finish, phase: ReadPhase::Start }
 	}
 }
 
@@ -1775,7 +1779,7 @@ fn read_step(zw: &mut Zw<'_, '_>, mut t: ReadTask) -> Next {
 			t.phase = ReadPhase::Init;
 			// zsh `zlecallhook(init)` keeps the error state of the line:
 			// the editor's own flags are untouched by the hook.
-			match hook_task(zw.zle, &t.init.clone(), None) {
+			match hook_task(zw.zle, &t.init, None) {
 				Some(task) => Next::Call(Task::Read(t), task),
 				None => Next::Again(Task::Read(t)),
 			}
@@ -1824,7 +1828,7 @@ fn read_step(zw: &mut Zw<'_, '_>, mut t: ReadTask) -> Next {
 			if zw.ed.done
 				&& !zw.ed.aborted
 				&& crate::bash::vm::exec::zsh_exit_pending(zw.vp).is_none()
-				&& let Some(task) = hook_task(zw.zle, &t.finish.clone(), None)
+				&& let Some(task) = hook_task(zw.zle, &t.finish, None)
 			{
 				return Next::Call(Task::Read(t), task);
 			}

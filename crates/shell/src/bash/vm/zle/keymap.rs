@@ -573,13 +573,8 @@ impl Keymaps {
 	}
 
 	/// The names sorted as `bindkey -l` lists them.
-	pub fn sorted_names(&self) -> Vec<BString> {
-		self
-			.names
-			.sorted()
-			.into_iter()
-			.map(|n| n.name.clone())
-			.collect()
+	pub fn sorted_names(&self) -> Vec<&BString> {
+		self.names.sorted().into_iter().map(|n| &n.name).collect()
 	}
 
 	/// zsh `scankeymap(km, 1, …)` over the bound sequences of the keymap
@@ -771,7 +766,7 @@ impl Keymaps {
 		smap.first[usize::from(b'\n')] = th(Some(".accept-line"));
 		smap.first[usize::from(b'\r')] = th(Some(".accept-line"));
 
-		let cursor = self.cursor.clone();
+		let cursor = &self.cursor;
 		// vt100 arrow keys are bound by default, for historical reasons;
 		// both standard and keypad modes.
 		for km in [&mut vmap, &mut amap] {

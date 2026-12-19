@@ -26,7 +26,7 @@ mod generate;
 
 use std::collections::BTreeMap;
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteVec};
 pub use generate::{CcRun, cleanup, compcall, compctlread, loaded, make};
 use serde::{Deserialize, Serialize};
 
@@ -1027,7 +1027,7 @@ fn valid_cmatcher(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> bool {
 
 /// A message argument: raw bytes for the terminal.
 fn show(s: &[u8]) -> String {
-	unmetafy(s).to_str_lossy().into_owned()
+	unmetafy(s).into_string_lossy()
 }
 
 /// zsh `compctl_name_pat`: a command name argument is a pattern
@@ -1326,16 +1326,17 @@ fn emit(ctx: &mut Ctx<'_, '_>, o: &mut Out, s: Option<&[u8]>, c: &Cc, ispat: boo
 /// global match specifications (`compctl -M spec…`).
 pub fn compctl(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 	let mut st = state(ctx)?;
-	let before = st.clone();
-	let r = bin_compctl(ctx, &mut st, args);
-	if st != before {
+	let mut dirty = false;
+	let r = bin_compctl(ctx, &mut st, args, &mut dirty);
+	if dirty {
 		save(ctx, MiscKey::ZshCompctl, Some(&st));
 	}
 	r
 }
 
 #[allow(clippy::too_many_lines, reason = "one function, as zsh's bin_compctl")]
-fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
+/// `dirty` is set when `st` may have changed (listings never change it).
+fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString], dirty: &mut bool) -> R {
 	let mut p = Parser {
 		words:  args
 			.iter()
@@ -1356,10 +1357,16 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 				}
 			}
 			st.gmatch = specs;
+			*dirty = true;
 			// zsh's `set_gmatcher` returns 1 either way.
 			return done(1);
 		}
-		if get_compctl(ctx, &mut p, &mut a, &mut cc, Some(&mut *st), true, false).is_err() {
+		let got = get_compctl(ctx, &mut p, &mut a, &mut cc, Some(&mut *st), true, false);
+		// cc_assign() writes a special compctl (-C/-D/-T) unless listing.
+		if p.cclist & cl::LIST == 0 && p.cclist & cl::SPECIAL != 0 {
+			*dirty = true;
+		}
+		if got.is_err() {
 			return done(1);
 		}
 		showmask = cc.mask;
@@ -1400,17 +1407,19 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 					.pats
 					.iter()
 					.find(|(p, _)| *p == pat)
-					.map(|(p, c)| (p.clone(), c.clone(), true)),
-				Err(name) => st.tab.get(&name).map(|c| (name.clone(), c.clone(), false)),
+					.map(|(p, c)| (p.as_slice(), c, true)),
+				Err(name) => st
+					.tab
+					.get_key_value(&name)
+					.map(|(k, c)| (k.as_slice(), c, false)),
 			};
 			if let Some((n, c, ispat)) = found {
-				emit(ctx, &mut o, Some(n.as_slice()), &c, ispat, Which::Plain);
+				emit(ctx, &mut o, Some(n), c, ispat, Which::Plain);
 			} else {
 				let shown = match name_pat(ctx, arg)? {
-					Ok(pat) => {
-						let mut v = pat.to_vec();
-						untokenize(&mut v);
-						BString::from(v)
+					Ok(mut pat) => {
+						untokenize(&mut pat);
+						pat
 					},
 					Err(name) => name,
 				};
@@ -1440,6 +1449,7 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 		if p.cclist & cl::SPECIAL != 0 {
 			ctx.usage("extraneous commands ignored");
 		} else {
+			*dirty = true;
 			process_cc(ctx, st, &rest, &cc, p.cclist & cl::REMOVE != 0)?;
 		}
 	}

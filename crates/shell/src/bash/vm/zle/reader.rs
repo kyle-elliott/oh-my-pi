@@ -12,9 +12,9 @@
 //! shell functions run as frames of the root vproc: the reader returns to
 //! the VM and goes on when they have returned.
 
-use std::collections::VecDeque;
+use std::{borrow::Cow, collections::VecDeque, io::Write as _};
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Context, Editor,
@@ -240,7 +240,7 @@ pub fn before_run(
 			} else {
 				// bash `PS0`: expanded and printed after the line is read.
 				if let Some(ps0) = scalar(k, cx, vp, b"PS0")
-					&& let Ok(Some(text)) = r.expand(k, cx, vp, |ex| ex.prompt(&ps0))
+					&& let Ok(Some(text)) = Reader::expand(&mut r.sc, k, cx, vp, |ex| ex.prompt(&ps0))
 				{
 					let text: Vec<u8> = text.iter().copied().filter(|&c| c != 1 && c != 2).collect();
 					vp.out
@@ -393,59 +393,51 @@ impl Reader {
 	/// (in child vprocs, replayed from the log): `Ok(None)` when it
 	/// failed (its diagnostic is out), `Err` while a substitution runs.
 	fn expand<T>(
-		&mut self,
+		sc: &mut Scratch,
 		k: &mut Kernel,
 		cx: &mut Cx<'_>,
 		vp: &mut Vproc,
 		f: impl FnOnce(&mut Expander<'_, '_>) -> crate::bash::vm::expand::X<T>,
 	) -> Result<Option<T>, Pause> {
-		if let Some(flow) = settle_sub(k, vp, cx, &mut self.sc, Slot::Builtin) {
+		if let Some(flow) = settle_sub(k, vp, cx, sc, Slot::Builtin) {
 			return Err(flow.into());
 		}
-		let mut log = std::mem::take(&mut self.sc.logs[Slot::Builtin as usize]);
+		let mut log = std::mem::take(&mut sc.logs[Slot::Builtin as usize]);
 		let r = {
 			let mut ex = Expander::new(k, cx, vp, &mut log, true, 0);
 			crate::bash::vm::zsh::subst::begin_pass(&mut ex).and_then(|()| f(&mut ex))
 		};
-		self.sc.logs[Slot::Builtin as usize] = log;
+		sc.logs[Slot::Builtin as usize] = log;
 		match r {
 			Ok(v) => {
-				self.sc.recycle();
+				sc.recycle();
 				Ok(Some(v))
 			},
 			Err(Stop::ZshSub { text, here }) => {
-				Err(start_zsh_sub(k, vp, cx, &mut self.sc, &text, here, 0).into())
+				Err(start_zsh_sub(k, vp, cx, sc, &text, here, 0).into())
 			},
 			// A math function (`functions -M`) called from a prompt: its
 			// frame runs above, the expansion replays with its value.
 			Err(Stop::MathCall(call)) => Err(
-				crate::bash::vm::command::start_math_call(
-					k,
-					vp,
-					cx,
-					&mut self.sc,
-					Slot::Builtin,
-					&call,
-					0,
-				)
-				.into(),
+				crate::bash::vm::command::start_math_call(k, vp, cx, sc, Slot::Builtin, &call, 0)
+					.into(),
 			),
 			Err(Stop::Sub { unit, entry, form, text }) => {
-				Err(start_sub(k, vp, cx, &mut self.sc, Sub { unit, entry, form, text, line: 0 }).into())
+				Err(start_sub(k, vp, cx, sc, Sub { unit, entry, form, text, line: 0 }).into())
 			},
 			Err(Stop::Fail(d) | Stop::Fatal(d)) => {
-				self.sc.recycle();
+				sc.recycle();
 				k.diag(cx, vp, 0, d);
 				Ok(None)
 			},
 			Err(Stop::Store(e)) => {
-				self.sc.recycle();
+				sc.recycle();
 				k.fail(e);
 				Ok(None)
 			},
 			Err(Stop::Wait(key)) => Err(Pause::Park(key)),
 			Err(_) => {
-				self.sc.recycle();
+				sc.recycle();
 				Ok(None)
 			},
 		}
@@ -680,8 +672,8 @@ impl Reader {
 	/// zsh's `PROMPT_SP` heuristic: `PROMPT_EOL_MARK` (default
 	/// `%B%S%#%s%b`), padding to the last column, then back to column 0.
 	fn prompt_sp(&self, k: &mut Kernel, cx: &mut Cx<'_>, vp: &mut Vproc) {
-		let mark =
-			scalar(k, cx, vp, b"PROMPT_EOL_MARK").unwrap_or_else(|| BString::from("%B%S%#%s%b"));
+		let mark = scalar(k, cx, vp, b"PROMPT_EOL_MARK");
+		let mark: &[u8] = mark.as_deref().map_or(&b"%B%S%#%s%b"[..], |m| &m[..]);
 		let mut log = Vec::new();
 		let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
 		let Ok(columns) =
@@ -696,7 +688,7 @@ impl Reader {
 			return;
 		};
 		env.lastval = self.status;
-		let e = crate::bash::vm::builtins::zsh_prompt::promptexpand_ns(&mark, &env);
+		let e = crate::bash::vm::builtins::zsh_prompt::promptexpand_ns(mark, &env);
 		let (w, _) = crate::bash::vm::builtins::zsh_prompt::countprompt(&e.text, 0, -1);
 		let hasxn = env.term.hasxn;
 		let mut out = crate::bash::vm::builtins::zsh_prompt::strip_markers(&e.text);
@@ -764,7 +756,9 @@ impl Reader {
 			if file.is_empty() {
 				let mut m = BString::from("empty MAILPATH component: ");
 				m.extend_from_slice(entry);
-				k.diag(cx, vp, 0, crate::bash::diag::Diag::Usage { msg: m.to_string().into() });
+				k.diag(cx, vp, 0, crate::bash::diag::Diag::Usage {
+					msg: Vec::from(m).into_string_lossy().into(),
+				});
 				continue;
 			}
 			let probe = Probe::Stat { path: BString::from(file), follow: true };
@@ -784,9 +778,10 @@ impl Reader {
 					None => out.extend_from_slice(b"You have new mail.\n"),
 					Some(m) => {
 						let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
-						let text = crate::bash::vm::builtins::zsh_print::prompt_subst(&mut ex, m)
-							.unwrap_or_else(|_| m.to_vec());
-						out.extend_from_slice(&text);
+						match crate::bash::vm::builtins::zsh_print::prompt_subst(&mut ex, m) {
+							Ok(text) => out.extend_from_slice(&text),
+							Err(_) => out.extend_from_slice(m),
+						}
 						out.push(b'\n');
 					},
 				}
@@ -821,39 +816,36 @@ impl Reader {
 			BString::default()
 		};
 		let status = self.status;
-		let stack = self.cmdstack.clone();
 		let (lp, rp) = if zsh {
 			// Both prompts share one replay transaction. If the right
 			// prompt parks, the left prompt must replay its own atoms too,
 			// rather than consuming the right prompt's substitution result.
-			self
-				.expand(k, cx, vp, |ex| {
-					let mut prompt =
-						|raw: &[u8]| match super::display::expand_prompt(ex, raw, status, &stack) {
-							Ok(p) => Ok(p),
-							Err(
-								e @ (Stop::ZshSub { .. }
-								| Stop::MathCall(_)
-								| Stop::Sub { .. }
-								| Stop::Wait(_)),
-							) => Err(e),
-							Err(Stop::Fail(d) | Stop::Fatal(d)) => {
-								ex.k.diag(ex.cx, ex.vp, 0, d);
-								Ok(Default::default())
-							},
-							Err(Stop::Store(e)) => {
-								ex.k.fail(e);
-								Ok(Default::default())
-							},
-							Err(_) => Ok(Default::default()),
-						};
-					Ok((prompt(&raw_lp)?, prompt(&raw_rp)?))
-				})?
-				.unwrap_or_default()
+			Self::expand(&mut self.sc, k, cx, vp, |ex| {
+				let mut prompt =
+					|raw: &[u8]| match super::display::expand_prompt(ex, raw, status, &self.cmdstack) {
+						Ok(p) => Ok(p),
+						Err(
+							e @ (Stop::ZshSub { .. }
+							| Stop::MathCall(_)
+							| Stop::Sub { .. }
+							| Stop::Wait(_)),
+						) => Err(e),
+						Err(Stop::Fail(d) | Stop::Fatal(d)) => {
+							ex.k.diag(ex.cx, ex.vp, 0, d);
+							Ok(Default::default())
+						},
+						Err(Stop::Store(e)) => {
+							ex.k.fail(e);
+							Ok(Default::default())
+						},
+						Err(_) => Ok(Default::default()),
+					};
+				Ok((prompt(&raw_lp)?, prompt(&raw_rp)?))
+			})?
+			.unwrap_or_default()
 		} else {
-			let lp = self
-				.expand(k, cx, vp, |ex| ex.prompt(&raw_lp))?
-				.unwrap_or_default();
+			let lp =
+				Self::expand(&mut self.sc, k, cx, vp, |ex| ex.prompt(&raw_lp))?.unwrap_or_default();
 			(bash_marked(&lp), zsh_prompt_expansion::Expansion::default())
 		};
 		self.prompts = Some(Prompts { raw_lp, raw_rp, lp, rp });
@@ -956,7 +948,10 @@ impl Reader {
 		if promptcr && let Some(t) = z.tty.as_mut() {
 			t.put(b"\r");
 		}
-		let read = Task::Read(ReadTask::new(b"zle-line-init", b"zle-line-finish"));
+		let read = Task::Read(ReadTask::new(
+			Cow::Borrowed(b"zle-line-init"),
+			Cow::Borrowed(b"zle-line-finish"),
+		));
 		exec::push_root(&mut ed, read, owner);
 		z.ed = Some(Box::new(ed));
 		if let Ok(tmout) =
@@ -1504,8 +1499,18 @@ pub fn adjust_winsize(k: &mut Kernel, cx: &mut Cx<'_>, vp: &mut Vproc, force: bo
 	}
 	let mut log = Vec::new();
 	let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
-	let _ = params::assignsparam(&mut ex, b"COLUMNS", size.0.to_string().as_bytes(), 0);
+	// The numbers are formatted on the stack.
+	let mut buf = [0u8; 20];
+	let _ = params::assignsparam(&mut ex, b"COLUMNS", fmt_usize(&mut buf, size.0), 0);
 	if size.1 > 0 {
-		let _ = params::assignsparam(&mut ex, b"LINES", size.1.to_string().as_bytes(), 0);
+		let _ = params::assignsparam(&mut ex, b"LINES", fmt_usize(&mut buf, size.1), 0);
 	}
+}
+
+/// `n` in decimal, written into `buf`.
+fn fmt_usize(buf: &mut [u8; 20], n: usize) -> &[u8] {
+	let mut w = &mut buf[..];
+	let _ = write!(w, "{n}");
+	let len = 20 - w.len();
+	&buf[..len]
 }

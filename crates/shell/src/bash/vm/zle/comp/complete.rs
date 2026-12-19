@@ -3,6 +3,8 @@
 //! `CURRENT`, `PREFIX`, …, `compstate`) and the `-prefix`, `-suffix`,
 //! `-after`, `-between` conditions.
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 use xutf::{Utf8Decoder, Utf8Step};
 
@@ -70,8 +72,9 @@ pub struct State {
 	pub complastprompt:   Option<BString>,
 	/// `$IPREFIX`.
 	pub compiprefix:      Option<BString>,
-	/// `compstate[context]`.
-	pub compcontext:      Option<BString>,
+	/// `compstate[context]`: the context's name, or what a completion
+	/// function assigned.
+	pub compcontext:      Option<Cow<'static, [u8]>>,
 	/// `compstate[parameter]`.
 	pub compparameter:    Option<BString>,
 	/// `compstate[redirect]`.
@@ -454,7 +457,6 @@ const KEYS: [(&str, Kt, bool); 26] = [
 /// The string variable behind a plain `compstate` key.
 const fn key_var(s: &mut State, i: i32) -> Option<&mut Option<BString>> {
 	Some(match i {
-		kpn::CONTEXT => &mut s.compcontext,
 		kpn::PARAMETER => &mut s.compparameter,
 		kpn::REDIRECT => &mut s.compredirect,
 		kpn::QUOTE => &mut s.compquote,
@@ -524,6 +526,11 @@ fn key_value(ex: &mut Expander<'_, '_>, c: &mut Comp, i: i32) -> BString {
 		kpn::LISTLINES => int(i64::from(super::compresult::list_lines(ex, c))),
 		kpn::QUOTES => get_compqstack(c),
 		kpn::IGNORED => int(c.complete.compignored),
+		kpn::CONTEXT => c
+			.complete
+			.compcontext
+			.as_deref()
+			.map_or_default(BString::from),
 		_ => key_var(&mut c.complete, i)
 			.and_then(|v| v.clone())
 			.unwrap_or_default(),
@@ -588,7 +595,9 @@ fn set_compstate(ex: &mut Expander<'_, '_>, c: &mut Comp, new: Vec<(BString, BSt
 				if i == kpn::PATMATCH {
 					c.complete.comppatmatch_gen = c.complete.comppatmatch_gen.wrapping_add(1);
 				}
-				if let Some(var) = key_var(&mut c.complete, i) {
+				if i == kpn::CONTEXT {
+					c.complete.compcontext = Some(Cow::Owned(mv.into()));
+				} else if let Some(var) = key_var(&mut c.complete, i) {
 					*var = Some(mv);
 				}
 			},
@@ -604,7 +613,9 @@ fn set_compstate(ex: &mut Expander<'_, '_>, c: &mut Comp, new: Vec<(BString, BSt
 		if ro {
 			return Err(Stop::Fail(Diag::Readonly { name: BString::from(name) }));
 		}
-		if kt == Kt::Str
+		if i == kpn::CONTEXT {
+			c.complete.compcontext = Some(Cow::Borrowed(b""));
+		} else if kt == Kt::Str
 			&& let Some(var) = key_var(&mut c.complete, i)
 		{
 			*var = Some(BString::default());
@@ -882,12 +893,13 @@ pub fn ignore_suffix(c: &mut Comp, l: usize) {
 		return;
 	}
 	let s = &mut c.complete;
-	let suf = s.compsuffix.take().unwrap_or_default();
+	let mut suf = s.compsuffix.take().unwrap_or_default();
 	let at = suf.len().saturating_sub(l);
 	let mut is = BString::from(&suf[at..]);
 	is.extend_from_slice(s.compisuffix.as_deref().map_or(&[][..], |v| v.as_slice()));
 	s.compisuffix = Some(is);
-	s.compsuffix = Some(BString::from(&suf[..at]));
+	suf.truncate(at);
+	s.compsuffix = Some(suf);
 }
 
 /// zsh `restrict_range(b, e)`: keep `words[b+1,e+1]` (0-based `b..=e`),
@@ -1001,9 +1013,9 @@ pub fn do_comp_vars(
 			let (mut t, mut b, mut e) = (false, 0i64, l - 1);
 			i -= 1;
 			while i >= 0 {
-				let w = c.complete.compwords[i as usize].clone();
+				let w = &c.complete.compwords[i as usize];
 				if let Some(p) = &pp
-					&& pattry(ex, p, &w)?
+					&& pattry(ex, p, w)?
 				{
 					b = i + 1;
 					t = true;
@@ -1017,9 +1029,9 @@ pub fn do_comp_vars(
 				let pp = zpattern::try_compile(ex, &sb, PatFlags::NONE)?;
 				i += 1;
 				while i < l {
-					let w = c.complete.compwords[i as usize].clone();
+					let w = &c.complete.compwords[i as usize];
 					if let Some(p) = &pp
-						&& pattry(ex, p, &w)?
+						&& pattry(ex, p, w)?
 					{
 						e = i - 1;
 						tt = true;
@@ -1047,10 +1059,14 @@ pub fn do_comp_vars(
 				let multibyte = super::isset(ex, ZshOpt::Multibyte);
 				if multibyte {
 					if test == Cvt::PreNum {
-						let pre = c.complete.compprefix.clone().unwrap_or_default();
+						let pre = c
+							.complete
+							.compprefix
+							.as_deref()
+							.map_or(&[][..], |s| s.as_slice());
 						let (mut p, mut sum) = (0usize, 0usize);
 						while p < pre.len() && na > 0 {
-							let len = metacharlen(&pre, p, true);
+							let len = metacharlen(pre, p, true);
 							p += len;
 							sum += len;
 							na -= 1;
@@ -1060,7 +1076,11 @@ pub fn do_comp_vars(
 						}
 						na = sum as i64;
 					} else {
-						let suf = c.complete.compsuffix.clone().unwrap_or_default();
+						let suf = c
+							.complete
+							.compsuffix
+							.as_deref()
+							.map_or(&[][..], |s| s.as_slice());
 						let end = suf.len();
 						let mut ptr = end;
 						loop {
@@ -1069,7 +1089,7 @@ pub fn do_comp_vars(
 							if !more || ptr == 0 {
 								break;
 							}
-							ptr = backwardmetafiedchar(&suf, ptr, true);
+							ptr = backwardmetafiedchar(suf, ptr, true);
 						}
 						if na >= 0 {
 							return Ok(false);
@@ -1104,10 +1124,14 @@ pub fn do_comp_vars(
 				return Ok(false);
 			};
 			if test == Cvt::PrePat {
-				let pre = c.complete.compprefix.clone().unwrap_or_default();
+				let pre = c
+					.complete
+					.compprefix
+					.as_deref()
+					.map_or(&[][..], |s| s.as_slice());
 				let l = pre.len();
 				if l == 0 {
-					return Ok((na == 1 || na == -1) && pattry(ex, &pp, &pre)?);
+					return Ok((na == 1 || na == -1) && pattry(ex, &pp, pre)?);
 				}
 				let add: i64;
 				let mut p;
@@ -1145,10 +1169,14 @@ pub fn do_comp_vars(
 					ignore_prefix(c, p);
 				}
 			} else {
-				let suf = c.complete.compsuffix.clone().unwrap_or_default();
+				let suf = c
+					.complete
+					.compsuffix
+					.as_deref()
+					.map_or(&[][..], |s| s.as_slice());
 				let l = suf.len();
 				if l == 0 {
-					return Ok((na == 1 || na == -1) && pattry(ex, &pp, &suf)?);
+					return Ok((na == 1 || na == -1) && pattry(ex, &pp, suf)?);
 				}
 				let add: i64;
 				let mut p;
@@ -1561,10 +1589,10 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 									*last = v;
 								}
 							},
-							Sp::M => *m = Some(v.to_vec()),
+							Sp::M => *m = Some(v.into()),
 							Sp::Oarg => {
 								if oarg.is_none() {
-									*oarg = Some(v.to_vec());
+									*oarg = Some(v.into());
 								}
 							},
 						}
@@ -1573,8 +1601,8 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 					// Pasted argument: -Xfoo.
 					set_first(&a[p + 1..], &mut dat, &mut oarg, &mut m);
 					let parsed = order == 0 || {
-						let o = oarg.clone().unwrap_or_default();
-						parse_ordering(&o, (order == 1).then_some(&mut dat.aflags)).is_ok()
+						let o = oarg.as_deref().unwrap_or_default();
+						parse_ordering(o, (order == 1).then_some(&mut dat.aflags)).is_ok()
 					};
 					if parsed {
 						p = a.len() - 1;
@@ -1584,8 +1612,8 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 					i += 1;
 					set_first(next, &mut dat, &mut oarg, &mut m);
 					if order != 0 {
-						let o = oarg.clone().unwrap_or_default();
-						if parse_ordering(&o, (order == 1).then_some(&mut dat.aflags)).is_err() {
+						let o = oarg.as_deref().unwrap_or_default();
+						if parse_ordering(o, (order == 1).then_some(&mut dat.aflags)).is_err() {
 							i -= 1;
 						}
 					}
@@ -1619,7 +1647,10 @@ pub fn compadd(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 			warns.push(w.to_vec());
 		});
 		for w in warns {
-			ctx.usage(String::from_utf8_lossy(&w).into_owned());
+			ctx.usage(
+				String::from_utf8(w)
+					.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+			);
 		}
 		match r {
 			Ok(m) => dat.matcher = m,

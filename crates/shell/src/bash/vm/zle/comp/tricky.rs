@@ -868,7 +868,7 @@ fn docomplete_line(zw: &mut Zw<'_, '_>, lst: i32, k: K<i32>) -> WResult {
 	let hline = if zw.ed.isfirstln {
 		None
 	} else {
-		zw.ed.hline.clone()
+		zw.ed.hline.as_deref().map(|h| metafy(h))
 	};
 	let c = &mut *zw.zle.comp;
 	c.line.metafy(zw.ed);
@@ -880,7 +880,7 @@ fn docomplete_line(zw: &mut Zw<'_, '_>, lst: i32, k: K<i32>) -> WResult {
 		Some(h) => {
 			let ol = c.line.bytes().to_vec();
 			c.line.cs = 0;
-			let chl = c.line.inststrlen(&metafy(&h), true);
+			let chl = c.line.inststrlen(&h, true);
 			c.line.cs += ocs;
 			(Some(ol), chl)
 		},
@@ -1024,8 +1024,8 @@ fn decide(zw: &mut Zw<'_, '_>, mut s: Vec<u8>, mut lst: i32, olst: i32, k: K<i32
 						} else {
 							q = crate::bash::syntax::zsh::ident_end(&s, q, false);
 						}
-						let name = s[t.min(s.len())..q.min(s.len())].to_vec();
-						if q as i64 == at_cs && (sav2.is_ascii_digit() || checkparams(zw, &name)) {
+						let name = &s[t.min(s.len())..q.min(s.len())];
+						if q as i64 == at_cs && (sav2.is_ascii_digit() || checkparams(zw, name)) {
 							lst = COMP_EXPAND;
 						}
 						if t < s.len() {
@@ -1140,13 +1140,17 @@ fn decide(zw: &mut Zw<'_, '_>, mut s: Vec<u8>, mut lst: i32, olst: i32, k: K<i32
 				let c = &mut *zw.zle.comp;
 				if ol.as_slice() == c.line.bytes() {
 					// Quotes taken off the line go back on.
-					let origline = c.tricky.origline.clone().unwrap_or_default();
+					let origline = c
+						.tricky
+						.origline
+						.as_deref()
+						.map_or(&[][..], |o| o.as_slice());
 					c.line.cs = 0;
 					let ll = c.line.ll();
 					c.line.foredel(ll);
 					c.line.spaceinline(origline.len());
 					if let Some(l) = c.line.s.as_mut() {
-						l[..origline.len()].copy_from_slice(&origline);
+						l[..origline.len()].copy_from_slice(origline);
 					}
 					c.line.cs = usize::try_from(c.tricky.origcs).unwrap_or(0);
 				}

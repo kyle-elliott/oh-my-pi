@@ -41,14 +41,14 @@ fn zstrcmp(a: &[u8], b: &[u8], numeric: bool, coll: Option<&Collator>) -> Orderi
 		j += 1;
 	}
 	// strcoll(as, bs): up to a NUL, as C sees the strings.
-	let cstr = |s: &[u8], k: usize| -> Vec<u8> {
+	fn cstr(s: &[u8], k: usize) -> &[u8] {
 		let t = &s[k.min(s.len())..];
-		t[..t.iter().position(|&c| c == 0).unwrap_or(t.len())].to_vec()
-	};
+		&t[..t.iter().position(|&c| c == 0).unwrap_or(t.len())]
+	}
 	let (sa, sb) = (cstr(&a, i), cstr(&b, j));
 	let mut cmp = match coll {
-		Some(c) => c.key(&sa).cmp(&c.key(&sb)),
-		None => sa.cmp(&sb),
+		Some(c) => c.key(sa).cmp(&c.key(sb)),
+		None => sa.cmp(sb),
 	};
 	if numeric {
 		let dig = |c: u8| c.is_ascii_digit();

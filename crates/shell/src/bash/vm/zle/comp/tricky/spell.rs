@@ -180,7 +180,7 @@ pub fn spckword(zw: &mut Zw<'_, '_>, mut s: Vec<u8>, cmd: bool, k: SpK) -> WResu
 		.getaparam(b"cdpath")
 		.unwrap_or_default()
 		.into_iter()
-		.map(|d| d.to_vec())
+		.map(Vec::from)
 		.collect();
 	let autocd = cmd && zw.isset(ZshOpt::Autocd) && s != b"." && s != b"..";
 	let mut job = Job {
@@ -254,10 +254,10 @@ pub fn spckword(zw: &mut Zw<'_, '_>, mut s: Vec<u8>, cmd: bool, k: SpK) -> WResu
 /// part.
 fn word_part(zw: &mut Zw<'_, '_>, sc: Box<Scratch>, mut job: Job, k: SpK) -> WResult {
 	if job.autocd && job.t == job.s.len() && zw.isset(ZshOpt::Cdablevars) {
-		let g = job.guess.clone();
+		let g = &job.guess;
 		let rest = g.iter().position(|&c| c == b'/').unwrap_or(g.len());
-		let name = g[..rest].to_vec();
-		job.cdable = match zw.params(|ex| nameddir::getnameddir(ex, &name)) {
+		let name = &g[..rest];
+		job.cdable = match zw.params(|ex| nameddir::getnameddir(ex, name)) {
 			Ok(d) => d.is_some(),
 			Err(stop) => {
 				quiet_error(zw, stop);
@@ -329,7 +329,7 @@ fn load_tables(zw: &mut Zw<'_, '_>) -> Result<Tables, crate::bash::store::StoreE
 		}
 	}
 	t.params = match zw.params(params::scan_names) {
-		Ok(names) => names.into_iter().map(|n| n.to_vec()).collect(),
+		Ok(names) => names.into_iter().map(Vec::from).collect(),
 		Err(crate::bash::vm::expand::Stop::Store(e)) => return Err(e),
 		Err(_) => Vec::new(),
 	};
@@ -450,8 +450,11 @@ fn correct(job: &Job, look: &mut dyn FnMut(&Probe) -> Option<ProbeResult>) -> An
 				spscan(&job.tables.aliases[..], &mut d, &mut best);
 				spscan(&job.tables.funcs[..], &mut d, &mut best);
 				spscan(&job.tables.builtins[..], &mut d, &mut best);
-				let mut cmdnam = job.tables.cmdnam.clone();
+				spscan(&job.tables.cmdnam[..], &mut d, &mut best);
 				if job.hashlist {
+					// The commands of `$path` not hashed yet, in the order
+					// zsh appends them to the command table.
+					let mut extra: Vec<Vec<u8>> = Vec::new();
 					for dir in &job.path {
 						if dir.first() != Some(&b'/') {
 							continue;
@@ -459,14 +462,14 @@ fn correct(job: &Job, look: &mut dyn FnMut(&Probe) -> Option<ProbeResult>) -> An
 						if let Some(names) = fs.readdir(&unmetafy(dir))? {
 							for n in names {
 								let n = metafy(&n);
-								if !cmdnam.contains(&n) {
-									cmdnam.push(n);
+								if !job.tables.cmdnam.contains(&n) && !extra.contains(&n) {
+									extra.push(n);
 								}
 							}
 						}
 					}
+					spscan(&extra[..], &mut d, &mut best);
 				}
-				spscan(&cmdnam[..], &mut d, &mut best);
 				if job.autocd {
 					if job.cdable {
 						return Ok(s.clone());
@@ -524,12 +527,12 @@ fn spname(fs: &mut Fs<'_>, oldname: &[u8], job: &Job) -> Ans<Option<Vec<u8>>> {
 		while old < oldname.len() && oldname[old] != b'/' {
 			old += 1;
 		}
-		let guess = oldname[start..old].to_vec();
+		let guess = &oldname[start..old];
 		let thresh = (guess.len() as i32 / 4 + 1).clamp(3, 100);
-		let (thisdist, best) = mindist(fs, &new, &guess, at(oldname, old) == b'/', job)?;
+		let (thisdist, best) = mindist(fs, &new, guess, at(oldname, old) == b'/', job)?;
 		if thisdist >= thresh {
 			if bestdist < maxthresh {
-				new.extend_from_slice(&guess);
+				new.extend_from_slice(guess);
 				new.extend_from_slice(&oldname[old..]);
 				return Ok(Some(new));
 			}

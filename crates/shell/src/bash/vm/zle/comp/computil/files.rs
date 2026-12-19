@@ -4,7 +4,7 @@
 //! Strings are handled in zsh's metafied form, as the C code does, and
 //! unmetafied when they go back into parameters.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -282,7 +282,7 @@ fn cfp_matcher_pats(matcher: &[u8], add: &[u8], utf8: bool, warns: &mut Vec<Vec<
 	let step = |s: &[u8], i: usize| metachar(s, i, utf8).0;
 	let mut m = Some(first);
 	while let Some(cm) = m.take().filter(|_| !add.is_empty()) {
-		let mut stopp: Option<(Vec<Cpattern>, i32)> = None;
+		let mut stopp: Option<(&[Cpattern], i32)> = None;
 		if cm.flags & (cmf::LEFT | cmf::RIGHT) == 0 {
 			if cm.llen == 1 && cm.wlen == 1 {
 				let (mut t, mut k) = (0, 0);
@@ -298,7 +298,7 @@ fn cfp_matcher_pats(matcher: &[u8], add: &[u8], utf8: bool, warns: &mut Vec<Vec<
 					k += 1;
 				}
 			} else {
-				stopp = Some((cm.line.clone(), cm.llen));
+				stopp = Some((cm.line.as_slice(), cm.llen));
 			}
 		} else if cm.flags & cmf::RIGHT != 0 {
 			if cm.wlen < 0 && cm.llen == 0 && cm.ralen == 1 {
@@ -315,21 +315,21 @@ fn cfp_matcher_pats(matcher: &[u8], add: &[u8], utf8: bool, warns: &mut Vec<Vec<
 					k += 1;
 				}
 			} else if cm.llen != 0 {
-				stopp = Some((cm.line.clone(), cm.llen));
+				stopp = Some((cm.line.as_slice(), cm.llen));
 			} else {
-				stopp = Some((cm.right.clone(), cm.ralen));
+				stopp = Some((cm.right.as_slice(), cm.ralen));
 			}
 		} else {
 			if cm.lalen == 0 {
 				return Vec::new();
 			}
-			stopp = Some((cm.left.clone(), cm.lalen));
+			stopp = Some((cm.left.as_slice(), cm.lalen));
 		}
 		if let Some((pat, stopl)) = stopp {
 			let stopl = usize::try_from(stopl).unwrap_or(0);
 			let mut t = 0;
 			while add.len() - t >= stopl {
-				if compmatch::pattern_match(&pat, &add[t..]) {
+				if compmatch::pattern_match(pat, &add[t..]) {
 					add.truncate(t);
 					break;
 				}
@@ -377,10 +377,10 @@ fn cfp_opt_pats(
 		return Ok(());
 	}
 	let patmatch = comp::comp(ctx.vp)
-		.and_then(|c| c.complete.comppatmatch.clone())
-		.unwrap_or_default();
-	if !patmatch.is_empty() {
-		let mut t = rembslash(&[&pre[..], &env.suffix[..]].concat()).to_vec();
+		.and_then(|c| c.complete.comppatmatch.as_ref())
+		.is_some_and(|p| !p.is_empty());
+	if patmatch {
+		let mut t: Vec<u8> = rembslash(&[&pre[..], &env.suffix[..]].concat()).into();
 		tokenize(&mut t);
 		remnulargs(&mut t);
 		let popts = px(ctx, failed, zpattern::opts)?.unwrap_or_default();
@@ -467,7 +467,9 @@ fn cfp_opt_pats(
 			add = cfp_matcher_pats(matcher, &add, utf8, &mut warns);
 			for w in warns {
 				ctx.diag(crate::bash::diag::Diag::Usage {
-					msg: String::from_utf8_lossy(&w).into_owned().into(),
+					msg: String::from_utf8(w)
+						.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+						.into(),
 				});
 			}
 		}
@@ -552,10 +554,10 @@ fn cfp_add_sdirs(
 				None => name == *m,
 			};
 			if !hit && let Some(a) = stat(ctx, &unmetafy(&name), true)? {
-				let mraw = if m.is_empty() {
-					b".".to_vec()
+				let mraw: Cow<'_, [u8]> = if m.is_empty() {
+					Cow::Borrowed(b".")
 				} else {
-					unmetafy(m)
+					Cow::Owned(unmetafy(m))
 				};
 				hit = stat(ctx, &mraw, true)?.is_some_and(|b| a.same_file(&b));
 			}

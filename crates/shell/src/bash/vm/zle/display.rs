@@ -6,7 +6,7 @@
 //! `read-command`) or nest the editor (`recursive-edit`). During completion,
 //! redisplay uses the working metafied line, not the saved editor text.
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::{BString, ByteSlice};
 
@@ -171,10 +171,10 @@ pub fn expand_prompt(
 	let mut opt = |o| state::zsh_option(&mut ex.k.root, ex.cx.store, ex.vp, o);
 	let (percent, bang, subst) =
 		(opt(ZshOpt::Promptpercent)?, opt(ZshOpt::Promptbang)?, opt(ZshOpt::Promptsubst)?);
-	let text = if subst {
-		prompt_subst(ex, raw)?
+	let text: Cow<'_, [u8]> = if subst {
+		Cow::Owned(prompt_subst(ex, raw)?)
 	} else {
-		raw.to_vec()
+		Cow::Borrowed(raw)
 	};
 	let site = ex.k.zsh_site(ex.cx, ex.vp, ex.line);
 	let mut env = prompt_env_ex(ex, site, percent, bang)?;
@@ -599,15 +599,15 @@ pub fn describe_key_briefly(zw: &mut Zw<'_, '_>) -> WResult {
 	then(Await::Key, |zw, got| {
 		zw.ed.localkeymap = None;
 		zw.ed.statusline = None;
-		let seq = zw.ed.keybuf.clone();
+		let seq = &zw.ed.keybuf;
 		if seq.is_empty() {
 			return WResult::Done(1);
 		}
-		let mut msg = BString::from(super::utils::bindztrdup(&seq, false));
+		let mut msg = BString::from(super::utils::bindztrdup(seq, false));
 		msg.extend_from_slice(b" is ");
-		let bound = zw.zle.keymaps.lookup(&zw.ed.keymap, &seq).cloned();
+		let bound = zw.zle.keymaps.lookup(&zw.ed.keymap, seq);
 		match (bound, got) {
-			(Some(Bind::Str(s)), _) => msg.extend_from_slice(&super::utils::bindztrdup(&s, false)),
+			(Some(Bind::Str(s)), _) => msg.extend_from_slice(&super::utils::bindztrdup(s, false)),
 			(_, Got::Key(Some(name))) => msg.extend_from_slice(&super::utils::nicedup(&name)),
 			_ => msg.extend_from_slice(b"undefined-key"),
 		}

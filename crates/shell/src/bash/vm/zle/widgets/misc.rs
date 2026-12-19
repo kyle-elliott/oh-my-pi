@@ -411,12 +411,10 @@ pub const fn fixmagicspace(ed: &mut Editor) {
 	ed.lastchar_wide = Some(' ');
 }
 
-/// Whether `magic-space` expands history after inserting at a cursor
-/// that is now `cs`: unless a `bang"` sequence (at the start or after a
-/// backslash, where it stops history expansion) begins at least two
-/// characters before the cursor. `line` is the line before the space
-/// went in.
-pub fn magicspace_expands(line: &[char], bang: char, cs: usize) -> bool {
+/// Where `magic-space`'s scan of `line`, the line before the space goes
+/// in, stops: at the first `bang"` sequence at the start or after a
+/// backslash (where it stops history expansion), else at the end.
+pub fn magicspace_stop(line: &[char], bang: char) -> usize {
 	let mut q = 0;
 	while q < line.len() {
 		if line[q] == bang && line.get(q + 1) == Some(&'"') && (q == 0 || line[q - 1] == '\\') {
@@ -424,7 +422,14 @@ pub fn magicspace_expands(line: &[char], bang: char, cs: usize) -> bool {
 		}
 		q += 1;
 	}
-	q + 2 > cs
+	q
+}
+
+/// Whether `magic-space` expands history after inserting at a cursor
+/// that is now `cs`: unless its scan stopped (see [`magicspace_stop`]) at
+/// least two characters before the cursor.
+pub const fn magicspace_expands(stop: usize, cs: usize) -> bool {
+	stop + 2 > cs
 }
 
 /// Widget `magic-space` (zsh `magicspace`): insert a space, then expand
@@ -442,9 +447,9 @@ pub fn magicspace(zw: &mut Zw<'_, '_>) -> WResult {
 		return WResult::Done(self_insert(zw.ed));
 	}
 	let bang = char::from(bangchar);
-	let before = zw.ed.line.clone();
+	let stop = magicspace_stop(&zw.ed.line, bang);
 	let ret = self_insert(zw.ed);
-	if ret != 0 || !magicspace_expands(&before, bang, zw.ed.cs) {
+	if ret != 0 || !magicspace_expands(stop, zw.ed.cs) {
 		return WResult::Done(ret);
 	}
 	super::edit::doexpandhist(zw, Box::default(), move |_, _| WResult::Done(ret))
@@ -604,10 +609,10 @@ mod tests {
 	fn magic_space_and_cursor_position() {
 		let l: Vec<char> = "echo !\"x".chars().collect();
 		// `!"` not at the start nor after a backslash: expand.
-		assert!(magicspace_expands(&l, '!', 9));
+		assert!(magicspace_expands(magicspace_stop(&l, '!'), 9));
 		let l: Vec<char> = "\\!\"x".chars().collect();
-		assert!(!magicspace_expands(&l, '!', 5));
-		assert!(magicspace_expands(&l, '!', 2));
+		assert!(!magicspace_expands(magicspace_stop(&l, '!'), 5));
+		assert!(magicspace_expands(magicspace_stop(&l, '!'), 2));
 		let e = ed("a b", 1);
 		assert_eq!(
 			whatcursorposition_msg(&e),

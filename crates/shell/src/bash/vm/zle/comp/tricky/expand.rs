@@ -233,7 +233,7 @@ pub fn doexpansion(
 			};
 			// zsh compares the node with the word it put in: no
 			// substitution left the same word (its nulls removed in place).
-			let mut same = ss.clone();
+			let mut same = ss;
 			remnulargs(&mut same);
 			let unchanged = nodes.len() == 1 && nodes[0] == same;
 			if lst != COMP_LIST_EXPAND && lst != COMP_EXPAND {
@@ -322,13 +322,17 @@ fn expanded(
 fn insert_expansions(zw: &mut Zw<'_, '_>, vl: Vec<Vec<u8>>, lst: i32, k: K<i32>) -> WResult {
 	if lst == COMP_LIST_EXPAND {
 		let c = &mut *zw.zle.comp;
-		let origline = c.tricky.origline.clone().unwrap_or_default();
+		let origline = c
+			.tricky
+			.origline
+			.as_deref()
+			.map_or(&[][..], |o| o.as_slice());
 		c.line.cs = 0;
 		let ll = c.line.ll();
 		c.line.foredel(ll);
 		c.line.spaceinline(origline.len());
 		if let Some(l) = c.line.s.as_mut() {
-			l[..origline.len()].copy_from_slice(&origline);
+			l[..origline.len()].copy_from_slice(origline);
 		}
 		c.line.cs = usize::try_from(c.tricky.origcs).unwrap_or(0);
 		let items: Vec<BString> = vl

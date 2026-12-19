@@ -616,10 +616,10 @@ pub fn get_comp_string_in(
 			if varq {
 				tt = words.get(ix(i64::from(t.clwpos))).cloned().flatten();
 			}
-			let ttv = tt.clone().unwrap_or_default();
+			let mut ttv = tt.clone().unwrap_or_default();
 			let mut si = ident_end(&ttv, 0, false);
-			let name = ttv[..si].to_vec();
-			t.varname = Some(BString::from(name.clone()));
+			let name = &ttv[..si];
+			t.varname = Some(BString::from(name));
 			if at(&ttv, si) == b'+' {
 				si += 1;
 			}
@@ -627,14 +627,15 @@ pub fn get_comp_string_in(
 			if lev > 0 || (si as i64) > i64::from(zlemetacs_qsub) - i64::from(wb) {
 				s = None;
 				inwhat = IN_MATH;
-				let kp = param(&name);
-				t.keypm = kp.map(|_| BString::from(name.clone()));
+				let kp = param(name);
+				t.keypm = kp.map(|_| BString::from(name));
 				t.insubscr = if kp == Some(true) { 2 } else { 1 };
 			} else if at(&ttv, si) == b'=' {
 				if i64::from(zlemetacs_qsub) > i64::from(wb) + si as i64 {
 					si += 1;
 					wb += si as i32;
-					s = Some(ttv[si.min(ttv.len())..].to_vec());
+					ttv.drain(..si.min(ttv.len()));
+					s = Some(ttv);
 					inwhat = IN_ENV;
 				} else {
 					let mut p = si;
@@ -679,33 +680,33 @@ pub fn get_comp_string_in(
 
 	// Subscripts: inside brackets is taken as arithmetic.
 	if inwhat != IN_MATH {
-		let sv = s.clone().unwrap_or_default();
+		let sv: &[u8] = s.as_deref().unwrap_or_default();
 		let lim = i64::from(zlemetacs_qsub) - i64::from(wb);
 		let mut i = 0;
-		let mut nnb = if ident_once(&sv, 0) == 0 {
-			mb_metacharlen(&sv, 0)
+		let mut nnb = if ident_once(sv, 0) == 0 {
+			mb_metacharlen(sv, 0)
 		} else {
 			0
 		};
 		let (mut nb, mut ne): (Option<usize>, Option<usize>) = (None, None);
 		let mut tp = 0usize;
 		if t.lincmd != 0 {
-			while at(&sv, tp) == INBRACK && (tp as i64) < lim {
+			while at(sv, tp) == INBRACK && (tp as i64) < lim {
 				tp += 1;
 			}
 		}
 		while (tp as i64) < lim {
-			if at(&sv, tp) == INBRACK {
+			if at(sv, tp) == INBRACK {
 				i += 1;
 				nb = Some(nnb);
 				ne = Some(tp);
 				tp += 1;
-			} else if i > 0 && at(&sv, tp) == OUTBRACK {
+			} else if i > 0 && at(sv, tp) == OUTBRACK {
 				i -= 1;
 				tp += 1;
 			} else {
-				let nclen = mb_metacharlen(&sv, tp);
-				if ident_once(&sv, tp) == tp {
+				let nclen = mb_metacharlen(sv, tp);
+				if ident_once(sv, tp) == tp {
 					nnb = tp + nclen;
 				}
 				tp += nclen;
@@ -1234,9 +1235,9 @@ fn braces(t: &mut State, word: &mut Vec<u8>, offs: &mut i32, o: &CompStrOpts) {
 	for k in 0..t.brend.len() {
 		let (p0, l) = (ix(i64::from(t.brend[k].pos)), ix(i64::from(t.brend[k].qpos)));
 		let from = (p0 + l).min(predup.len());
-		let rest = predup[from..].to_vec();
+		let rest = &predup[from..];
 		t.brend[k].pos = i32::try_from(rest.len()).unwrap_or(0);
-		t.brend[k].qpos = i32::try_from(quotename(t, &rest, o.quote).len()).unwrap_or(0);
+		t.brend[k].qpos = i32::try_from(quotename(t, rest, o.quote).len()).unwrap_or(0);
 		predup.drain(p0.min(from)..from);
 	}
 	if hascom != 0 {

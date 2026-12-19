@@ -698,7 +698,7 @@ pub fn set_comp_sep(ex: &mut Expander<'_, '_>, c: &mut Comp) -> i32 {
 	let (mut pre, mut suf) = if isset(ex, ZshOpt::Completeinword) {
 		(ns[..soffs].to_vec(), ns[soffs..].to_vec())
 	} else {
-		(ns.clone(), Vec::new())
+		(ns, Vec::new())
 	};
 	untokenize(&mut pre);
 	untokenize(&mut suf);
@@ -713,7 +713,7 @@ pub fn set_comp_sep(ex: &mut Expander<'_, '_>, c: &mut Comp) -> i32 {
 	qip.extend_from_slice(&get(&c.complete.compiprefix));
 	qip.extend_from_slice(&multiquote(ex, c, &qp, true));
 	c.complete.compqiprefix = Some(qip.into());
-	let mut qis = multiquote(ex, c, &qs, true).to_vec();
+	let mut qis: Vec<u8> = multiquote(ex, c, &qs, true).into();
 	qis.extend_from_slice(&get(&c.complete.compisuffix));
 	qis.extend_from_slice(&get(&c.complete.compqisuffix));
 	c.complete.compqisuffix = Some(qis.into());

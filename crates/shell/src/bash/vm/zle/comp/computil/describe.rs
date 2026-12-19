@@ -342,12 +342,14 @@ impl CdState {
 				});
 			}
 			// Move entries with the same description next to each other.
-			let desc = |s: &Self, i: Option<usize>| s.strs[i.expect("set")].desc.clone();
+			let same = |s: &Self, a: Option<usize>, b: Option<usize>| {
+				s.strs[a.expect("set")].desc == s.strs[b.expect("set")].desc
+			};
 			let mut i = preplines;
 			let mut p = 0;
 			while i > 1 {
 				let mut q = p + 1;
-				if desc(self, grps[p]) == desc(self, grps[q]) {
+				if same(self, grps[p], grps[q]) {
 					i -= 1;
 					p += 1;
 					continue;
@@ -355,7 +357,7 @@ impl CdState {
 				let mut j = i as i64 - 2;
 				q += 1;
 				while j > 0 {
-					if desc(self, grps[p]) == desc(self, grps[q]) {
+					if same(self, grps[p], grps[q]) {
 						let tmp = grps[q];
 						grps.copy_within(p + 1..q, p + 2);
 						p += 1;

@@ -7,6 +7,8 @@
 //! Everything that runs shell code or waits is continuation-passing
 //! ([`K`]).
 
+use std::borrow::Cow;
+
 use bstr::BString;
 
 use super::{
@@ -61,8 +63,12 @@ fn restore_origline(c: &mut Comp) {
 	c.line.cs = 0;
 	let ll = c.line.ll();
 	c.line.foredel(ll);
-	let o = c.tricky.origline.clone().unwrap_or_default();
-	c.line.inststrlen(&o, true);
+	let o = c
+		.tricky
+		.origline
+		.as_deref()
+		.map_or(&[][..], |o| o.as_slice());
+	c.line.inststrlen(o, true);
 	c.line.cs = usize::try_from(c.tricky.origcs).unwrap_or(0);
 }
 
@@ -422,13 +428,12 @@ pub fn callcompfunc(zw: &mut Zw<'_, '_>, s: BString, func: BString, k: K<()>) ->
 	let listrowsfirst = zw.isset(ZshOpt::Listrowsfirst);
 	let varedarg = zw.ed.varedarg.clone();
 	let listshown = zw.zle.display.listshown;
-	let s = s.to_vec();
 	// Quoting and the prefix/suffix need the shell's options.
 	fn q(ex: &mut crate::bash::vm::expand::Expander<'_, '_>, c: &Comp, t: &[u8]) -> BString {
 		let mut t = if c.core.linwhat == tricky::IN_MATH {
 			t.to_vec()
 		} else {
-			multiquote(ex, c, t, false).to_vec()
+			multiquote(ex, c, t, false).into()
 		};
 		untokenize(&mut t);
 		BString::from(t)
@@ -517,7 +522,7 @@ pub fn callcompfunc(zw: &mut Zw<'_, '_>, s: BString, func: BString, k: K<()>) ->
 			c.tricky.clwpos = 1;
 			c.tricky.clwnum = 2;
 			c.tricky.clwords.resize(2, BString::default());
-			c.tricky.clwords[1] = BString::from(s.clone());
+			c.tricky.clwords[1] = s;
 		}
 		aadd = 1;
 		if c.tricky.linarr != 0 {
@@ -537,7 +542,7 @@ pub fn callcompfunc(zw: &mut Zw<'_, '_>, s: BString, func: BString, k: K<()>) ->
 		aadd = 1;
 		"value"
 	};
-	c.complete.compcontext = Some(BString::from(context));
+	c.complete.compcontext = Some(Cow::Borrowed(context.as_bytes()));
 	c.complete.compwords = if usea && (aadd == 0 || !c.tricky.clwords.is_empty()) {
 		c.tricky
 			.clwords
@@ -553,7 +558,7 @@ pub fn callcompfunc(zw: &mut Zw<'_, '_>, s: BString, func: BString, k: K<()>) ->
 		Vec::new()
 	};
 	c.complete.compredirs = c.tricky.rdstrs.clone();
-	let mut p = parameter.to_vec();
+	let mut p: Vec<u8> = parameter.into();
 	untokenize(&mut p);
 	c.complete.compparameter = Some(p.into());
 	c.complete.compredirect = Some(redirect);
@@ -732,9 +737,9 @@ fn readback(c: &mut Comp, automenu: bool) {
 	} else {
 		0
 	};
-	match c.complete.compinsert.clone() {
+	match c.complete.compinsert.as_ref() {
 		None => c.core.useline = 0,
-		Some(ins) if has(Some(&ins), b"tab") => c.core.useline = -1,
+		Some(ins) if has(Some(ins), b"tab") => c.core.useline = -1,
 		Some(ins) if ins == "unambig" || ins == "unambiguous" || ins == "automenu-unambiguous" => {
 			c.core.useline = 1;
 			c.tricky.usemenu = 0;
@@ -746,7 +751,7 @@ fn readback(c: &mut Comp, automenu: bool) {
 		Some(ins) if ins.first().is_some_and(u8::is_ascii_digit) => {
 			c.core.useline = 1;
 			c.tricky.usemenu = 3;
-			c.core.insmnum = atoi(&ins);
+			c.core.insmnum = atoi(ins);
 			c.core.insspace = i32::from(ins.last() == Some(&b' '));
 		},
 		Some(ins) => {
@@ -805,13 +810,14 @@ pub fn makecomplist(zw: &mut Zw<'_, '_>, s: BString, incmd: i32, lst: i32, k: K<
 	let c = &mut *zw.zle.comp;
 	let (owb, owe, ooffs) = (c.tricky.wb, c.tricky.we, c.tricky.offs);
 	let compfunc = c.tricky.compfunc.clone();
-	let mut s = s.to_vec();
+	let mut s: Vec<u8> = s.into();
 	// Inside $...?
 	let mut parwb = -1;
 	if compfunc.is_some() {
 		let mut t = s.clone();
 		if let Some(b) = check_param(c, &mut t, false, false) {
-			s = t[b..].to_vec();
+			t.drain(..b);
+			s = t;
 			parwb = owb;
 			c.core.parwe = owe;
 			c.core.paroffs = ooffs;

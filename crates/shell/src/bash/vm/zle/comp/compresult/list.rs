@@ -11,7 +11,7 @@
 //! `calclist`) does not write the colour sequences of `%F`/`%K`, which
 //! zsh writes to the terminal even then.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, io::Write as _, sync::Arc};
 
 use bstr::ByteSlice;
 
@@ -245,9 +245,15 @@ pub fn printfmt_in(
 					cc += 1;
 				},
 				b'n' => {
-					let nc = n.to_string();
+					let mut buf = [0u8; 11];
+					let nc = {
+						let mut w = &mut buf[..];
+						let _ = write!(w, "{n}");
+						let left = w.len();
+						&buf[..11 - left]
+					};
 					if let Some(pr) = pr.as_deref_mut() {
-						pr.out.extend_from_slice(nc.as_bytes());
+						pr.out.extend_from_slice(nc);
 					}
 					cc += i32::try_from(nc.len()).unwrap_or(0);
 				},
@@ -476,12 +482,11 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 	for &g in &gs {
 		let (mut glong, mut gshort, mut ndisp, mut totl) = (1i32, zcols, 0i32, 0i32);
 		let mut hasf = false;
-		c.groups.get_mut(g).flags |= cgf::PACKED | cgf::ROWS;
-		let ylist = c.groups.get(g).ylist.clone();
+		let gr = c.groups.get_mut(g);
+		gr.flags |= cgf::PACKED | cgf::ROWS;
 		if onlyexpl == 0
-			&& let Some(pp) = ylist
+			&& let Some(pp) = &gr.ylist
 		{
-			let gr = c.groups.get_mut(g);
 			if !pp.is_empty() {
 				if !e.listpacked {
 					gr.flags &= !cgf::PACKED;
@@ -505,7 +510,7 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 			if nl || pp.len() < 2 {
 				// Count the lines.
 				gr.flags |= cgf::LINES;
-				for s in &pp {
+				for s in pp {
 					let mut sp: &[u8] = s;
 					while !sp.is_empty() {
 						if let Some(at) = sp.iter().position(|&ch| ch == b'\n') {
@@ -519,7 +524,7 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 					nlines += 1;
 				}
 			} else {
-				for s in &pp {
+				for s in pp {
 					let l = w(s);
 					ndisp += 1;
 					glong = glong.max(l);
@@ -530,27 +535,30 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 			}
 		} else if onlyexpl == 0 {
 			for i in 0..c.groups.get(g).matches.len() {
-				let m = c.groups.get(g).matches[i].clone();
-				if m.flags & cmf::FILE != 0 {
+				if c.groups.get(g).matches[i].flags & cmf::FILE != 0 {
 					hasf = true;
 				}
-				if c.core.menuacc != 0
-					&& !hasbrpsfx(
+				if c.core.menuacc != 0 {
+					// hasbrpsfx() needs the whole state: the match is copied.
+					let m = c.groups.get(g).matches[i].clone();
+					if !hasbrpsfx(
 						c,
 						&m,
 						prebr.as_ref().map(|s| s.as_slice()),
 						postbr.as_ref().map(|s| s.as_slice()),
 					) {
-					c.groups.get_mut(g).matches[i].flags |= cmf::HIDE;
-					continue;
-				}
-				c.groups.get_mut(g).matches[i].flags &= !cmf::HIDE;
-				if showall || m.flags & (cmf::NOLIST | cmf::MULT) == 0 {
-					if m.flags & (cmf::NOLIST | cmf::MULT) != 0 && m.str.is_empty() {
 						c.groups.get_mut(g).matches[i].flags |= cmf::HIDE;
 						continue;
 					}
-					let gr = c.groups.get_mut(g);
+				}
+				let gr = c.groups.get_mut(g);
+				let m = &mut gr.matches[i];
+				m.flags &= !cmf::HIDE;
+				if showall || m.flags & (cmf::NOLIST | cmf::MULT) == 0 {
+					if m.flags & (cmf::NOLIST | cmf::MULT) != 0 && m.str.is_empty() {
+						m.flags |= cmf::HIDE;
+						continue;
+					}
 					if let Some(disp) = &m.disp
 						&& m.flags & cmf::DISPLINE != 0
 					{
@@ -924,8 +932,7 @@ pub fn printlist(
 	}
 	let gs: Vec<GId> = c.groups.list(c.core.amatches).collect();
 	for g in gs {
-		let expls = c.groups.get(g).expls.clone();
-		for ex in &expls {
+		for ex in &c.groups.get(g).expls {
 			if (ex.count != 0 || ex.always)
 				&& (ld.onlyexpl == 0 || ld.onlyexpl & (if ex.always { 2 } else { 1 }) != 0)
 			{
@@ -963,7 +970,7 @@ pub fn printlist(
 			})
 		};
 		if ld.onlyexpl == 0
-			&& let Some(pp) = gr.ylist.clone().filter(|p| !p.is_empty())
+			&& let Some(pp) = gr.ylist.as_ref().filter(|p| !p.is_empty())
 		{
 			if pnl {
 				list_nl(pr, &mut ml, &mut cl);
@@ -1212,8 +1219,7 @@ pub fn iprintm(
 	let mut len;
 	if let Some(disp) = &m.disp {
 		if m.flags & cmf::DISPLINE != 0 {
-			let disp = disp.clone();
-			printfmt_in(&disp, 0, Some(pr), false, e.columns, e.cs);
+			printfmt_in(disp, 0, Some(pr), false, e.columns, e.cs);
 			return;
 		}
 		let (out, w) = niceformatted(disp, e.cs);

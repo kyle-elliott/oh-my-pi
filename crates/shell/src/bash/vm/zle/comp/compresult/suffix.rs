@@ -7,6 +7,8 @@
 //! [`LineState::suffixlen`](crate::bash::vm::zle::utils::LineState) (the
 //! display shows it).
 
+use std::borrow::Cow;
+
 use bstr::BString;
 
 use crate::bash::{
@@ -85,7 +87,8 @@ pub fn makesuffix(zw: &mut Zw<'_, '_>, n: i32) {
 	let rem = zw.getsparam(b"ZLE_REMOVE_SUFFIX_CHARS");
 	let space = zw.getsparam(b"ZLE_SPACE_SUFFIX_CHARS");
 	let c = &mut zw.zle.comp;
-	let chars = rem.map_or_else(|| b" \t\n;&|".to_vec(), |s| metafy(&s));
+	let chars: Cow<'_, [u8]> =
+		rem.map_or(Cow::Borrowed(&b" \t\n;&|"[..]), |s| Cow::Owned(metafy(&s)));
 	addsuffixstring(c, Suftyp::PosStr, 0, &chars, n);
 	// Do this second so it takes precedence.
 	if let Some(s) = space.filter(|s| !s.is_empty()) {

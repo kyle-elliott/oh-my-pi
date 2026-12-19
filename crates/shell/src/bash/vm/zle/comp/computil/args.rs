@@ -13,7 +13,7 @@
 //! zsh's linked lists are vectors here: an argument is named by an
 //! [`ArgRef`] (set, list, index), an option by its index in its set.
 
-use std::sync::Arc;
+use std::{io::Write as _, sync::Arc};
 
 use bstr::BString;
 use serde::{Deserialize, Serialize};
@@ -1948,8 +1948,15 @@ pub fn comparguments(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 		},
 		b'n' => {
 			let v = head.optbeg + i64::from(!ctx.zsh_option(ZshOpt::Ksharrays)?);
+			// The number's text is formatted on the stack.
+			let mut buf = [0u8; 20];
+			let len = {
+				let mut w = &mut buf[..];
+				let _ = write!(w, "{v}");
+				20 - w.len()
+			};
 			px(ctx, &mut failed, |ex| {
-				params::setnparam(ex, &args[1], Number::Int(v), v.to_string().as_bytes(), 0).map(|_| ())
+				params::setnparam(ex, &args[1], Number::Int(v), &buf[..len], 0).map(|_| ())
 			})?;
 			0
 		},
