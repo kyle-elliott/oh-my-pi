@@ -27,6 +27,7 @@ use crate::bash::{
 		builtins::zsh_prompt::{Cap, TermCaps},
 		locale, state,
 		zle::{
+			Editor,
 			comp::{
 				self, Comp, K, compcore, compresult, tricky,
 				types::{Brinfo, Chdata, Cmatch, GId, Menuinfo, cmf},
@@ -158,13 +159,12 @@ fn atoi(s: &[u8]) -> i64 {
 
 /// zsh's `zlemetacs = 0; foredel(zlemetall, CUT_RAW); spaceinline(l);
 /// strncpy(zlemetaline, line, l); zlemetacs = cs;`.
-fn set_metaline(zw: &mut Zw<'_, '_>, line: &[u8], cs: i32) {
-	let ml = &mut zw.zle.comp.line;
+fn set_metaline(ml: &mut comp::MetaLine, ed: &mut Editor, line: &[u8], cs: i32) {
 	ml.cs = 0;
 	let ll = ml.ll();
 	ml.foredel(ll);
 	ml.spaceinline(line.len());
-	zw.ed.region_active = 0;
+	ed.region_active = 0;
 	if let Some(s) = ml.s.as_mut() {
 		s[..line.len()].copy_from_slice(line);
 	}
@@ -658,7 +658,7 @@ fn setmstatus(
 			} else {
 				line.get(cs..lastend.min(line.len())).unwrap_or_default()
 			};
-			set_metaline(zw, &sline, scs);
+			set_metaline(&mut zw.zle.comp.line, zw.ed, &sline, scs);
 			(p, s)
 		},
 		None => (
@@ -852,15 +852,13 @@ pub fn domenuselect(zw: &mut Zw<'_, '_>, dat: Option<Chdata>, k: K<i32>) -> WRes
 	if let Some(s) = zw.getsparam(b"MENUMODE") {
 		if s.as_slice() == b"interactive" {
 			mode = MM_INTER;
-			let orig = zw
-				.zle
-				.comp
+			let c = &mut *zw.zle.comp;
+			let orig = c
 				.tricky
 				.origline
-				.clone()
-				.map_or_default(Vec::from);
-			let ocs = zw.zle.comp.tricky.origcs;
-			set_metaline(zw, &orig, ocs);
+				.as_deref()
+				.map_or(&[][..], |o| o.as_slice());
+			set_metaline(&mut c.line, zw.ed, orig, c.tricky.origcs);
 			setmstatus(zw, &mut status, None);
 		} else if s.starts_with(b"search") {
 			mode = if s.windows(4).any(|w| w == b"back") {
@@ -1378,15 +1376,13 @@ fn ms_dispatch(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>) -> WResult {
 		}
 		// Entering interactive mode, as at the start.
 		ms.mode = MM_INTER;
-		let orig = zw
-			.zle
-			.comp
+		let c = &mut *zw.zle.comp;
+		let orig = c
 			.tricky
 			.origline
-			.clone()
-			.map_or_default(Vec::from);
-		let ocs = zw.zle.comp.tricky.origcs;
-		set_metaline(zw, &orig, ocs);
+			.as_deref()
+			.map_or(&[][..], |o| o.as_slice());
+		set_metaline(&mut c.line, zw.ed, orig, c.tricky.origcs);
 		let mut st = std::mem::take(&mut ms.status);
 		setmstatus(zw, &mut st, None);
 		ms.status = st;
@@ -1615,7 +1611,7 @@ fn ms_dispatch(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>) -> WResult {
 			c.tricky.origcs = ms.modecs;
 			c.tricky.origll = ms.modell;
 			let ll = usize::try_from(ms.modell).unwrap_or(0).min(modeline.len());
-			set_metaline(zw, &modeline[..ll], ms.modecs);
+			set_metaline(&mut zw.zle.comp.line, zw.ed, &modeline[..ll], ms.modecs);
 			zw.zle.comp.core.minfo.len = ms.modelen;
 			return ms_top(zw, ms);
 		}
@@ -1809,15 +1805,13 @@ fn ms_infer(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>, infer: bool, selfins: bool) ->
 	}
 	// Interactive mode: the line as typed, the character added, that line
 	// remembered.
-	let orig = zw
-		.zle
-		.comp
+	let c = &mut *zw.zle.comp;
+	let orig = c
 		.tricky
 		.origline
-		.clone()
-		.map_or_default(Vec::from);
-	let ocs = zw.zle.comp.tricky.origcs;
-	set_metaline(zw, &orig, ocs);
+		.as_deref()
+		.map_or(&[][..], |o| o.as_slice());
+	set_metaline(&mut c.line, zw.ed, orig, c.tricky.origcs);
 	let f: fn(&mut Zw<'_, '_>) -> WResult = if selfins {
 		misc::selfinsert
 	} else {
@@ -1978,7 +1972,7 @@ fn ms_undo(zw: &mut Zw<'_, '_>, mut ms: Box<Ms>) -> WResult {
 		return ms_exit(zw, ms);
 	};
 	undo::handleundo(zw.ed);
-	set_metaline(zw, &u.line, i32::try_from(u.cs).unwrap_or(0));
+	set_metaline(&mut zw.zle.comp.line, zw.ed, &u.line, i32::try_from(u.cs).unwrap_or(0));
 	{
 		let c = &mut *zw.zle.comp;
 		c.core.menuacc = u.acc;
