@@ -917,7 +917,7 @@ impl GitRepo {
 		if self.is_reftable() {
 			// `git merge-base` exits 1 for unrelated histories but 128 for fatal
 			// failures (missing ref, corrupt object); only the former is `None`.
-			let args = ["merge-base".to_owned(), a.to_owned(), b.to_owned()];
+			let args = ["merge-base", a, b];
 			let out = super::cli::run_sync(self.root(), &args, super::cli::SYNC_TIMEOUT)?;
 			return match out.exit_code {
 				0 => Ok(nonempty(out.stdout.trim())),

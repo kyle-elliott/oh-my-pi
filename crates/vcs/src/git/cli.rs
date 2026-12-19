@@ -20,6 +20,7 @@ use std::os::fd::AsRawFd as AsRawPipe;
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle as AsRawPipe;
 use std::{
+	borrow::Borrow,
 	ffi::OsStr,
 	path::Path,
 	process::Stdio,
@@ -103,7 +104,7 @@ pub(crate) struct CliOutput {
 
 impl CliOutput {
 	/// Convert a non-zero exit into [`Error::Cli`].
-	pub fn into_checked(self, args: &[String]) -> Result<Self> {
+	pub fn into_checked<S: Borrow<str>>(self, args: &[S]) -> Result<Self> {
 		if self.exit_code == 0 {
 			return Ok(self);
 		}
@@ -137,10 +138,10 @@ pub(crate) struct RunOptions {
 /// whole-worktree status on a large repo polled by every open session is far
 /// cheaper with both. Writes pin both off so a transient subprocess never
 /// mutates fsmonitor/untracked-cache state in the index.
-fn hardened_args(args: &[String], read_only: bool) -> Vec<&str> {
+fn hardened_args<S: Borrow<str>>(args: &[S], read_only: bool) -> Vec<&str> {
 	let mut out = Vec::with_capacity(args.len() + 4);
 	if read_only {
-		if !args.iter().any(|arg| arg == "--no-optional-locks") {
+		if !args.iter().any(|arg| arg.borrow() == "--no-optional-locks") {
 			out.push("--no-optional-locks");
 		}
 	} else {
@@ -149,7 +150,7 @@ fn hardened_args(args: &[String], read_only: bool) -> Vec<&str> {
 			out.push(pin);
 		}
 	}
-	out.extend(args.iter().map(String::as_str));
+	out.extend(args.iter().map(Borrow::borrow));
 	out
 }
 
@@ -392,7 +393,11 @@ pub(crate) fn prefers_in_process(err: &Error) -> bool {
 /// [`SYNC_TIMEOUT`] so a stalled git cannot freeze the UI. Stdout/stderr are
 /// drained concurrently with capped retention, so output larger than the OS
 /// pipe buffer can never stall the child into a spurious timeout.
-pub(crate) fn run_sync(cwd: &Path, args: &[String], timeout: Duration) -> Result<CliOutput> {
+pub(crate) fn run_sync<S: Borrow<str>>(
+	cwd: &Path,
+	args: &[S],
+	timeout: Duration,
+) -> Result<CliOutput> {
 	run_sync_capped(cwd, args, timeout, OUTPUT_LIMIT_BYTES)
 }
 
@@ -419,9 +424,9 @@ pub(crate) fn run_sync_write(
 /// than a constant read inside the reader threads so a test can exercise the
 /// truncation contract on one call without lowering the limit for every other
 /// invocation in the process.
-pub(crate) fn run_sync_capped(
+pub(crate) fn run_sync_capped<S: Borrow<str>>(
 	cwd: &Path,
-	args: &[String],
+	args: &[S],
 	timeout: Duration,
 	limit: usize,
 ) -> Result<CliOutput> {
@@ -429,9 +434,9 @@ pub(crate) fn run_sync_capped(
 }
 
 /// Shared synchronous runner: read-only when `write` is `None`.
-fn run_sync_impl(
+fn run_sync_impl<S: Borrow<str>>(
 	cwd: &Path,
-	args: &[String],
+	args: &[S],
 	timeout: Duration,
 	limit: usize,
 	write: Option<&SyncWrite<'_>>,
