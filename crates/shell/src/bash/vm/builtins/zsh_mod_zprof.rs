@@ -200,14 +200,13 @@ pub fn enter(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, name: &[u8], line:
 		Ok(n) => n,
 		Err(e) => return k.fail(e),
 	};
-	let name = name.as_slice();
 	let depth = vp.frames.len();
 	p.drop_stale(depth - 1);
-	let f = if let Some(i) = p.funcs.iter().position(|f| f.name.as_slice() == name) {
+	let f = if let Some(i) = p.funcs.iter().position(|f| f.name == name) {
 		i
 	} else {
 		p.funcs
-			.push(Pfunc { name: BString::from(name), calls: 0, time: 0.0, self_: 0.0 });
+			.push(Pfunc { name, calls: 0, time: 0.0, self_: 0.0 });
 		p.funcs.len() - 1
 	};
 	let arc = p.stack.last().map(|top| {

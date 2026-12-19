@@ -854,7 +854,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 	fn findcmd(&mut self, arg0: &[u8]) -> G<Option<BString>> {
 		let raw = unmetafy(arg0);
 		let mut cn: Option<BString> = match self.ctx.record(Key::CmdHash(BStr::new(&raw)))? {
-			Some(Record::CmdHash { path, .. }) => Some(metafy(&path).into()),
+			Some(Record::CmdHash { path, .. }) => Some(metafy(path).into()),
 			_ => None,
 		};
 		if cn.is_none() && self.isset(ZshOpt::Hashcmds)? && !isrelative(arg0) {
@@ -968,7 +968,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 	fn nodes(&mut self, ht: Ht) -> G<Vec<(BString, Hn)>> {
 		let words = |ctx: &mut Ctx<'_, '_>, key: MiscKey| -> Result<Vec<BString>, Need> {
 			Ok(match ctx.record(Key::Misc(key))? {
-				Some(Record::Words(w)) => w,
+				Some(Record::Words(w)) => w.clone(),
 				_ => Vec::new(),
 			})
 		};

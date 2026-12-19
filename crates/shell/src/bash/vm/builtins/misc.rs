@@ -22,6 +22,19 @@ fn words(store: &mut dyn StateStore, vp: &Vproc, key: MiscKey) -> Result<Vec<BSt
 	})
 }
 
+/// Whether the list-valued misc record `key` holds `name`.
+fn words_contain(
+	store: &mut dyn StateStore,
+	vp: &Vproc,
+	key: MiscKey,
+	name: &[u8],
+) -> Result<bool, StoreError> {
+	Ok(matches!(
+		state::record(store, vp, Key::Misc(key))?,
+		Some(Record::Words(w)) if w.iter().any(|w| w == name)
+	))
+}
+
 /// Store a list-valued misc record (removed when empty).
 fn store_words(ctx: &mut Ctx<'_, '_>, key: MiscKey, list: Vec<BString>) {
 	let rec = (!list.is_empty()).then_some(Record::Words(list));
@@ -30,16 +43,12 @@ fn store_words(ctx: &mut Ctx<'_, '_>, key: MiscKey, list: Vec<BString>) {
 
 /// Whether the loadable builtin `name` was loaded by `enable -f`.
 pub fn loaded(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<bool, StoreError> {
-	Ok(words(ctx.cx.store, ctx.vp, MiscKey::LoadedBuiltins)?
-		.iter()
-		.any(|w| w == name))
+	words_contain(ctx.cx.store, ctx.vp, MiscKey::LoadedBuiltins, name)
 }
 
 /// Whether the builtin `name` is enabled (not `enable -n`'d).
 pub fn enabled(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<bool, StoreError> {
-	Ok(!words(ctx.cx.store, ctx.vp, MiscKey::DisabledBuiltins)?
-		.iter()
-		.any(|w| w == name))
+	Ok(!words_contain(ctx.cx.store, ctx.vp, MiscKey::DisabledBuiltins, name)?)
 }
 
 /// The builtin command `name` resolves to, given what the host resolved
@@ -80,9 +89,7 @@ pub fn usable(
 		return Ok(None);
 	}
 	if name == b"strmatch" {
-		let on = words(store, vp, MiscKey::LoadedBuiltins)?
-			.iter()
-			.any(|w| w == name);
+		let on = words_contain(store, vp, MiscKey::LoadedBuiltins, name)?;
 		return Ok(on.then_some(IntrinsicId::Strmatch));
 	}
 	let resolved = resolved.filter(|&id| id != IntrinsicId::Strmatch);

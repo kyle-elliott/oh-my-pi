@@ -774,23 +774,23 @@ impl Run<'_, '_> {
 			let d = Diag::Unsupported { what: "histsubstpattern in history substitution".into() };
 			return Err(Stop::Error(BangError(Some(d), None)));
 		}
-		let (Some(l), Some(r)) = (self.h.st.hsubl.clone(), self.h.st.hsubr.clone()) else {
+		let (Some(l), Some(r)) = (self.h.st.hsubl.as_ref(), self.h.st.hsubr.as_ref()) else {
 			return Ok(false);
 		};
-		let (inp, gbal) = if l.is_empty() {
-			(s.clone(), false)
+		let (inp, gbal): (&[u8], bool) = if l.is_empty() {
+			(s.as_slice(), false)
 		} else {
 			(l, gbal)
 		};
-		let Some(first) = s.find(&inp) else {
+		let Some(first) = s.find(inp) else {
 			return Ok(false);
 		};
-		let rep = convamps(&r, &inp);
+		let rep = convamps(r, inp);
 		let mut out = BString::from(&s[..first]);
 		out.extend_from_slice(&rep);
 		let mut i = first + inp.len();
 		if gbal && !inp.is_empty() {
-			while let Some(p) = s[i..].find(&inp) {
+			while let Some(p) = s[i..].find(inp) {
 				out.extend_from_slice(&s[i..i + p]);
 				out.extend_from_slice(&rep);
 				i += p + inp.len();
@@ -1121,8 +1121,10 @@ impl Run<'_, '_> {
 			}
 			if self.o.bash && matches!(c, Some(b'a' | b'A' | b'c' | b'P' | b'l' | b'u' | b'Q')) {
 				self.herrflush();
-				let shown = c.map_or_else(String::new, |c| char::from(c).to_string());
-				return fail(format!("illegal modifier: {shown}"));
+				return fail(match c {
+					Some(c) => format!("illegal modifier: {}", char::from(c)),
+					None => String::from("illegal modifier: "),
+				});
 			}
 			match c {
 				Some(b'p') => self.ls.done = HISTFLAG_DONE | HISTFLAG_NOEXEC,
@@ -1202,8 +1204,10 @@ impl Run<'_, '_> {
 				},
 				other => {
 					self.herrflush();
-					let shown = other.map_or_else(String::new, |c| char::from(c).to_string());
-					return fail(format!("illegal modifier: {shown}"));
+					return fail(match other {
+						Some(c) => format!("illegal modifier: {}", char::from(c)),
+						None => String::from("illegal modifier: "),
+					});
 				},
 			}
 		}
@@ -1220,7 +1224,7 @@ impl Run<'_, '_> {
 			if cut > 0 {
 				let head = BString::from(&s[..cut]);
 				if let Ok(HistOut::Bytes(real)) = self.steps.ask(HistOp::RealPath { path: head })? {
-					let mut out = real.to_vec();
+					let mut out: Vec<u8> = real.into();
 					out.extend_from_slice(&s[cut..]);
 					return Ok(out);
 				}

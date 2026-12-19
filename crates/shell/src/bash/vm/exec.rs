@@ -8,7 +8,7 @@ use std::{
 	task::{Context, Poll},
 };
 
-use bstr::{BStr, BString, ByteSlice};
+use bstr::{BStr, BString, ByteSlice, ByteVec};
 
 use super::{
 	Cx, Kernel, assign_scope, builtins, command,
@@ -784,7 +784,7 @@ fn run_boundary(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>) -> bool {
 		}
 	}
 	let from_stdin = matches!(run.chain.links[0].origin, Origin::Stdin);
-	let mut kind = FrameKind::script(&run.src, Pos::START, ScriptKind::Run);
+	let mut kind = FrameKind::script(BString::from(&*run.src), Pos::START, ScriptKind::Run);
 	if let FrameKind::Script { stdin, .. } = &mut kind {
 		*stdin = from_stdin;
 	}
@@ -1671,7 +1671,7 @@ fn read_script_line(
 		// A script line past `EngineConfig::input_limit`: reported, and the
 		// script ends there with status 1.
 		ProbeResult::Bytes(Err(msg)) => {
-			k.diag(cx, vp, 0, Diag::Usage { msg: msg.to_string().into() });
+			k.diag(cx, vp, 0, Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 			vp.status = 1;
 			if let FrameKind::Script { src, pos, aux, stdin, .. } = &mut top_frame(vp).kind {
 				// An input error is not EOF: don't let the parser finish a
@@ -1794,7 +1794,7 @@ pub fn pop_frame(root: &mut Root, store: &mut dyn StateStore, vp: &mut Vproc) {
 		&& let Some(top) = top
 		&& state::scope_may_bind(root, vp, top)
 	{
-		match state::scope_var(store, vp, top, b"-") {
+		match state::scope_var_ref(store, vp, top, b"-") {
 			// `local -`: the function's `set -o` changes end with it.
 			Ok(Some(Some(saved))) => {
 				vp.restore_opts
@@ -1880,7 +1880,7 @@ fn zsh_pop(
 /// of the op waiting for it (the scope is popped next).
 fn pass_reply(root: &mut Root, store: &mut dyn StateStore, vp: &Vproc) {
 	let reply = match state::scope_count(root, vp).checked_sub(1) {
-		Some(top) => match state::scope_var(store, vp, top, b"REPLY") {
+		Some(top) => match state::scope_var_ref(store, vp, top, b"REPLY") {
 			Ok(var) => var
 				.flatten()
 				.and_then(|v| v.as_scalar().map(<[u8]>::to_vec))
@@ -2056,15 +2056,15 @@ fn break_loops(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, n: u32, cont: bo
 	let mut remaining = n.max(1);
 	loop {
 		let f = top_frame(vp);
-		if let Some(rec) = f.loops.last().cloned() {
+		if let Some(&LoopRec { depth, exit, cont: next, .. }) = f.loops.last() {
 			// More levels than loops: the outermost loop ends.
 			if remaining > 1 && f.loops.len() > 1 {
 				f.loops.pop();
-				truncate(vp, rec.depth);
+				truncate(vp, depth);
 				remaining -= 1;
 				continue;
 			}
-			truncate(vp, rec.depth);
+			truncate(vp, depth);
 			// The status is the builtin's: 0, or 1 for `break 0` (which
 			// leaves every loop).
 			let status = vp.status;
@@ -2074,7 +2074,7 @@ fn break_loops(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, n: u32, cont: bo
 			if let Some(r) = f.loops.last_mut() {
 				r.status = status;
 			}
-			f.pc = if cont { rec.cont } else { rec.exit };
+			f.pc = if cont { next } else { exit };
 			return;
 		}
 		let crossable = matches!(
@@ -3152,7 +3152,7 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, unit: &Arc<Unit>, o
 				super::xtrace::emit(k, cx, vp, line, &body);
 			}
 			// `$?` stays the previous command's until an arm decides it.
-			top_frame(vp).cases.push((subject, false));
+			top_frame(vp).cases.push((Vec::from(subject).into(), false));
 			Flow::Next
 		},
 		Opcode::CaseArm => case_arm(k, vp, cx, unit, op, line),
@@ -3431,13 +3431,13 @@ fn time_end(
 	} else {
 		start
 	};
-	let format = if op.b == 1 {
-		BString::from(POSIX_TIMEFORMAT)
+	let format: &[u8] = if op.b == 1 {
+		POSIX_TIMEFORMAT
 	} else {
 		match state::lookup(&k.root, cx.store, vp, b"TIMEFORMAT") {
-			Ok(Some(v)) => BString::from(v.as_scalar().unwrap_or_default()),
-			Ok(None) if posix => BString::from("user\t%2lU\nsys\t%2lS"),
-			Ok(None) => BString::from(BASH_TIMEFORMAT),
+			Ok(Some(v)) => v.as_scalar().unwrap_or_default(),
+			Ok(None) if posix => b"user\t%2lU\nsys\t%2lS",
+			Ok(None) => BASH_TIMEFORMAT,
 			Err(err) => {
 				k.fail(err);
 				return;
@@ -3452,7 +3452,7 @@ fn time_end(
 		end.user.saturating_sub(start.user),
 		end.sys.saturating_sub(start.sys),
 	];
-	match time_report(&format, times) {
+	match time_report(format, times) {
 		Ok(text) => vp
 			.out
 			.push_back(PendingWrite { fd: 2, bytes: text.into(), off: 0 }),
@@ -3476,9 +3476,9 @@ fn zsh_time_end(
 	start: super::proc::TimeMark,
 	end: super::proc::TimeMark,
 ) {
-	let format = match state::lookup(&k.root, cx.store, vp, b"TIMEFMT") {
-		Ok(Some(v)) => BString::from(v.as_scalar().unwrap_or_default()),
-		Ok(None) => BString::from(ZSH_TIMEFMT),
+	let format: &[u8] = match state::lookup(&k.root, cx.store, vp, b"TIMEFMT") {
+		Ok(Some(v)) => v.as_scalar().unwrap_or_default(),
+		Ok(None) => ZSH_TIMEFMT,
 		Err(err) => {
 			k.fail(err);
 			return;
@@ -3491,13 +3491,13 @@ fn zsh_time_end(
 			end.user.saturating_sub(start.user),
 			end.sys.saturating_sub(start.sys),
 		];
-		zsh_time_report(&format, desc, times)
+		zsh_time_report(format, desc, times)
 	} else {
 		let cpu = cx.host.cpu_times().unwrap_or_default();
 		let real = end.real.saturating_sub(k.start_ns);
-		let mut text = zsh_time_report(&format, b"shell", [real, cpu.user_ns, cpu.sys_ns]);
+		let mut text = zsh_time_report(format, b"shell", [real, cpu.user_ns, cpu.sys_ns]);
 		let children = [real, cpu.child_user_ns, cpu.child_sys_ns];
-		text.extend_from_slice(&zsh_time_report(&format, b"children", children));
+		text.extend_from_slice(&zsh_time_report(format, b"children", children));
 		text
 	};
 	vp.out
@@ -3788,12 +3788,12 @@ fn for_in(
 	let f = top_frame(vp);
 	let depth = depths(f);
 	let kind = if op.flags & Op::SELECT != 0 {
-		LoopKind::Select { var, items, first: true, more: 0 }
+		LoopKind::Select { var: Vec::from(var).into(), items: items.into(), first: true, more: 0 }
 	} else if multi {
 		let vars = var.split(|&c| c == b'\n').map(BString::from).collect();
 		LoopKind::ForMulti { vars, items, next: 0 }
 	} else {
-		LoopKind::For { var, items, next: 0 }
+		LoopKind::For { var: Vec::from(var).into(), items, next: 0 }
 	};
 	f.loops
 		.push(LoopRec { kind, status, iterations: 0, exit, cont: pc + 1, depth });
@@ -3952,7 +3952,7 @@ fn zsh_case_hit(
 ) -> Result<bool, Flow> {
 	let hit = expanding(k, vp, cx, Slot::Words, record, line, |ex| {
 		for &w in pats {
-			let text = ex.pattern(unit, &unit.words[w as usize])?;
+			let text = ex.pattern_text(unit, &unit.words[w as usize])?;
 			let prog =
 				super::zsh::zpattern::compile(ex, &text, crate::bash::pattern::zsh::PatFlags::NONE)?;
 			if super::zsh::zpattern::matches(ex, &prog, subject)? {
@@ -3979,7 +3979,7 @@ fn bash_case_hit(
 	let patterns = expanding(k, vp, cx, Slot::Words, record, line, |ex| {
 		let mut out = Vec::with_capacity(pats.len());
 		for &w in pats {
-			out.push(ex.pattern(unit, &unit.words[w as usize])?);
+			out.push(ex.pattern_text(unit, &unit.words[w as usize])?);
 		}
 		Ok(out)
 	})?;
@@ -4934,7 +4934,7 @@ pub fn start_trap(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, key: TrapKey)
 			return false;
 		},
 	};
-	let started = push_trap(k, vp, cx, key, &action, trap_mode);
+	let started = push_trap(k, vp, cx, key, action, trap_mode);
 	if started && key == TrapKey::Exit && vp.parent.is_none() && !vp.runs.is_empty() {
 		// A root run is a shell invocation: consume its EXIT trap when it
 		// fires, rather than carrying it into the next invocation.
@@ -4952,7 +4952,7 @@ fn push_trap(
 	vp: &mut Vproc,
 	cx: &mut Cx<'_>,
 	key: TrapKey,
-	action: &[u8],
+	action: BString,
 	trap_mode: ModeId,
 ) -> bool {
 	// A trap runs in the mode of the code that set it; the
@@ -4996,7 +4996,7 @@ fn push_trap(
 	state::push_scope(&mut k.root, cx.store, vp, scope);
 	let status = vp.status;
 	vp.blocked = None;
-	push_script(vp, action, 1, ScriptKind::Trap {
+	push_script_src(vp, action, 1, ScriptKind::Trap {
 		key,
 		status,
 		cancel: None,
@@ -5151,6 +5151,11 @@ pub fn finish_cancel(root: &mut Root, store: &mut dyn StateStore, vp: &mut Vproc
 
 /// Push a script frame running `src` (`eval`, `source`).
 pub fn push_script(vp: &mut Vproc, src: &[u8], line: u32, what: ScriptKind) {
+	push_script_src(vp, BString::from(src), line, what);
+}
+
+/// [`push_script`] taking the source by value.
+fn push_script_src(vp: &mut Vproc, src: BString, line: u32, what: ScriptKind) {
 	if matches!(what, ScriptKind::Trap { .. }) {
 		vp.trap_frames += 1;
 	}
@@ -5429,7 +5434,7 @@ fn zsh_leave(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, target: usize) {
 	pop_frame(&mut k.root, cx.store, vp);
 	match exit {
 		Some(builtins::trap::ScopeExit::Text { action, mode }) => {
-			push_trap(k, vp, cx, TrapKey::Exit, &action, mode);
+			push_trap(k, vp, cx, TrapKey::Exit, action, mode);
 		},
 		Some(builtins::trap::ScopeExit::Func(rec)) => {
 			run_func_trap(k, vp, cx, TrapKey::Exit, BString::from("TRAPEXIT"), rec);
@@ -5486,30 +5491,35 @@ fn zsh_break(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, n: u32, cont: bool
 	let mut remaining = n.min(zsh_loop_count(vp)).max(1);
 	loop {
 		let f = top_frame(vp);
-		if let Some(rec) = f.loops.last().cloned() {
-			match rec.kind {
-				LoopKind::Try { always: false, .. } => {
+		if let Some(rec) = f.loops.last() {
+			let (depth, exit, next) = (rec.depth, rec.exit, rec.cont);
+			let try_always = match rec.kind {
+				LoopKind::Try { always, .. } => Some(always),
+				_ => None,
+			};
+			match try_always {
+				Some(false) => {
 					if let Some(LoopRec { kind: LoopKind::Try { pending, .. }, .. }) = f.loops.last_mut()
 					{
 						*pending = Some(TryEnd::Break { n: remaining, cont });
 					}
-					truncate(vp, rec.depth);
-					top_frame(vp).pc = rec.exit;
+					truncate(vp, depth);
+					top_frame(vp).pc = exit;
 					return;
 				},
-				LoopKind::Try { always: true, .. } => {
+				Some(true) => {
 					f.loops.pop();
-					truncate(vp, rec.depth);
+					truncate(vp, depth);
 					continue;
 				},
-				_ if remaining > 1 => {
+				None if remaining > 1 => {
 					f.loops.pop();
-					truncate(vp, rec.depth);
+					truncate(vp, depth);
 					remaining -= 1;
 					continue;
 				},
-				_ => {
-					truncate(vp, rec.depth);
+				None => {
+					truncate(vp, depth);
 					let status = vp.status;
 					let f = top_frame(vp);
 					// `continue` ends the body with its status too: the loop's
@@ -5517,7 +5527,7 @@ fn zsh_break(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, n: u32, cont: bool
 					if let Some(r) = f.loops.last_mut() {
 						r.status = status;
 					}
-					f.pc = if cont { rec.cont } else { rec.exit };
+					f.pc = if cont { next } else { exit };
 					return;
 				},
 			}
@@ -5758,7 +5768,7 @@ fn run_func_trap(
 	rec: Record,
 ) -> bool {
 	let mode = vp.mode;
-	if !push_trap(k, vp, cx, key, b"", mode) {
+	if !push_trap(k, vp, cx, key, BString::default(), mode) {
 		return false;
 	}
 	let number = builtins::trap::zsh_number(key, k.engine.config().platform);

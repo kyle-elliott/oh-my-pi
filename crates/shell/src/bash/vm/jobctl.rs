@@ -23,6 +23,7 @@
 //! job table after the scheduler turn that saw them ([`Shell::job_events`]).
 
 use std::{
+	borrow::Cow,
 	fmt::Write as _,
 	task::{Context, Poll, Waker},
 };
@@ -195,14 +196,14 @@ pub struct JobLine {
 /// there is no such job. The `(pwd …)` line is the caller's.
 pub fn format_job(vp: &Vproc, number: u32, how: JobLine, platform: Platform) -> Option<Vec<u8>> {
 	let job = vp.jobs.get(number)?;
-	let word: String = match job.state {
+	let word: Cow<'static, str> = match job.state {
 		JobState::Running if how.conted => "continued".into(),
 		JobState::Running => "running".into(),
 		JobState::Stopped(sig) => sigmsg(sig).into(),
 		JobState::Done(0) => "done".into(),
 		JobState::Done(status) => match death_signal(status, platform) {
 			Some(sig) => sigmsg(sig).into(),
-			None => format!("exit {status:<4}"),
+			None => format!("exit {status:<4}").into(),
 		},
 	};
 	let len = word.len().max(9);

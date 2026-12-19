@@ -55,19 +55,23 @@ impl List {
 	/// Read the list (`MiscKey::History` entries, `MiscKey::HistoryTimes`,
 	/// `MiscKey::HistoryCounts` = `[base, pending, in_file, session]`).
 	fn load(store: &mut dyn StateStore, vp: &Vproc) -> Result<Self, StoreError> {
-		let words = |store: &mut dyn StateStore, key| -> Result<Vec<BString>, StoreError> {
+		fn words<'a>(
+			store: &'a mut dyn StateStore,
+			vp: &'a Vproc,
+			key: MiscKey,
+		) -> Result<&'a [BString], StoreError> {
 			Ok(match state::record(store, vp, Key::Misc(key))? {
-				Some(Record::Words(w)) => w.clone(),
-				_ => Vec::new(),
+				Some(Record::Words(w)) => w,
+				_ => &[],
 			})
-		};
-		let entries = words(store, MiscKey::History)?;
-		let mut times: Vec<i64> = words(store, MiscKey::HistoryTimes)?
+		}
+		let entries = words(store, vp, MiscKey::History)?.to_vec();
+		let mut times: Vec<i64> = words(store, vp, MiscKey::HistoryTimes)?
 			.iter()
 			.map(|t| number(t).unwrap_or(0))
 			.collect();
 		times.resize(entries.len(), 0);
-		let counts = words(store, MiscKey::HistoryCounts)?;
+		let counts = words(store, vp, MiscKey::HistoryCounts)?;
 		let count = |i: usize| counts.get(i).and_then(|b| number(b));
 		Ok(Self {
 			entries,
@@ -518,7 +522,8 @@ pub fn fc(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut out = Vec::new();
 	let mut line = |i: usize| {
 		if numbered {
-			out.extend_from_slice((i as i64 + list.base).to_string().as_bytes());
+			let n = i as i64 + list.base;
+			out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
 		out.extend_from_slice(sep);
 		out.extend_from_slice(&list.entries[i]);

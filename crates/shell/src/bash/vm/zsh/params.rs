@@ -2653,7 +2653,7 @@ fn assign_elem_in_place(
 				append: false,
 			}
 		} else if let Some(buckets) = super::assoc_order::insert_buckets(items.len(), var.attrs) {
-			state::VarEdit::Insert { key: &edit_key, value: &value, buckets }
+			state::VarEdit::Insert { key: edit_key, value: value.into(), buckets }
 		} else {
 			// The table grows: zsh re-adds every entry.
 			let mut h = ZHash::from_stored(items, var.attrs);

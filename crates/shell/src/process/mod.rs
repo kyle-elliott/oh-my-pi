@@ -23,6 +23,7 @@ mod signals;
 mod timer;
 
 use std::{
+	borrow::Cow,
 	fs,
 	io::{self, IsTerminal, Read, Write},
 	mem,
@@ -598,12 +599,12 @@ pub fn shell_init(
 	// empty for it).
 	let options = options
 		.into_iter()
-		.map(|(opt, on)| (BString::from(<&'static str>::from(opt)), on))
+		.map(|(opt, on)| (Cow::Borrowed(<&'static str>::from(opt)), on))
 		.chain(
 			args
 				.zsh_options
 				.iter()
-				.map(|&(opt, on)| (BString::from(<&'static str>::from(opt)), on)),
+				.map(|&(opt, on)| (Cow::Borrowed(<&'static str>::from(opt)), on)),
 		)
 		.collect();
 	let zsh_fpath = (args.mode.dialect() == Dialect::Zsh)

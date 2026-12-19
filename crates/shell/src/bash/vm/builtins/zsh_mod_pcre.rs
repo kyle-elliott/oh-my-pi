@@ -205,8 +205,11 @@ fn get_substrings(
 		let before = count(0..whole.start);
 		let mbegin = before + ksh;
 		let mend = before + count(whole) + ksh - 1;
-		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), mbegin.to_string().as_bytes(), 10)?;
-		params::setnparam(ex, b"MEND", Number::Int(mend), mend.to_string().as_bytes(), 10)?;
+		let mut buf = std::fmt::NumBuffer::new();
+		let text = mbegin.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), text, 10)?;
+		let text = mend.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MEND", Number::Int(mend), text, 10)?;
 		if nelem > 0 {
 			let mut mbegin = Vec::with_capacity(nelem);
 			let mut mend = Vec::with_capacity(nelem);
@@ -232,16 +235,14 @@ pub fn pcre_match(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		ctx.usage("no pattern has been compiled");
 		return done(1);
 	};
-	let receptacle = BString::from(
-		ops.arg(b'a')
-			.filter(|_| ops.hasarg(b'a'))
-			.unwrap_or(&b"match"[..]),
-	);
-	let matched = BString::from(
-		ops.arg(b'v')
-			.filter(|_| ops.hasarg(b'v'))
-			.unwrap_or(&b"MATCH"[..]),
-	);
+	let receptacle: &[u8] = ops
+		.arg(b'a')
+		.filter(|_| ops.hasarg(b'a'))
+		.unwrap_or(b"match");
+	let matched: &[u8] = ops
+		.arg(b'v')
+		.filter(|_| ops.hasarg(b'v'))
+		.unwrap_or(b"MATCH");
 	let start = if ops.hasarg(b'n') {
 		let n = ops.arg(b'n').unwrap_or_default();
 		let Some(n) = getposint(n) else {
@@ -279,8 +280,8 @@ pub fn pcre_match(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	let ksh = i64::from(!ctx.zsh_option(ZshOpt::Ksharrays)?);
 	let utf8 = utf8_enabled(ctx)?;
 	let s = Substrings {
-		matchvar: Some(matched.as_slice()),
-		substravar: Some(receptacle.as_slice()),
+		matchvar: Some(matched),
+		substravar: Some(receptacle),
 		want_offset,
 		matched_in_arr: false,
 		want_begin_end: false,

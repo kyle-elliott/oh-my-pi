@@ -19,7 +19,7 @@
 //! Ported from zsh 5.9 `Src/Builtins/rlimits.c` (MIT-style licence,
 //! Copyright (c) 1992-1997 Paul Falstad and the zsh development group).
 
-use std::{fmt::Write as _, io};
+use std::{borrow::Cow, fmt::Write as _, io};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -178,7 +178,7 @@ impl State {
 			})
 			.collect();
 		let applied = match ctx.record(Key::Misc(MiscKey::ZshRlimits))? {
-			Some(Record::Words(w)) => decode(&w),
+			Some(Record::Words(w)) => decode(w),
 			_ => Vec::new(),
 		};
 		let current = RESINFO
@@ -231,14 +231,19 @@ impl State {
 /// `resource:soft:hard` (`-` for unlimited), as [`MiscKey::ZshRlimits`]
 /// keeps an applied limit.
 fn encode(res: Rlimit, l: Lim) -> BString {
-	let n = |v: u64| {
+	let name = <&'static str>::from(res);
+	// The name, two `:` and two u64s at most.
+	let mut s = Vec::with_capacity(name.len() + 42);
+	s.extend_from_slice(name.as_bytes());
+	for v in [l.cur, l.max] {
+		s.push(b':');
 		if v == INF {
-			String::from("-")
+			s.push(b'-');
 		} else {
-			v.to_string()
+			s.extend_from_slice(v.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
-	};
-	format!("{}:{}:{}", <&'static str>::from(res), n(l.cur), n(l.max)).into()
+	}
+	s.into()
 }
 
 /// [`encode`] backwards (malformed entries are skipped).
@@ -312,10 +317,10 @@ fn zstrtorlimt(s: &[u8]) -> (u64, &[u8]) {
 fn show_value(out: &mut Vec<u8>, lim: usize, val: u64) {
 	let r = &RESINFO[lim];
 	out.extend_from_slice(format!("{:<16}", r.name).as_bytes());
-	let text = if val == INF {
-		"unlimited\n".to_owned()
+	let text: Cow<'static, str> = if val == INF {
+		Cow::Borrowed("unlimited\n")
 	} else {
-		match r.kind {
+		Cow::Owned(match r.kind {
 			// `(int)(val / 3600)`, `(int)(val / 60) % 60`, `(int)(val % 60)`.
 			#[allow(clippy::cast_possible_truncation, reason = "zsh's int casts")]
 			Kind::Time => format!(
@@ -328,7 +333,7 @@ fn show_value(out: &mut Vec<u8>, lim: usize, val: u64) {
 			Kind::Number => format!("{val}\n"),
 			Kind::Memory if val >= 1024 * 1024 => format!("{}MB\n", val / (1024 * 1024)),
 			Kind::Memory => format!("{}kB\n", val / 1024),
-		}
+		})
 	};
 	out.extend_from_slice(text.as_bytes());
 }

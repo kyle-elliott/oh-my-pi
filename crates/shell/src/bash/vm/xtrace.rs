@@ -425,8 +425,8 @@ fn expand_ps4(k: &mut Kernel, cx: &mut Cx<'_>, vp: &mut Vproc, line: u32) -> Opt
 			k.mask.contains(crate::bash::event::EventKind::UnitCompiled),
 		)
 		.ok()?;
-	let w = tunit.words.last().cloned()?;
+	let w = tunit.words.last()?;
 	let mut log = Vec::new();
 	let mut ex = Expander::new(k, cx, vp, &mut log, false, line);
-	ex.scalar(&tunit, &w).ok()
+	ex.scalar(&tunit, w).ok()
 }

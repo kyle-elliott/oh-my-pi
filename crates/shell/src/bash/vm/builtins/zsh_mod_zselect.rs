@@ -59,14 +59,13 @@ pub fn zselect(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut outarray = BString::from("reply");
 	let mut outhash: Option<BString> = None;
 	let mut i = 0;
-	while let Some(word) = args.get(i) {
-		let arg = word.clone();
+	while let Some(arg) = args.get(i) {
 		if arg.first() == Some(&b'-') {
 			let mut p = 1;
 			while let Some(&c) = arg.get(p) {
 				match c {
 					b'a' | b'A' => {
-						let Some(name) = opt_arg(args, &mut i, &arg, p) else {
+						let Some(name) = opt_arg(args, &mut i, arg, p) else {
 							ctx.usage(format!("argument expected after -{}", char::from(c)));
 							return done(1);
 						};
@@ -87,7 +86,7 @@ pub fn zselect(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 					b'w' => which = 1,
 					b'e' => which = 2,
 					b't' => {
-						let Some(t) = opt_arg(args, &mut i, &arg, p) else {
+						let Some(t) = opt_arg(args, &mut i, arg, p) else {
 							ctx.usage(format!("argument expected after -{}", char::from(c)));
 							return done(1);
 						};
@@ -115,7 +114,7 @@ pub fn zselect(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 				}
 				p += 1;
 			}
-		} else if !handle_digits(ctx, &arg, &mut sets[which]) {
+		} else if !handle_digits(ctx, arg, &mut sets[which]) {
 			return done(1);
 		}
 		i += 1;

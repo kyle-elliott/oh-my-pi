@@ -66,7 +66,7 @@ impl Fmt {
 
 	/// zsh `quotedzputs`.
 	fn quoted(self, s: &[u8]) -> Vec<u8> {
-		quotedzputs(s, self.rc, self.cs)
+		quotedzputs(s, self.rc, self.cs).into_owned()
 	}
 
 	/// A `%s` of a zsh warning (`nicezputs`).

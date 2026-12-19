@@ -13,7 +13,7 @@ pub fn caller(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let array = |ctx: &mut Ctx<'_, '_>, name: &[u8]| {
 		callstack::array(ctx.k, ctx.cx.store, ctx.vp, name).map(Option::unwrap_or_default)
 	};
-	let lines = array(ctx, b"BASH_LINENO")?;
+	let mut lines = array(ctx, b"BASH_LINENO")?;
 	let files = array(ctx, b"BASH_SOURCE")?;
 	if lines.is_empty() || files.is_empty() {
 		return done(1);
@@ -23,7 +23,7 @@ pub fn caller(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		Err(st) => return done(st),
 	};
 	let Some(expr) = rest.first() else {
-		let mut out = lines[0].to_vec();
+		let mut out: Vec<u8> = std::mem::take(&mut lines[0]).into();
 		out.push(b' ');
 		out.extend_from_slice(files.get(1).map_or(&b"NULL"[..], |f| f.as_slice()));
 		out.push(b'\n');
@@ -59,7 +59,7 @@ pub fn caller(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	else {
 		return done(1);
 	};
-	let mut out = line.to_vec();
+	let mut out: Vec<u8> = line.into();
 	for part in [&func, &file] {
 		out.push(b' ');
 		out.extend_from_slice(part);

@@ -12,7 +12,7 @@
 //! keeps only facts derived from the store ([`Root`]), kept exact by its own
 //! writes and dropped when the store's epoch says another writer changed it.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use bstr::{BStr, BString};
 use hashbrown::DefaultHashBuilder;
@@ -176,6 +176,31 @@ impl Var {
 			VarValue::Assoc(items) => assoc_order_sized(items, self.attrs)
 				.into_iter()
 				.map(|(_, v)| v.clone())
+				.collect(),
+		}
+	}
+
+	/// Whether [`Var::values`] has an element (a scalar always does).
+	pub const fn has_values(&self) -> bool {
+		match &self.value {
+			VarValue::Str(_) => true,
+			VarValue::Indexed(items) => !items.is_empty(),
+			VarValue::Assoc(items) => !items.is_empty(),
+		}
+	}
+
+	/// Every (key, value) pair in [`Var::keys`] order, borrowed where the
+	/// variable holds them (indexes as decimal text).
+	pub fn pairs(&self) -> Vec<(Cow<'_, [u8]>, &BString)> {
+		match &self.value {
+			VarValue::Str(s) => vec![(Cow::Borrowed(&b"0"[..]), s)],
+			VarValue::Indexed(items) => items
+				.iter()
+				.map(|(i, v)| (Cow::Owned(i.to_string().into_bytes()), v))
+				.collect(),
+			VarValue::Assoc(items) => assoc_order_sized(items, self.attrs)
+				.into_iter()
+				.map(|(k, v)| (Cow::Borrowed(k.as_slice()), v))
 				.collect(),
 		}
 	}
@@ -598,31 +623,37 @@ impl Root {
 
 	/// Write (or remove, with `None`) a root record other than a variable
 	/// or a scope.
-	pub fn set_record(&mut self, store: &mut dyn StateStore, key: KeyBuf, rec: Option<Record>) {
-		match &key {
-			KeyBuf::Opt(opt) => {
-				let bit = opt_bit(*opt);
+	pub fn set_record(
+		&mut self,
+		store: &mut dyn StateStore,
+		key: impl RecordKey,
+		rec: Option<Record>,
+	) {
+		let key = key.key();
+		match key {
+			Key::Opt(opt) => {
+				let bit = opt_bit(opt);
 				self.opts_known |= bit;
-				if opt_value(*opt, rec.as_ref()) {
+				if opt_value(opt, rec.as_ref()) {
 					self.opts_on |= bit;
 				} else {
 					self.opts_on &= !bit;
 				}
 				self.opts_gen += 1;
 			},
-			KeyBuf::ZshOpt(opt) => {
-				self.zopts_known.set(*opt, true);
-				self.zopts_on.set(*opt, zsh_opt_value(*opt, rec.as_ref()));
+			Key::ZshOpt(opt) => {
+				self.zopts_known.set(opt, true);
+				self.zopts_on.set(opt, zsh_opt_value(opt, rec.as_ref()));
 				self.opts_gen += 1;
 			},
-			KeyBuf::Misc(MiscKey::DisabledBuiltins) => {
+			Key::Misc(MiscKey::DisabledBuiltins) => {
 				self.builtins_disabled = Some(matches!(&rec, Some(Record::Words(w)) if !w.is_empty()));
 			},
 			_ => {},
 		}
 		let change = match rec {
-			Some(r) => Change::Put(key.as_key(), r),
-			None => Change::Del(key.as_key()),
+			Some(r) => Change::Put(key, r),
+			None => Change::Del(key),
 		};
 		self.write(store, change);
 	}
@@ -1294,9 +1325,9 @@ pub enum VarEdit<'e> {
 	/// clears [`Attrs::INVISIBLE`].
 	Insert {
 		/// The key (absent; a present one takes the value in place).
-		key:     &'e [u8],
+		key:     BString,
 		/// Its value.
-		value:   &'e [u8],
+		value:   BString,
 		/// The zsh hash table's bucket count.
 		buckets: usize,
 	},
@@ -1342,7 +1373,7 @@ impl VarEdit<'_> {
 			Self::Insert { key, value, buckets } => {
 				var.attrs = var.attrs.without(Attrs::INVISIBLE);
 				if let VarValue::Assoc(items) = &mut var.value {
-					items.insert_front(buckets, BString::from(key), BString::from(value));
+					items.insert_front(buckets, key, value);
 				}
 			},
 		}
@@ -1406,7 +1437,7 @@ enum Fast<'e> {
 
 /// The fine-grained store change for `edit` of `cur`, when its attributes
 /// stay and its shape fits; `None`: the whole variable is rewritten.
-fn fast_edit<'e>(edit: &VarEdit<'e>, cur: &Var) -> Option<Fast<'e>> {
+fn fast_edit<'a, 'e: 'a>(edit: &'a VarEdit<'e>, cur: &Var) -> Option<Fast<'a>> {
 	if cur.attrs.contains(Attrs::INVISIBLE) {
 		return None;
 	}
@@ -1428,7 +1459,7 @@ fn fast_edit<'e>(edit: &VarEdit<'e>, cur: &Var) -> Option<Fast<'e>> {
 			};
 		},
 		VarEdit::Replace(_) | VarEdit::AddAttrs(_) => return None,
-		VarEdit::Insert { key, value, buckets } => {
+		VarEdit::Insert { ref key, ref value, buckets } => {
 			return match &cur.value {
 				VarValue::Assoc(_) => Some(Fast::Insert(key, value, buckets)),
 				_ => Some(Fast::Nothing),
@@ -1485,7 +1516,7 @@ impl Seen {
 
 /// The store change for `edit` of a variable showing `seen`, when it needs
 /// none of the old value (as [`fast_edit`] decides).
-const fn seen_edit<'e>(edit: &VarEdit<'e>, seen: Seen) -> Option<Fast<'e>> {
+fn seen_edit<'a, 'e: 'a>(edit: &'a VarEdit<'e>, seen: Seen) -> Option<Fast<'a>> {
 	let (elem, value, append) = match *edit {
 		VarEdit::Remove(elem) => {
 			return match (seen, elem) {
@@ -1504,7 +1535,7 @@ const fn seen_edit<'e>(edit: &VarEdit<'e>, seen: Seen) -> Option<Fast<'e>> {
 			};
 		},
 		VarEdit::Replace(_) | VarEdit::AddAttrs(_) => return None,
-		VarEdit::Insert { key, value, buckets } => {
+		VarEdit::Insert { ref key, ref value, buckets } => {
 			return match seen {
 				Seen::Assoc => Some(Fast::Insert(key, value, buckets)),
 				Seen::Scalar | Seen::Indexed { .. } => None,
@@ -1722,17 +1753,7 @@ pub fn unset_var(
 	keep_outer_locals: bool,
 ) {
 	match unset_target(root, store, vp, name, keep_outer_locals) {
-		Ok(Some((at, true, var))) => {
-			// The local stays declared, unset, with its attributes
-			// (`local v=x; unset v; declare -p v` → `declare -- v`).
-			let kept = var.map(|v| {
-				let value = match v.value {
-					VarValue::Str(_) => VarValue::Str(BString::default()),
-					VarValue::Indexed(_) => VarValue::Indexed(Default::default()),
-					VarValue::Assoc(_) => VarValue::Assoc(Default::default()),
-				};
-				Var { attrs: v.attrs.with(Attrs::INVISIBLE), value }
-			});
+		Ok(Some((at, true, kept))) => {
 			put_scope(root, store, vp, at, name, kept);
 		},
 		Ok(Some((In::Vec(i), false, _))) => {
@@ -1747,7 +1768,9 @@ pub fn unset_var(
 }
 
 /// The scope [`unset_var`] acts on, whether the binding stays declared
-/// there, and its variable; `None`: no scope binds `name`.
+/// there, and its variable as it stays declared there: unset, with its
+/// attributes (`local v=x; unset v; declare -p v` → `declare -- v`);
+/// `None`: no scope binds `name`.
 fn unset_target(
 	root: &Root,
 	store: &mut dyn StateStore,
@@ -1761,10 +1784,22 @@ fn unset_target(
 	let current_func = level_at(root, store, vp, name, Level::Local)?;
 	let temp = !scope_is_func(store, vp, at)?;
 	let keep = Some(at) == current_func || keep_outer_locals || temp;
+	let kept = |v: &Var| {
+		let value = match v.value {
+			VarValue::Str(_) => VarValue::Str(BString::default()),
+			VarValue::Indexed(_) => VarValue::Indexed(Default::default()),
+			VarValue::Assoc(_) => VarValue::Assoc(Default::default()),
+		};
+		Var { attrs: v.attrs.with(Attrs::INVISIBLE), value }
+	};
 	let var = match at {
-		In::Vec(i) => vp.scopes[i].vars.get(name).cloned().flatten(),
+		In::Vec(i) => vp.scopes[i]
+			.vars
+			.get(name)
+			.and_then(Option::as_ref)
+			.map(kept),
 		In::Store(depth) => match store.get(local_key(depth, name))? {
-			Some(Record::Var(v)) => Some(v.clone()),
+			Some(Record::Var(v)) => Some(kept(v)),
 			_ => None,
 		},
 	};
@@ -2050,17 +2085,37 @@ pub fn umask(store: &mut dyn StateStore, vp: &Vproc) -> Result<u32, StoreError> 
 	})
 }
 
+/// A record key [`store_record`] takes: borrowed, or a [`KeyBuf`] the
+/// caller owns.
+pub trait RecordKey {
+	/// The key, borrowed.
+	fn key(&self) -> Key<'_>;
+}
+
+impl RecordKey for KeyBuf {
+	fn key(&self) -> Key<'_> {
+		self.as_key()
+	}
+}
+
+impl RecordKey for Key<'_> {
+	fn key(&self) -> Key<'_> {
+		*self
+	}
+}
+
 /// Write a non-variable record for `vp`: its image's, or the root's (and a
 /// kernel record, [`Key::forked`], for every vproc).
 pub fn store_record(
 	root: &mut Root,
 	store: &mut dyn StateStore,
 	vp: &mut Vproc,
-	key: KeyBuf,
+	key: impl RecordKey,
 	rec: Option<Record>,
 ) {
+	let key = key.key();
 	match &mut vp.image {
-		Some(image) if key.as_key().forked() => image.set(key.as_key(), rec),
+		Some(image) if key.forked() => image.set(key, rec),
 		_ => root.set_record(store, key, rec),
 	}
 }
@@ -2510,6 +2565,19 @@ pub fn scope_func(
 	})
 }
 
+/// Whether scope `i` of `vp` is a function's (not a temporary
+/// environment): [`scope_func`] without copying the name.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn scope_has_func(
+	store: &mut dyn StateStore,
+	vp: &Vproc,
+	i: usize,
+) -> Result<bool, StoreError> {
+	scope_is_func(store, vp, scope_in(vp, i))
+}
+
 /// The zsh call state scope `i` of `vp` holds, copied.
 ///
 /// # Errors
@@ -2634,10 +2702,28 @@ pub fn scope_var(
 	i: usize,
 	name: &[u8],
 ) -> Result<Option<Option<Var>>, StoreError> {
+	Ok(scope_var_ref(store, vp, i, name)?.map(|v| v.cloned()))
+}
+
+/// [`scope_var`], borrowed.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+#[expect(clippy::option_option, reason = "as `scope_var`: unbound, bound unset, bound")]
+pub fn scope_var_ref<'a>(
+	store: &'a mut dyn StateStore,
+	vp: &'a Vproc,
+	i: usize,
+	name: &[u8],
+) -> Result<Option<Option<&'a Var>>, StoreError> {
 	Ok(match scope_in(vp, i) {
-		In::Vec(i) => vp.scopes.get(i).and_then(|s| s.vars.get(name).cloned()),
+		In::Vec(i) => vp
+			.scopes
+			.get(i)
+			.and_then(|s| s.vars.get(name))
+			.map(Option::as_ref),
 		In::Store(depth) => match store.get(local_key(depth, name))? {
-			Some(Record::Var(v)) => Some(Some(v.clone())),
+			Some(Record::Var(v)) => Some(Some(v)),
 			Some(_) => Some(None),
 			None => None,
 		},
@@ -2667,6 +2753,34 @@ pub fn scope_binds(
 	Ok(match scope_in(vp, i) {
 		In::Vec(i) => vp.scopes.get(i).is_some_and(|s| s.vars.contains_key(name)),
 		In::Store(depth) => store.get(local_key(depth, name))?.is_some(),
+	})
+}
+
+/// The names [`scope_vars`] lists, without the variables.
+///
+/// # Errors
+/// [`StoreError`] when the store cannot be read.
+pub fn scope_var_names(
+	store: &mut dyn StateStore,
+	vp: &Vproc,
+	i: usize,
+) -> Result<Vec<BString>, StoreError> {
+	Ok(match scope_in(vp, i) {
+		In::Vec(i) => vp
+			.scopes
+			.get(i)
+			.map_or_default(|s| s.vars.keys().cloned().collect()),
+		In::Store(depth) => {
+			let mut names = Vec::new();
+			store.scan(Table::Local, &mut |key, _| {
+				if let Key::Local { depth: d, name } = key
+					&& d == depth
+				{
+					names.push(BString::from(name));
+				}
+			})?;
+			names
+		},
 	})
 }
 
@@ -2973,11 +3087,23 @@ fn decode_getopts(words: &[BString]) -> GetoptsState {
 
 /// `ulimit` values as [`MiscKey::Rlimits`] stores them.
 fn encode_rlimits(limits: &[(Rlimit, Option<u64>, Option<u64>)]) -> Vec<BString> {
-	let n = |v: Option<u64>| v.map_or_else(|| String::from("-"), |v| v.to_string());
 	limits
 		.iter()
 		.map(|(r, soft, hard)| {
-			BString::from(format!("{}:{}:{}", <&'static str>::from(*r), n(*soft), n(*hard)))
+			let name = <&'static str>::from(*r);
+			// The name, two `:` and two u64s at most.
+			let mut s = Vec::with_capacity(name.len() + 42);
+			s.extend_from_slice(name.as_bytes());
+			for v in [soft, hard] {
+				s.push(b':');
+				match v {
+					Some(v) => {
+						s.extend_from_slice(v.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
+					},
+					None => s.push(b'-'),
+				}
+			}
+			BString::from(s)
 		})
 		.collect()
 }

@@ -10,7 +10,7 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::{BString, ByteSlice};
 use serde::{Deserialize, Serialize};
@@ -425,7 +425,7 @@ pub fn zsh_fc(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		let stack0 = stack_load(ctx.cx.store, ctx.vp)?;
 		let (h2, stack, popped, set, r) = hz::in_builtin(ctx, |steps| {
 			let mut h2 = h.clone();
-			let mut stack = stack0.clone();
+			let mut stack = stack0;
 			let mut r = Report::default();
 			let (popped, set) =
 				save_and_pop(&mut h2, &mut stack, steps, &o, -1, HFILE_USE_OPTIONS, ll, false, &mut r)?;
@@ -467,12 +467,12 @@ pub fn zsh_fc(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		}
 		let o = fc_opts(ctx)?;
 		let skip = if ops.isset(b'I') { HFILE_SKIPOLD } else { 0 };
-		let target = args.first().cloned();
+		let target = args.first();
 		let (h2, r) = hz::in_builtin(ctx, |steps| {
 			let mut h2 = h.clone();
 			let mut r = Report::default();
 			let mut l = Locks::default();
-			let fname = target.as_ref().map(|t| t.as_slice());
+			let fname = target.map(|t| t.as_slice());
 			if c == b'R' {
 				file::readhistfile(&mut h2, steps, &o, &mut l, fname, true, skip, &mut r)?;
 			} else {
@@ -562,16 +562,16 @@ pub fn zsh_fc(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	if st != 0 {
 		return done(1);
 	}
-	let editor: BString = if is_r || ops.isset(b's') {
-		BString::from("-")
+	let editor: Cow<'_, [u8]> = if is_r || ops.isset(b's') {
+		Cow::Borrowed(&b"-"[..])
 	} else if let Some(e) = ops.arg(b'e').filter(|_| ops.hasarg(b'e')) {
-		BString::from(e)
+		Cow::Borrowed(e)
 	} else if let Some(e) = ctx.scalar(b"FCEDIT")? {
-		e
+		Cow::Owned(e.into())
 	} else if let Some(e) = ctx.scalar(b"EDITOR")? {
-		e
+		Cow::Owned(e.into())
 	} else {
-		BString::from("vi")
+		Cow::Borrowed(&b"vi"[..])
 	};
 	rerun(ctx, h, BString::from(text), &editor)
 }
@@ -826,22 +826,19 @@ fn rerun(ctx: &mut Ctx<'_, '_>, h: Hist, text: BString, editor: &[u8]) -> R {
 		},
 	};
 	// zsh `stuff`: the file goes to standard error first.
-	let unwritten = super::write_now(&*ctx, 2, &contents).to_vec();
+	let unwritten = super::write_now(&*ctx, 2, &contents);
 	if !unwritten.is_empty() {
-		ctx.out_fd(2, &unwritten);
+		ctx.out_fd(2, unwritten);
 	}
-	let event = contents
-		.strip_suffix(b"\n")
-		.unwrap_or(contents.as_slice())
-		.to_vec();
+	let event: &[u8] = contents.strip_suffix(b"\n").unwrap_or(&contents);
 	if !event.iter().all(|&c| inblank(c)) {
 		let mut h = h;
 		let now = ctx.cx.host.wall().secs;
 		let ignoredups =
 			ctx.zsh_option(ZshOpt::Histignoredups)? || ctx.zsh_option(ZshOpt::Histignorealldups)?;
 		let dups_first = ctx.zsh_option(ZshOpt::Histexpiredupsfirst)?;
-		let words = lex_words(&event, false);
-		let num = add_event(&mut h, &event, words, now, ignoredups, dups_first);
+		let words = lex_words(event, false);
+		let num = add_event(&mut h, event, words, now, ignoredups, dups_first);
 		h.st.curline_num = num;
 		h.save(&mut ctx.k.root, ctx.cx.store, ctx.vp);
 	}

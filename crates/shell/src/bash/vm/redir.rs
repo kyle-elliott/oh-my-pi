@@ -14,6 +14,7 @@
 //! 1992-1997 Paul Falstad and the zsh development group).
 
 use std::{
+	borrow::Cow,
 	sync::Arc,
 	task::{Context, Poll},
 };
@@ -38,7 +39,7 @@ use crate::bash::{
 	fs::{File, FileKind, FsOp, FsPoll, OpenFlags, SeekFrom, StatKind},
 	host::{ChildRedir, OsHandle, TapSite},
 	ids::{AstNodeId, Dialect},
-	ir::{RedirFdIr, RedirIr, RedirTargetIr, SpawnKind, Unit},
+	ir::{RedirFdIr, RedirIr, RedirTargetIr, SpawnKind, Unit, Word},
 	mem::MemBuf,
 	store::{OptId, VarValue},
 	zshopt::ZshOpt,
@@ -179,7 +180,7 @@ pub fn apply(
 				RedirFdIr::Num(n) => n as i32,
 				_ => default_fd(r.op),
 			};
-			let info = RedirInfo { fd, op: r.op, target: target.clone() };
+			let info = RedirInfo { fd, op: r.op, target };
 			k.emit_op(cx, vp, unit.words.get(word_of(r)).map_or(0, |w| w.node), EventData::Redirect {
 				redir: &info,
 			});
@@ -315,9 +316,11 @@ fn target_text(
 					return Err(Halt::Failed);
 				},
 			};
-			let w = tunit.words.last().cloned().unwrap_or_default();
-			expanding(k, vp, cx, Slot::Redirs, true, line, |ex| ex.scalar(&tunit, &w))
-				.map_err(Halt::Flow)
+			expanding(k, vp, cx, Slot::Redirs, true, line, |ex| match tunit.words.last() {
+				Some(w) => ex.scalar(&tunit, w),
+				None => ex.scalar(&tunit, &Word::default()),
+			})
+			.map_err(Halt::Flow)
 		},
 		RedirTargetIr::Word(w) => {
 			let word = &unit.words[*w as usize];
@@ -470,13 +473,17 @@ fn assign_fd_var(
 /// The fd number a `{var}` holds, if it holds one (through namerefs).
 fn var_fd(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, name: &[u8]) -> Option<i32> {
 	let (base, index) = builtins::split_subscript(name);
-	let (base, index): (BString, Option<BString>) =
+	let (base, index): (Cow<'_, [u8]>, Option<Cow<'_, [u8]>>) =
 		match state::deref(&k.root, cx.store, vp, base).ok()? {
-			state::Deref::Plain => (base.into(), index.map(BString::from)),
-			state::Deref::To { name, index: to } => (name, to.or_else(|| index.map(BString::from))),
+			state::Deref::Plain => (Cow::Borrowed(base), index.map(Cow::Borrowed)),
+			state::Deref::To { name, index: to } => (
+				Cow::Owned(name.into()),
+				to.map(|t| Cow::Owned(t.into()))
+					.or_else(|| index.map(Cow::Borrowed)),
+			),
 			state::Deref::Circular => return None,
 		};
-	let index = index.as_deref().map(|i| i.as_slice());
+	let index = index.as_deref();
 	// zsh `{1}>&-`: a positional parameter (a `zle -F` handler closing the
 	// fd it was given).
 	if index.is_none() && !base.is_empty() && base.iter().all(u8::is_ascii_digit) {
@@ -485,19 +492,19 @@ fn var_fd(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, name: &[u8]) -> Optio
 		let text = args.get(n.checked_sub(1)?)?;
 		return std::str::from_utf8(text).ok()?.trim().parse().ok();
 	}
-	let var = state::lookup(&k.root, cx.store, vp, &base)
-		.ok()
-		.flatten()?
-		.clone();
-	let text = match index {
-		None => BString::from(var.as_scalar()?),
-		Some(key) if matches!(var.value, VarValue::Assoc(_)) => BString::from(var.key(key)?),
+	let parse = |text: &[u8]| -> Option<i32> { std::str::from_utf8(text).ok()?.trim().parse().ok() };
+	let var = state::lookup(&k.root, cx.store, vp, &base).ok().flatten()?;
+	match index {
+		None => parse(var.as_scalar()?),
+		Some(key) if matches!(var.value, VarValue::Assoc(_)) => parse(var.key(key)?),
 		Some(sub) => {
+			// The subscript's evaluation may change the variable; the
+			// element is read from the value it had before.
+			let var = var.clone();
 			let i = arith_value(k, cx, vp, sub).ok()?;
-			BString::from(var.index(i)?)
+			parse(var.index(i)?)
 		},
-	};
-	std::str::from_utf8(&text).ok()?.trim().parse().ok()
+	}
 }
 
 fn install(

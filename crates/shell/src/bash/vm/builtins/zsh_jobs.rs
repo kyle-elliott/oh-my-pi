@@ -7,6 +7,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 
 use super::{
@@ -435,15 +437,15 @@ pub fn job_params(
 					} else {
 						":"
 					};
-					let (whole, one) = match j.state {
-						JobState::Running => ("running", String::from("running")),
-						JobState::Stopped(sig) => ("suspended", String::from(jobctl::sigmsg(sig))),
-						JobState::Done(0) => ("done", String::from("done")),
+					let (whole, one): (&str, Cow<'static, str>) = match j.state {
+						JobState::Running => ("running", Cow::Borrowed("running")),
+						JobState::Stopped(sig) => ("suspended", Cow::Borrowed(jobctl::sigmsg(sig))),
+						JobState::Done(0) => ("done", Cow::Borrowed("done")),
 						JobState::Done(status) => {
 							("done", match jobctl::death_signal(status, platform) {
-								Some(sig) => String::from(jobctl::sigmsg(sig)),
+								Some(sig) => Cow::Borrowed(jobctl::sigmsg(sig)),
 								// zsh prints the raw wait status here.
-								None => format!("exit {}", status << 8),
+								None => Cow::Owned(format!("exit {}", status << 8)),
 							})
 						},
 					};

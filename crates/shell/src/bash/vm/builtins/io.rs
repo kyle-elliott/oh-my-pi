@@ -1,6 +1,6 @@
 //! `echo`, `read` and the `select` query.
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Ctx, Need, R, done, number, opts,
@@ -595,7 +595,7 @@ fn read_line(
 			// Input past `EngineConfig::input_limit`, the earlier parts
 			// counted: nothing is kept, not even those parts.
 			ProbeResult::Bytes(Err(msg)) => {
-				ctx.err(Diag::Usage { msg: msg.to_string().into() });
+				ctx.err(Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 				return Ok((LineState::default().finish(), Ended::Eof));
 			},
 			_ => return Ok((st.finish(), Ended::Eof)),
@@ -871,6 +871,9 @@ fn terminal_size(k: &Kernel, cx: &mut Cx<'_>, vp: &Vproc, name: &[u8], default: 
 		.unwrap_or(default)
 }
 
+/// A `select` pass: the loop variable's name and the chosen word.
+type SelectChoice = (std::sync::Arc<[u8]>, BString);
+
 /// The next `select` choice: print the menu (first time, or after an
 /// empty reply) and `$PS3`, read a line into `REPLY`. `Ok(None)` at end of
 /// input; `Err` parks the loop op.
@@ -879,7 +882,7 @@ pub fn select_next(
 	vp: &mut Vproc,
 	cx: &mut Cx<'_>,
 	_line: u32,
-) -> Result<Option<(BString, BString)>, Flow> {
+) -> Result<Option<SelectChoice>, Flow> {
 	let Some(rec) = vp.frames.last().and_then(|f| f.loops.last()) else {
 		return Ok(None);
 	};
@@ -1029,7 +1032,7 @@ fn zsh_select_list(items: &[BString], start: u32, columns: usize, lines: usize) 
 		loop {
 			let n = ap + 1;
 			let before = out.len();
-			out.extend_from_slice(n.to_string().as_bytes());
+			out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 			out.extend_from_slice(b") ");
 			out.extend_from_slice(&items[ap]);
 			let shown = out.len() - before;

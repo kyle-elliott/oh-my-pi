@@ -2,6 +2,8 @@
 //! ^ #` flags and field widths, `E`/`O` modifiers accepted and ignored, an
 //! unknown conversion copied as written.
 
+use std::borrow::Cow;
+
 const DAYS: [&str; 7] =
 	["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS: [&str; 12] = [
@@ -188,7 +190,8 @@ struct Field {
 impl Field {
 	fn num(self, out: &mut Vec<u8>, v: i64, digits: usize, default: Pad) {
 		let pad = self.pad.unwrap_or(default);
-		let text = v.unsigned_abs().to_string();
+		let mut buf = std::fmt::NumBuffer::new();
+		let text = v.unsigned_abs().format_into(&mut buf);
 		let sign = if v < 0 { "-" } else { "" };
 		let width = self.width.unwrap_or(digits);
 		let fill = width.saturating_sub(text.len() + sign.len());
@@ -208,12 +211,12 @@ impl Field {
 
 	/// A text conversion; `swap_lower` is glibc's `#` direction for it.
 	fn text(self, out: &mut Vec<u8>, s: &[u8], swap_lower: bool) {
-		let s: Vec<u8> = if self.upper || (self.swap && !swap_lower) {
-			s.to_ascii_uppercase()
+		let s: Cow<'_, [u8]> = if self.upper || (self.swap && !swap_lower) {
+			Cow::Owned(s.to_ascii_uppercase())
 		} else if self.swap {
-			s.to_ascii_lowercase()
+			Cow::Owned(s.to_ascii_lowercase())
 		} else {
-			s.to_vec()
+			Cow::Borrowed(s)
 		};
 		let fill = self.width.unwrap_or(0).saturating_sub(s.len());
 		let c = if self.pad == Some(Pad::Zero) {

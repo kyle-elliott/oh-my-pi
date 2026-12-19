@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use bstr::BString;
+use bstr::{BString, ByteVec};
 
 use super::{
 	Control, Ctx, Outcome, R, done,
@@ -162,7 +162,7 @@ pub fn mapfile(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		super::vars::strip_nameref(ctx, name)?;
 	}
 	if let Some(msg) = too_large {
-		ctx.err(Diag::Usage { msg: msg.to_string().into() });
+		ctx.err(Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 		return done(1);
 	}
 	let items = lines

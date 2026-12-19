@@ -279,26 +279,26 @@ pub fn emulate(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			match ch {
 				b'c' => command = true,
 				b'o' => {
-					let name = if at + 1 < arg.len() {
-						BString::from(tail(arg, at + 1))
+					let name: &[u8] = if at + 1 < arg.len() {
+						tail(arg, at + 1)
 					} else {
 						pos += 1;
 						let Some(next_arg) = rest.get(pos) else {
 							ctx.usage("string expected after -o");
 							return done(1);
 						};
-						next_arg.clone()
+						next_arg
 					};
 					if target.dialect() == Dialect::Bash {
-						let Some(opt) = OptId::from_name(&name).filter(|o| o.kind() == OptKind::Set)
+						let Some(opt) = OptId::from_name(name).filter(|o| o.kind() == OptKind::Set)
 						else {
-							ctx.err(Diag::NoSuchOption { name });
+							ctx.err(Diag::NoSuchOption { name: name.into() });
 							return done(1);
 						};
 						bash_opts.push((opt, value));
 					} else {
-						let Some((opt, inv)) = ZshOpt::lookup(&name) else {
-							ctx.err(Diag::NoSuchOption { name });
+						let Some((opt, inv)) = ZshOpt::lookup(name) else {
+							ctx.err(Diag::NoSuchOption { name: name.into() });
 							return done(1);
 						};
 						note(&mut on, &mut off, opt, value != inv);

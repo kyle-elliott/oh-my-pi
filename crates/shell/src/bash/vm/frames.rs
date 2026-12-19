@@ -319,7 +319,7 @@ struct FrameImage {
 	kind:              FrameKind,
 	loops:             Vec<LoopRec>,
 	enters:            Vec<(u32, u64)>,
-	cases:             Vec<(BString, bool)>,
+	cases:             Vec<(Arc<[u8]>, bool)>,
 	times:             Vec<super::proc::TimeMark>,
 	redirs:            Vec<Vec<SavedImage>>,
 	scratch:           Option<ScratchImage>,

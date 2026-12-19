@@ -35,6 +35,7 @@ mod zle;
 mod zsh;
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet, VecDeque},
 	sync::Arc,
 	task::Waker,
@@ -147,7 +148,7 @@ pub struct ShellInit {
 	/// Interactive shell semantics.
 	pub interactive: bool,
 	/// `set -o` / `shopt` names to set.
-	pub options:     Vec<(BString, bool)>,
+	pub options:     Vec<(Cow<'static, str>, bool)>,
 	/// `$$` (persisted across restores); zero selects [`Host::shell_pid`].
 	pub shell_pid:   u32,
 	/// Startup files (`path`, contents) the shell sources, in order, before
@@ -1220,10 +1221,12 @@ impl Kernel {
 							BString::from("zsh")
 						}
 					} else {
-						let argv0 =
+						let mut argv0 =
 							state::dollar0(store, vp, &self.argv0).unwrap_or_else(|_| self.argv0.clone());
-						let base = argv0.rsplit(|&c| c == b'/').next().unwrap_or_default();
-						BString::from(base)
+						if let Some(slash) = argv0.iter().rposition(|&c| c == b'/') {
+							argv0.drain(..=slash);
+						}
+						argv0
 					};
 					return site(named, name, 0);
 				},
@@ -1687,13 +1690,13 @@ impl Shell {
 		let mut zsh_options = Vec::new();
 		for (name, on) in &init.options {
 			if zsh {
-				let (opt, inverted) = crate::bash::zshopt::ZshOpt::lookup(name)
-					.ok_or_else(|| ShellError::UnknownOption { name: name.clone() })?;
+				let (opt, inverted) = crate::bash::zshopt::ZshOpt::lookup(name.as_bytes())
+					.ok_or_else(|| ShellError::UnknownOption { name: name.as_bytes().into() })?;
 				zsh_options.push((opt, *on != inverted));
 				continue;
 			}
-			let opt = OptId::from_name(name)
-				.ok_or_else(|| ShellError::UnknownOption { name: name.clone() })?;
+			let opt = OptId::from_name(name.as_bytes())
+				.ok_or_else(|| ShellError::UnknownOption { name: name.as_bytes().into() })?;
 			k.root.set_option(cx.store, opt, *on);
 			if opt == OptId::Posix {
 				posix = *on;
@@ -1983,8 +1986,9 @@ impl Shell {
 		self.k.root.invalidate(cx.store, epoch);
 		match state::root_misc(cx.store, MiscKey::Cwd) {
 			Ok(Some(cwd)) => {
-				let cwd = BString::from(cwd);
-				self.procs[0].cwd = cwd;
+				let own = &mut self.procs[0].cwd;
+				own.clear();
+				own.extend_from_slice(cwd);
 			},
 			Ok(None) => {},
 			Err(err) => self.k.fail(err),
@@ -3363,7 +3367,7 @@ impl Vproc {
 		fds: FdTable,
 	) -> Self {
 		let kind = proc::FrameKind::script(
-			src,
+			BString::from(src),
 			crate::bash::syntax::Pos { offset: 0, line },
 			proc::ScriptKind::Eval,
 		);

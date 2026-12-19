@@ -64,8 +64,8 @@ pub fn zsocket(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 			ctx.usage("-l requires an argument");
 			return done(1);
 		};
-		let shown = BString::from(sun_path(local));
-		let addr = SockAddr::Unix(absolute(&ctx.vp.cwd, &shown));
+		let shown = BStr::new(sun_path(local));
+		let addr = SockAddr::Unix(absolute(&ctx.vp.cwd, shown));
 		let listened = match ctx.cx.host.sockets() {
 			Some(s) => s.listen(&addr, 1),
 			None => Err(crate::bash::socket::ListenError {
@@ -145,13 +145,13 @@ pub fn zsocket(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		ctx.usage("zsocket requires an argument");
 		return done(1);
 	};
-	let shown = BString::from(sun_path(path));
+	let shown = BStr::new(sun_path(path));
 	let slot = if targetfd != 0 {
 		FdSlot::At(targetfd)
 	} else {
 		FdSlot::Free(0)
 	};
-	let addr = SockAddr::Unix(absolute(&ctx.vp.cwd, &shown));
+	let addr = SockAddr::Unix(absolute(&ctx.vp.cwd, shown));
 	let fd = match fd_probe(ctx, FdProbe::Connect { addr, slot })? {
 		FdAnswer::Opened { fd, .. } => fd,
 		FdAnswer::Err(e) => {

@@ -451,6 +451,11 @@ impl<'e, 'c> Expander<'e, 'c> {
 
 	/// Expand `w` without splitting (assignments, here-strings, `case`).
 	pub fn scalar(&mut self, unit: &Arc<Unit>, w: &Word) -> X<BString> {
+		self.scalar_as(unit, w, w.kind)
+	}
+
+	/// [`Self::scalar`] of `w` expanded as a word of `kind`.
+	pub fn scalar_as(&mut self, unit: &Arc<Unit>, w: &Word, kind: WordKind) -> X<BString> {
 		if w.fixed {
 			return Ok(BString::from(fixed_text(w).into_owned()));
 		}
@@ -461,7 +466,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 			return Ok(value);
 		}
 		let mut sink = Sink::Scalar(Vec::with_capacity(lit_len(w)));
-		self.word(unit, w, &mut sink, false, false)?;
+		let mode = self.tilde_mode(kind)?;
+		self.word_tilde_as(unit, w, &mut sink, false, false, mode, kind)?;
 		match sink {
 			Sink::Scalar(b) => Ok(BString::from(b)),
 			_ => unreachable!(),
@@ -476,7 +482,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 
 	/// [`Self::pattern`], borrowed from the IR for a [`Word::fixed`] word
 	/// of one unquoted part (`${s##*/}`, `[[ $x == *7 ]]`).
-	fn pattern_text<'w>(&mut self, unit: &Arc<Unit>, w: &'w Word) -> X<Cow<'w, [u8]>> {
+	pub fn pattern_text<'w>(&mut self, unit: &Arc<Unit>, w: &'w Word) -> X<Cow<'w, [u8]>> {
 		if w.fixed {
 			return Ok(fixed_pattern(w));
 		}
@@ -645,13 +651,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 					match skip_pair(src, i + 1, b'[', b']') {
 						Some(end) if end > i + 1 => {
 							let sub = &src[i + 1..end];
-							let value = if sub
+							let value: Cow<'_, [u8]> = if sub
 								.iter()
 								.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 							{
-								self.expand_arith_text(&subscript_as_arith_text(sub))?
+								Cow::Owned(
+									self
+										.expand_arith_text(&subscript_as_arith_text(sub))?
+										.into(),
+								)
 							} else {
-								BString::from(sub)
+								Cow::Borrowed(sub)
 							};
 							out.extend_from_slice(&subscript_as_arith_text(&src[last..=i]));
 							if quote {
@@ -723,13 +733,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 				b'[' => match skip_pair(text, i + 1, b'[', b']') {
 					Some(end) if end > i + 1 => {
 						let sub = &text[i + 1..end];
-						let value = if sub
+						let value: Cow<'_, [u8]> = if sub
 							.iter()
 							.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 						{
-							self.expand_arith_text(&subscript_as_arith_text(sub))?
+							Cow::Owned(
+								self
+									.expand_arith_text(&subscript_as_arith_text(sub))?
+									.into(),
+							)
 						} else {
-							BString::from(sub)
+							Cow::Borrowed(sub)
 						};
 						out.extend_from_slice(&text[last..=i]);
 						push_quoted_subscript(&mut out, &value);
@@ -797,6 +811,20 @@ impl<'e, 'c> Expander<'e, 'c> {
 		rhs: bool,
 		mode: Tilde,
 	) -> X<()> {
+		self.word_tilde_as(unit, w, sink, quoted, rhs, mode, w.kind)
+	}
+
+	/// [`Self::word_tilde`] of `w` as a word of `kind`.
+	fn word_tilde_as(
+		&mut self,
+		unit: &Arc<Unit>,
+		w: &Word,
+		sink: &mut Sink<'_>,
+		quoted: bool,
+		rhs: bool,
+		mode: Tilde,
+		kind: WordKind,
+	) -> X<()> {
 		let mut eq_seen = false;
 		for (i, part) in w.parts.iter().enumerate() {
 			match part {
@@ -807,7 +835,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 				// `name=(…)` as an argument of an ordinary command (`eval`):
 				// bash expands it as plain text, `(`, the elements' words with
 				// their `[key]=`, spaces between, `)`.
-				Part::Compound(elems) if w.kind != WordKind::DeclArg => {
+				Part::Compound(elems) if kind != WordKind::DeclArg => {
 					sink.lit(b"(", false);
 					for (j, e) in elems.iter().enumerate() {
 						if j > 0 {
@@ -822,7 +850,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					}
 					sink.lit(b")", false);
 				},
-				Part::Zsh(t) => self.zsh_word(t, w.kind, sink)?,
+				Part::Zsh(t) => self.zsh_word(t, kind, sink)?,
 				_ => self.part(unit, part, sink, quoted, rhs)?,
 			}
 		}
@@ -1113,7 +1141,6 @@ impl<'e, 'c> Expander<'e, 'c> {
 				let ParamRef::Var(prefix) = &p.param else {
 					return Err(Stop::Fail(Diag::BadSubst { text: BString::from("${!}") }));
 				};
-				let prefix = prefix.clone();
 				let names = self.read_atom(|ex| {
 					let vars =
 						state::scan(&ex.k.root, ex.cx.store, ex.vp, crate::bash::store::Table::Var)?;
@@ -1162,15 +1189,16 @@ impl<'e, 'c> Expander<'e, 'c> {
 					(ParamRef::Var(_), Some(sub @ (SubIr::At | SubIr::Star))) if !p.indirect => {
 						let at: &[u8] = if matches!(sub, SubIr::At) { b"@" } else { b"*" };
 						whole = true;
-						Some(BString::from(at))
+						Some(Sub::Key(BString::from(at)))
 					},
 					_ => None,
 				};
-				let v = match (&key, &p.param) {
+				let mut buf = NumBuffer::new();
+				let key = key.as_ref().map(|k| k.bytes(&mut buf));
+				let v = match (key, &p.param) {
 					(Some(_), ParamRef::Var(_)) if whole => self.value(unit, p)?,
 					(Some(k), ParamRef::Var(n)) => {
-						let (n, k) = (n.clone(), k.clone());
-						self.read_atom(|ex| ex.var_value(&n, Some(k.as_slice()), false))?
+						self.read_atom(|ex| ex.var_value(n, Some(k), false))?
 					},
 					_ => self.value(unit, p)?,
 				};
@@ -1182,7 +1210,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					if whole && !self.is_assoc(name)? {
 						let mut shown = name.clone();
 						shown.push(b'[');
-						if let Some(k) = key.as_deref() {
+						if let Some(k) = key {
 							shown.extend_from_slice(k);
 						}
 						shown.push(b']');
@@ -1193,7 +1221,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					let value = self.scalar(unit, &unit.words[*word as usize])?;
 					let name = name.clone();
 					let stored = value.clone();
-					let sub = key.as_ref().map(|k| k.as_slice());
+					let sub = key;
 					self.effect(|ex| ex.assign_scalar(&name, sub, stored))?;
 					// The value as stored: attributes may have changed it
 					// (`declare -i a; ${a:=4+3}` is 7).
@@ -1310,7 +1338,11 @@ impl<'e, 'c> Expander<'e, 'c> {
 							_ => Some(off),
 						};
 						match off.and_then(|off| slice_bounds(all.len(), off, len)) {
-							Some((start, end)) => Val::List { items: all[start..end].to_vec(), star },
+							Some((start, end)) => {
+								all.truncate(end);
+								all.drain(..start);
+								Val::List { items: all, star }
+							},
 							None => Val::List { items: Vec::new(), star },
 						}
 					},
@@ -1616,10 +1648,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 	}
 
 	/// The subscript text of `p` (arithmetic for indexed arrays).
-	fn subscript(&mut self, unit: &Arc<Unit>, wi: u32, assoc: bool) -> X<BString> {
+	fn subscript(&mut self, unit: &Arc<Unit>, wi: u32, assoc: bool) -> X<Sub> {
 		let w = &unit.words[wi as usize];
 		if assoc {
-			return self.scalar(unit, w);
+			return Ok(Sub::Key(self.scalar(unit, w)?));
 		}
 		// bash expands an indexed subscript as arithmetic text, with
 		// double-quote rules (`array_expand_index`): `'…'` stays literal and
@@ -1627,18 +1659,16 @@ impl<'e, 'c> Expander<'e, 'c> {
 		// arithmetic syntax error). Only such text differs from the word.
 		let src = word_source(unit, wi);
 		if src.iter().any(|c| matches!(c, b'\'' | b'\\')) {
-			let n = self.arith(src)?;
-			return Ok(BString::from(n.format_into(&mut NumBuffer::new())));
+			return Ok(Sub::Index(self.arith(src)?));
 		}
 		// bash expands no tilde-prefix in an arithmetic subscript (`${b[~]}`
 		// is an arithmetic syntax error).
 		let mut sink = Sink::Scalar(Vec::with_capacity(lit_len(w)));
 		self.word_tilde(unit, w, &mut sink, false, false, Tilde::Off)?;
 		let Sink::Scalar(text) = sink else {
-			return Ok(BString::default());
+			return Ok(Sub::Key(BString::default()));
 		};
-		let n = self.arith_eval(&text)?;
-		Ok(BString::from(n.format_into(&mut NumBuffer::new())))
+		Ok(Sub::Index(self.arith_eval(&text)?))
 	}
 
 	/// The key of element `sub` of `target` named by a reference (a nameref
@@ -1646,18 +1676,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 	/// text when the reference is used, as arithmetic for an indexed array
 	/// and as a word for an associative one (`array_expand_index`,
 	/// `expand_subscript_string`).
-	fn element_key(&mut self, target: &[u8], sub: &[u8]) -> X<BString> {
+	fn element_key(&mut self, target: &[u8], sub: &[u8]) -> X<Sub> {
 		if self.is_assoc(target)? {
 			if !sub
 				.iter()
 				.any(|c| matches!(c, b'$' | b'`' | b'\\' | b'"' | b'\''))
 			{
-				return Ok(BString::from(sub));
+				return Ok(Sub::Key(BString::from(sub)));
 			}
-			return self.expand_arith_text(&subscript_as_arith_text(sub));
+			return Ok(Sub::Key(self.expand_arith_text(&subscript_as_arith_text(sub))?));
 		}
-		let n = self.arith(sub)?;
-		Ok(BString::from(n.format_into(&mut NumBuffer::new())))
+		Ok(Sub::Index(self.arith(sub)?))
 	}
 
 	/// A parameter's value (one atom).
@@ -1677,13 +1706,12 @@ impl<'e, 'c> Expander<'e, 'c> {
 				})
 			},
 			ParamRef::Var(name) => {
-				let name = name.clone();
 				// A nameref to an element (`declare -n r='a[$i]'`, `r='a[@]'`):
 				// bash expands the subscript each time the reference is used.
 				if p.index.is_none()
-					&& !is_dynamic(&name)
+					&& !is_dynamic(name)
 					&& let state::Deref::To { name: target, index: Some(sub) } =
-						state::deref(&self.k.root, self.cx.store, self.vp, &name)?
+						state::deref(&self.k.root, self.cx.store, self.vp, name)?
 				{
 					if let b"@" | b"*" = sub.as_slice() {
 						let star = sub.as_slice() == b"*";
@@ -1694,13 +1722,17 @@ impl<'e, 'c> Expander<'e, 'c> {
 						});
 					}
 					let key = self.element_key(&target, &sub)?;
-					return self.read_atom(|ex| ex.var_value(&target, Some(key.as_slice()), false));
+					let mut buf = NumBuffer::new();
+					let key = key.bytes(&mut buf);
+					return self.read_atom(|ex| ex.var_value(&target, Some(key), false));
 				}
-				let is_assoc = self.is_assoc(&name)?;
+				let is_assoc = self.is_assoc(name)?;
 				let index = match &p.index {
 					Some(SubIr::Expr(w)) => Some(self.subscript(unit, *w, is_assoc)?),
 					_ => None,
 				};
+				let mut buf = NumBuffer::new();
+				let index = index.as_ref().map(|i| i.bytes(&mut buf));
 				// An empty key of an associative array: bash warns and reads
 				// unset (`w: bad array subscript`); `${#w[$k]}` fails, naming
 				// the subscript as written (`[$k]: bad array subscript`).
@@ -1732,8 +1764,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 					// A scalar has only `[0]`; an unset or empty array reads as
 					// 0 without the warning `${e[-1]}` gives.
 					let (before, empty) =
-						match state::lookup(&self.k.root, self.cx.store, self.vp, &name)? {
-							None => (false, !is_dynamic(&name)),
+						match state::lookup(&self.k.root, self.cx.store, self.vp, name)? {
+							None => (false, !is_dynamic(name)),
 							Some(v) => match &v.value {
 								VarValue::Str(_) => (true, false),
 								_ => (v.next_index() > 0 && v.next_index() + n < 0, v.next_index() == 0),
@@ -1752,9 +1784,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					Some(SubIr::Star) => Some(true),
 					_ => None,
 				};
-				let v = self.read_atom(|ex| {
-					ex.var_value(&name, index.as_ref().map(|i| i.as_slice()), list.is_some())
-				})?;
+				let v = self.read_atom(|ex| ex.var_value(name, index, list.is_some()))?;
 				Ok(match (v, list) {
 					(Val::List { items, .. }, Some(star)) => Val::List { items, star },
 					(Val::Unset, Some(star)) => Val::List { items: Vec::new(), star },
@@ -2115,12 +2145,12 @@ impl<'e, 'c> Expander<'e, 'c> {
 					out.push(esc);
 				},
 				b'd' | b't' | b'T' | b'@' | b'A' | b'D' => {
-					let fmt: Vec<u8> = match esc {
-						b'd' => b"%a %b %d".to_vec(),
-						b't' => b"%H:%M:%S".to_vec(),
-						b'T' => b"%I:%M:%S".to_vec(),
-						b'@' => b"%I:%M %p".to_vec(),
-						b'A' => b"%H:%M".to_vec(),
+					let fmt: &[u8] = match esc {
+						b'd' => b"%a %b %d",
+						b't' => b"%H:%M:%S",
+						b'T' => b"%I:%M:%S",
+						b'@' => b"%I:%M %p",
+						b'A' => b"%H:%M",
 						_ => {
 							// `\D{format}`; an empty one is the locale's time.
 							let start = i + 1;
@@ -2128,12 +2158,12 @@ impl<'e, 'c> Expander<'e, 'c> {
 								.iter()
 								.position(|&c| c == b'}')
 								.map_or(text.len(), |p| start + p);
-							let f = text[start..end].to_vec();
+							let f = &text[start..end];
 							i = (end + 1).min(text.len());
-							if f.is_empty() { b"%X".to_vec() } else { f }
+							if f.is_empty() { b"%X" } else { f }
 						},
 					};
-					let shown = self.prompt_time(&fmt)?;
+					let shown = self.prompt_time(fmt)?;
 					lit(&mut out, &shown);
 				},
 				b'#' => {
@@ -2142,10 +2172,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 						self.vp,
 						crate::bash::store::Key::Misc(crate::bash::store::MiscKey::BashCommandNumber),
 					)? {
-						Some(crate::bash::store::Record::Misc(v)) => v.clone(),
-						_ => BString::from("1"),
+						Some(crate::bash::store::Record::Misc(v)) => v.as_slice(),
+						_ => b"1",
 					};
-					lit(&mut out, &n);
+					lit(&mut out, n);
 				},
 				b'l' => {
 					// The base name of standard input's terminal, `tty`
@@ -2159,11 +2189,11 @@ impl<'e, 'c> Expander<'e, 'c> {
 							None
 						}
 					});
-					let shown = match &name {
-						Some(n) => BString::from(n.rsplit(|&c| c == b'/').next().unwrap_or_default()),
-						None => BString::from("tty"),
+					let shown: &[u8] = match &name {
+						Some(n) => n.rsplit(|&c| c == b'/').next().unwrap_or_default(),
+						None => b"tty",
 					};
-					lit(&mut out, &shown);
+					lit(&mut out, shown);
 				},
 				_ => {
 					out.push(b'\\');
@@ -2187,8 +2217,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 					.contains(crate::bash::event::EventKind::UnitCompiled),
 			)
 			.map_err(|err| Stop::Fail(Diag::Syntax { msg: err.msg }))?;
-		let word = unit.words.last().cloned().unwrap_or_default();
-		self.scalar(&unit, &word)
+		match unit.words.last() {
+			Some(word) => self.scalar(&unit, word),
+			None => self.scalar(&unit, &Word::default()),
+		}
 	}
 
 	/// The current local time in strftime `fmt` (`TZ` as exported), for
@@ -2215,7 +2247,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 				.and_then(Var::as_scalar)
 				.map_or_default(BString::from))
 		};
-		let pwd = get(self, b"PWD")?;
+		let mut pwd = get(self, b"PWD")?;
 		let home = get(self, b"HOME")?;
 		let at_home = |p: &[u8]| {
 			!home.is_empty() && p.starts_with(&home) && matches!(p.get(home.len()), None | Some(b'/'))
@@ -2227,11 +2259,15 @@ impl<'e, 'c> Expander<'e, 'c> {
 			if pwd.as_slice() == b"/" {
 				return Ok(pwd);
 			}
-			let last = pwd
-				.rsplit_str("/")
-				.find(|s| !s.is_empty())
-				.unwrap_or_default();
-			return Ok(BString::from(last));
+			// The last non-empty component, kept in place.
+			let end = pwd.iter().rposition(|&c| c != b'/').map_or(0, |i| i + 1);
+			let start = pwd[..end]
+				.iter()
+				.rposition(|&c| c == b'/')
+				.map_or(0, |i| i + 1);
+			pwd.truncate(end);
+			pwd.drain(..start);
+			return Ok(pwd);
 		}
 		if at_home(&pwd) {
 			let mut s = BString::from("~");
@@ -2248,8 +2284,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 		let (ParamRef::Var(n), None) = (&p.param, &p.index) else {
 			return Ok(None);
 		};
-		let n = n.clone();
-		let Val::Str(target) = self.read_atom(|ex| ex.var_value(&n, None, false))? else {
+		let Val::Str(target) = self.read_atom(|ex| ex.var_value(n, None, false))? else {
 			return Ok(None);
 		};
 		if !super::is_ident(&target) {
@@ -2270,8 +2305,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 		let ParamRef::Var(n) = &p.param else {
 			return Ok(false);
 		};
-		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, n)?
-			.is_some_and(|v| !v.values().is_empty()))
+		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, n)?.is_some_and(Var::has_values))
 	}
 
 	/// The indices of the indexed array `${a[@]:o:l}` slices (bash slices
@@ -2285,10 +2319,9 @@ impl<'e, 'c> Expander<'e, 'c> {
 		if is_dynamic(name) {
 			return Ok(None);
 		}
-		let name = name.clone();
 		// Through the replay log as decimal text, like any other read.
 		let v = self.read_atom(|ex| {
-			Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, &name)?.map(|v| &v.value) {
+			Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, name)?.map(|v| &v.value) {
 				Some(VarValue::Indexed(items)) => Val::List {
 					items: items
 						.iter()
@@ -2429,15 +2462,15 @@ impl<'e, 'c> Expander<'e, 'c> {
 				(DynVal::Str(s), false) if index.is_none_or(|i| i == b"0") => Val::Str(s),
 				(DynVal::Str(_), false) => Val::Unset,
 				(DynVal::List(items), true) => Val::List { items, star: false },
-				(DynVal::List(items), false) => {
+				(DynVal::List(mut items), false) => {
 					let i: i64 = index
 						.and_then(|i| std::str::from_utf8(i).ok()?.parse().ok())
 						.unwrap_or(0);
 					let i = if i < 0 { items.len() as i64 + i } else { i };
 					usize::try_from(i)
 						.ok()
-						.and_then(|i| items.get(i).cloned())
-						.map_or(Val::Unset, Val::Str)
+						.filter(|&i| i < items.len())
+						.map_or(Val::Unset, |i| Val::Str(items.swap_remove(i)))
 				},
 				(DynVal::Assoc(pairs), true) => {
 					Val::List { items: pairs.into_iter().map(|(_, v)| v).collect(), star: false }
@@ -2477,13 +2510,14 @@ impl<'e, 'c> Expander<'e, 'c> {
 					.map_or(Val::Unset, |v| plain_element(&v, index, list)));
 			},
 			state::Deref::To { name: target, index: Some(sub) } if index.is_none() && !list => {
-				let key = if self.is_assoc(&target)? {
-					sub
+				let mut buf = NumBuffer::new();
+				let key: &[u8] = if self.is_assoc(&target)? {
+					&sub
 				} else {
 					let n = arith_value(self.k, self.cx, self.vp, &sub).map_err(Stop::Fail)?;
-					BString::from(n.format_into(&mut NumBuffer::new()))
+					n.format_into(&mut buf).as_bytes()
 				};
-				return self.var_value(&target, Some(key.as_slice()), false);
+				return self.var_value(&target, Some(key), false);
 			},
 			state::Deref::To { .. } | state::Deref::Plain => {},
 		}
@@ -2551,9 +2585,8 @@ impl<'e, 'c> Expander<'e, 'c> {
 			&& state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 				.is_some_and(|v| v.attrs.contains(Attrs::NAMEREF))
 		{
-			let name = name.clone();
 			return self.read_atom(|ex| {
-				Ok(state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, &name)?
+				Ok(state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, name)?
 					.and_then(Var::as_scalar)
 					.map_or(Val::Unset, |s| Val::Str(BString::from(s))))
 			});
@@ -2563,14 +2596,13 @@ impl<'e, 'c> Expander<'e, 'c> {
 		if let (ParamRef::Var(name), Some(SubIr::At | SubIr::Star), false) =
 			(&p.param, &p.index, p.indirect)
 		{
-			let name = name.clone();
 			let star = matches!(p.index, Some(SubIr::Star));
 			let v = self.read_atom(|ex| {
-				if let Some(table) = dynamic_table(&name) {
+				if let Some(table) = dynamic_table(name) {
 					let items = ex.hash_table(table)?.into_iter().map(|(k, _)| k).collect();
 					return Ok(Val::List { items, star });
 				}
-				Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, &name)? {
+				Ok(match state::lookup(&ex.k.root, ex.cx.store, ex.vp, name)? {
 					Some(var) => Val::List { items: var.keys(), star },
 					None => Val::List { items: Vec::new(), star },
 				})
@@ -2653,7 +2685,9 @@ impl<'e, 'c> Expander<'e, 'c> {
 			Some(sub) if !list => Some(self.element_key(&name, &sub)?),
 			_ => None,
 		};
-		let v = self.read_atom(|ex| ex.var_value(&name, idx.as_ref().map(|i| i.as_slice()), list))?;
+		let mut buf = NumBuffer::new();
+		let idx = idx.as_ref().map(|i| i.bytes(&mut buf));
+		let v = self.read_atom(|ex| ex.var_value(&name, idx, list))?;
 		Ok(match v {
 			Val::List { items, .. } => Val::List { items, star },
 			other => other,
@@ -2698,22 +2732,20 @@ impl<'e, 'c> Expander<'e, 'c> {
 					Val::Str(out)
 				},
 				(ParamRef::Var(name), Some(SubIr::At | SubIr::Star)) => {
-					let Some(var) =
-						state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?.cloned()
+					let Some(var) = state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 					else {
 						return Ok(Val::Unset);
 					};
 					let mut out = Vec::new();
-					super::builtins::declare_line(name, Some(&var), &mut out);
+					super::builtins::declare_line(name, Some(var), &mut out);
 					Val::Str(BString::from(out))
 				},
 				(ParamRef::Var(name), _) => {
-					let Some(var) =
-						state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?.cloned()
+					let Some(var) = state::lookup_declared(&self.k.root, self.cx.store, self.vp, name)?
 					else {
 						return Ok(Val::Unset);
 					};
-					let letters = attr_letters(&var);
+					let letters = attr_letters(var);
 					let mut out = BString::default();
 					if !letters.is_empty() {
 						out.extend_from_slice(b"declare -");
@@ -2731,7 +2763,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					}
 					Val::Str(out)
 				},
-				_ => map_val(v, |s| BString::from(s)),
+				_ => v,
 			},
 			b'P' => match v {
 				Val::Unset => Val::Unset,
@@ -2754,7 +2786,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 					return Ok(Val::Unset);
 				};
 				let assoc = matches!(var.value, VarValue::Assoc(_));
-				let pairs: Vec<(BString, BString)> = var.keys().into_iter().zip(var.values()).collect();
+				let pairs = var.pairs();
 				if op == b'K' {
 					// bash `print_assoc_assignment`-style: keys as `declare -p`
 					// shows them (bare when plain), values double-quoted; an
@@ -2779,7 +2811,10 @@ impl<'e, 'c> Expander<'e, 'c> {
 				} else {
 					// `"${a[*]@k}"` joins like `"${a[*]}"`.
 					Val::List {
-						items: pairs.into_iter().flat_map(|(k, v)| [k, v]).collect(),
+						items: pairs
+							.into_iter()
+							.flat_map(|(k, v)| [BString::from(k.into_owned()), v.clone()])
+							.collect(),
 						star:  matches!(p.index, Some(SubIr::Star)),
 					}
 				}
@@ -3149,6 +3184,23 @@ fn slice_bounds(n: usize, off: i64, len: Option<i64>) -> Option<(usize, usize)> 
 		return None;
 	}
 	Some((start as usize, end as usize))
+}
+
+/// An array subscript as the variable store takes it: an associative
+/// array's key, or an indexed array's evaluated index, written as decimal
+/// text on the stack where it is used.
+enum Sub {
+	Key(BString),
+	Index(i64),
+}
+
+impl Sub {
+	fn bytes<'a>(&'a self, buf: &'a mut NumBuffer<i64>) -> &'a [u8] {
+		match self {
+			Self::Key(key) => key,
+			Self::Index(n) => n.format_into(buf).as_bytes(),
+		}
+	}
 }
 
 fn map_val(v: Val, f: impl Fn(&[u8]) -> BString) -> Val {
@@ -4130,7 +4182,7 @@ fn func_binds(
 	name: &[u8],
 ) -> Result<bool, StoreError> {
 	for i in 0..state::scope_count(root, vp) {
-		if state::scope_func(store, vp, i)?.is_some() && state::scope_binds(store, vp, i, name)? {
+		if state::scope_has_func(store, vp, i)? && state::scope_binds(store, vp, i, name)? {
 			return Ok(true);
 		}
 	}

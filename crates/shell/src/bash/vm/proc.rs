@@ -1009,14 +1009,8 @@ impl CodeKind {
 }
 
 impl FrameKind {
-	pub fn script(src: &[u8], pos: Pos, what: ScriptKind) -> Self {
-		Self::Script {
-			src: BString::from(src),
-			pos: (pos.offset, pos.line),
-			aux: None,
-			what,
-			stdin: false,
-		}
+	pub const fn script(src: BString, pos: Pos, what: ScriptKind) -> Self {
+		Self::Script { src, pos: (pos.offset, pos.line), aux: None, what, stdin: false }
 	}
 }
 
@@ -1031,7 +1025,7 @@ pub struct Frame {
 	/// Open compound commands: (node, start time) for `CmdEnd`.
 	pub enters:            Vec<(u32, u64)>,
 	/// `case` subjects, and whether an arm matched yet.
-	pub cases:             Vec<(BString, bool)>,
+	pub cases:             Vec<(Arc<[u8]>, bool)>,
 	/// `time` starts.
 	pub times:             Vec<TimeMark>,
 	/// fds saved by `Redir` ops, innermost last.
@@ -1145,13 +1139,13 @@ pub struct Depths {
 pub enum LoopKind {
 	While,
 	For {
-		var:   BString,
+		var:   Arc<[u8]>,
 		items: Vec<BString>,
 		next:  u32,
 	},
 	Select {
-		var:   BString,
-		items: Vec<BString>,
+		var:   Arc<[u8]>,
+		items: Arc<[BString]>,
 		first: bool,
 		/// zsh `selectlist`'s `more`: the row the next menu page starts
 		/// at (0 for the first page).

@@ -1,6 +1,6 @@
 //! Names: aliases, `type`, `command -v`, `compgen`, `hash`.
 
-use std::{collections::HashMap, io::Write};
+use std::{borrow::Cow, collections::HashMap, io::Write};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -181,7 +181,7 @@ fn alias_line(name: &[u8], value: &[u8], out: &mut Vec<u8>) {
 /// The alias `name`, if defined.
 fn alias_of(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<Option<BString>, Need> {
 	Ok(match ctx.record(crate::bash::store::Key::Alias(BStr::new(name)))? {
-		Some(Record::Alias(v)) => Some(v),
+		Some(Record::Alias(v)) => Some(v.clone()),
 		_ => None,
 	})
 }
@@ -249,7 +249,7 @@ pub fn unalias(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	let mut status = 0;
 	for name in o.rest {
 		if alias_of(ctx, name)?.is_some() {
-			ctx.store_record(KeyBuf::Alias(name.clone()), None);
+			ctx.store_record(Key::Alias(BStr::new(name)), None);
 		} else {
 			ctx.err(Diag::NotFound { name: name.clone() });
 			status = 1;
@@ -303,7 +303,7 @@ fn hashed(ctx: &mut Ctx<'_, '_>, name: &[u8]) -> Result<Option<BString>, Need> {
 	if name.contains(&b'/') {
 		return Ok(None);
 	}
-	match ctx.record(Key::CmdHash(BStr::new(name)))? {
+	match ctx.record(Key::CmdHash(BStr::new(name)))?.cloned() {
 		Some(Record::CmdHash { path, hits }) => {
 			let rec = Record::CmdHash { path: path.clone(), hits: hits.saturating_add(1) };
 			ctx.store_record(KeyBuf::CmdHash(name.into()), Some(rec));
@@ -470,12 +470,39 @@ pub fn type_(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		Ok(o) => o,
 		Err(st) => return done(st),
 	};
-	let (all, terse, path) = (o.has(b'a'), o.has(b't'), o.has(b'p') || o.has(b'P'));
+	let t = TypeOpts {
+		all:          o.has(b'a'),
+		terse:        o.has(b't'),
+		path:         o.has(b'p') || o.has(b'P'),
+		force_path:   o.has(b'P'),
+		no_functions: o.has(b'f'),
+	};
+	type_names(ctx, t, o.rest)
+}
+
+/// `type`'s options.
+#[derive(Clone, Copy, Default)]
+struct TypeOpts {
+	/// `-a`: every kind, not only the first.
+	all:          bool,
+	/// `-t`: the kind's word.
+	terse:        bool,
+	/// `-p`/`-P`: file paths only.
+	path:         bool,
+	/// `-P`: search `PATH` even for other kinds.
+	force_path:   bool,
+	/// `-f`: no functions.
+	no_functions: bool,
+}
+
+/// `type` over `names` with options `t`.
+fn type_names(ctx: &mut Ctx<'_, '_>, t: TypeOpts, names: &[BString]) -> R {
+	let TypeOpts { all, terse, path, .. } = t;
 	let mut out = Vec::new();
 	let mut status = 0;
-	for name in o.rest {
-		let mut found = kinds(ctx, name, all, o.has(b'P'), false)?;
-		if o.has(b'f') {
+	for name in names {
+		let mut found = kinds(ctx, name, all, t.force_path, false)?;
+		if t.no_functions {
 			found.retain(|k| !matches!(k, Kind::Function(_)));
 		}
 		if found.is_empty() {
@@ -551,7 +578,7 @@ pub fn command_v(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	if o.has(b'V') {
 		let mut status = i32::from(!o.rest.is_empty());
 		for name in o.rest {
-			if type_(ctx, &[BString::from("--"), name.clone()])?.status == 0 {
+			if type_names(ctx, TypeOpts::default(), std::slice::from_ref(name))?.status == 0 {
 				status = 0;
 			}
 		}
@@ -705,9 +732,9 @@ pub fn compgen(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 	}
 	if let Some(list) = o.arg(b'W') {
-		let ifs = ctx
+		let ifs: Cow<'_, [u8]> = ctx
 			.scalar(b"IFS")?
-			.unwrap_or_else(|| BString::from(DEFAULT_IFS));
+			.map_or(Cow::Borrowed(DEFAULT_IFS), |s| Cow::Owned(s.into()));
 		words.extend(
 			list
 				.split(|c| ifs.contains(c))
@@ -733,15 +760,11 @@ pub fn compgen(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			.get(pattern, PatOpts::shell(extglob, nocase, utf8));
 		words.retain(|w| pattern.matches(w) == keep_matches);
 	}
-	let (before, after) =
-		(o.arg(b'P').cloned().unwrap_or_default(), o.arg(b'S').cloned().unwrap_or_default());
+	let before: &[u8] = o.arg(b'P').map_or(&[], |b| b.as_slice());
+	let after: &[u8] = o.arg(b'S').map_or(&[], |s| s.as_slice());
 	let words: Vec<BString> = words
 		.into_iter()
-		.map(|w| {
-			[before.as_slice(), w.as_slice(), after.as_slice()]
-				.concat()
-				.into()
-		})
+		.map(|w| [before, w.as_slice(), after].concat().into())
 		.collect();
 	let status = i32::from(words.is_empty());
 	if let Some(name) = o.arg(b'V') {
@@ -878,7 +901,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 		for (name, path) in entries {
 			let hits = match ctx.record(Key::CmdHash(BStr::new(&name)))? {
-				Some(Record::CmdHash { hits, .. }) => hits,
+				Some(Record::CmdHash { hits, .. }) => *hits,
 				_ => 0,
 			};
 			let line = if reusable {
@@ -912,7 +935,7 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 		for name in o.rest {
 			ctx.store_record(
-				KeyBuf::CmdHash(name.clone()),
+				Key::CmdHash(BStr::new(name)),
 				Some(Record::CmdHash { path: path.clone(), hits: 0 }),
 			);
 		}
@@ -922,12 +945,12 @@ pub fn hash(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	for name in o.rest {
 		let found = ctx.record(Key::CmdHash(BStr::new(name)))?;
 		let found = match found {
-			Some(Record::CmdHash { path, .. }) => Some(path),
+			Some(Record::CmdHash { path, .. }) => Some(path.clone()),
 			_ => None,
 		};
 		if o.has(b'd') {
 			if found.is_some() {
-				ctx.store_record(KeyBuf::CmdHash(name.clone()), None);
+				ctx.store_record(Key::CmdHash(BStr::new(name)), None);
 			} else {
 				ctx.out(&std::mem::take(&mut out));
 				ctx.err(Diag::NotFound { name: name.clone() });

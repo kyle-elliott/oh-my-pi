@@ -5,7 +5,9 @@
 //! (c) 1996-1997 Peter Stephenson) and `ztrftime` from `Src/utils.c`
 //! (Copyright (c) 1992-1997 Paul Falstad and the zsh development group).
 
-use bstr::BString;
+use std::borrow::Cow;
+
+use bstr::{BStr, BString};
 
 use super::{
 	Ctx, Need, R, done,
@@ -72,11 +74,11 @@ pub fn stat(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 				}
 			}
 			if found > 1 {
-				ctx.usage(format!("{}: ambiguous stat element", BString::from(arg)));
+				ctx.usage(format!("{}: ambiguous stat element", BStr::new(arg)));
 				return done(1);
 			}
 			if found == 0 {
-				ctx.usage(format!("{}: no such stat element", BString::from(arg)));
+				ctx.usage(format!("{}: no such stat element", BStr::new(arg)));
 				return done(1);
 			}
 			// The name of a link is wanted: lstat it.
@@ -239,8 +241,11 @@ pub fn stat(ctx: &mut Ctx<'_, '_>, argv: &[BString]) -> R {
 		let st = match st {
 			Ok(st) => st,
 			Err(e) => {
-				let what = fname.map_or_else(|| fd.to_string(), |f| nice(cs, f));
-				ctx.usage(format!("{what}: {}", errmsg(&e)));
+				let msg = match fname {
+					Some(f) => format!("{}: {}", nice(cs, f), errmsg(&e)),
+					None => format!("{fd}: {}", errmsg(&e)),
+				};
+				ctx.usage(msg);
 				ret = 1;
 				if opt(b'f') || arrnam.is_some() {
 					break;
@@ -327,7 +332,9 @@ fn statprint(
 			out.extend_from_slice(format!("{:<8}", ELEMENTS[w]).as_bytes());
 		}
 	}
-	let num = |out: &mut Vec<u8>, n: u64| out.extend_from_slice(n.to_string().as_bytes());
+	let num = |out: &mut Vec<u8>, n: u64| {
+		out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
+	};
 	match w {
 		0 => num(&mut out, st.dev),
 		1 => num(&mut out, st.ino),
@@ -367,16 +374,17 @@ fn statprint(
 			let secs = ns.div_euclid(1_000_000_000);
 			let nsec = ns.rem_euclid(1_000_000_000);
 			if flags & STF_RAW != 0 {
-				out.extend_from_slice(secs.to_string().as_bytes());
+				out.extend_from_slice(secs.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 				if flags & STF_STRING != 0 {
 					out.extend_from_slice(b" (");
 				}
 			}
 			if flags & STF_STRING != 0 {
-				let (offset, abbr) = if flags & STF_GMT != 0 {
-					(0, BString::from("UTC"))
+				let (offset, abbr): (_, Cow<'_, [u8]>) = if flags & STF_GMT != 0 {
+					(0, Cow::Borrowed(&b"UTC"[..]))
 				} else {
-					zx(ctx, |ex| local_zone(ex, secs))?.unwrap_or_else(|_| (0, BString::from("UTC")))
+					zx(ctx, |ex| local_zone(ex, secs))?
+						.map_or((0, Cow::Borrowed(&b"UTC"[..])), |(o, a)| (o, Cow::Owned(a.into())))
 				};
 				out.extend_from_slice(&ztrftime(timefmt, secs, nsec, offset, &abbr, 40));
 				if flags & STF_RAW != 0 {
@@ -408,7 +416,7 @@ fn modeprint(out: &mut Vec<u8>, mode: u32, flags: u32) {
 		if flags & STF_OCTAL != 0 {
 			out.extend_from_slice(format!("0{mode:o}").as_bytes());
 		} else {
-			out.extend_from_slice(mode.to_string().as_bytes());
+			out.extend_from_slice(mode.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
 		if flags & STF_STRING != 0 {
 			out.extend_from_slice(b" (");

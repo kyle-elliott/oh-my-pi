@@ -1,7 +1,7 @@
 //! Variables, functions and options: assignment semantics and the
 //! `declare` family, `unset`, `shift`, `set`, `shopt`, `let`.
 
-use std::fmt::NumBuffer;
+use std::{borrow::Cow, fmt::NumBuffer};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -81,7 +81,7 @@ pub fn emit_assignment_at(
 			Level::Dynamic => state::binding_scope(&k.root, cx.store, vp, name)?,
 		};
 		let scope = if let Some(index) = scope {
-			if state::scope_func(cx.store, vp, index)?.is_some() {
+			if state::scope_has_func(cx.store, vp, index)? {
 				AssignScope::Local
 			} else {
 				AssignScope::Env
@@ -456,8 +456,7 @@ fn drop_nameref(
 /// `name`.
 fn func_binds(k: &Kernel, cx: &mut Cx<'_>, vp: &Vproc, name: &[u8]) -> Result<bool, StoreError> {
 	for i in 0..state::scope_count(&k.root, vp) {
-		if state::scope_binds(cx.store, vp, i, name)? && state::scope_func(cx.store, vp, i)?.is_some()
-		{
+		if state::scope_binds(cx.store, vp, i, name)? && state::scope_has_func(cx.store, vp, i)? {
 			return Ok(true);
 		}
 	}
@@ -1409,13 +1408,13 @@ fn all_vars(ctx: &mut Ctx<'_, '_>, declared: bool) -> Result<Vec<(BString, Var)>
 
 /// Every function visible to the vproc, sorted by name: `(name, source,
 /// attrs)`.
-pub fn all_functions(ctx: &mut Ctx<'_, '_>) -> Result<Vec<(BString, BString, Attrs)>, Need> {
+pub fn all_functions(
+	ctx: &mut Ctx<'_, '_>,
+) -> Result<Vec<(BString, crate::bash::ir::FuncText, Attrs)>, Need> {
 	Ok(state::scan(&ctx.k.root, ctx.cx.store, ctx.vp, Table::Func)?
 		.into_iter()
 		.filter_map(|(k, r)| match (k, r) {
-			(KeyBuf::Func(n), Record::Func { source, attrs, .. }) => {
-				Some((n, (*source).clone(), attrs))
-			},
+			(KeyBuf::Func(n), Record::Func { source, attrs, .. }) => Some((n, source, attrs)),
 			_ => None,
 		})
 		.collect())
@@ -1605,20 +1604,19 @@ pub fn declare(ctx: &mut Ctx<'_, '_>, args: &[BString], kind: DeclareKind) -> R 
 	}
 	if o.rest.is_empty() && kind == DeclareKind::Local {
 		// `local` / `local -p`: the current function's own variables.
-		let mut vars: Vec<(BString, Option<Var>)> =
-			match state::func_scope(&ctx.k.root, ctx.cx.store, ctx.vp)? {
-				Some(i) => state::scope_vars(ctx.cx.store, ctx.vp, i)?,
-				None => Vec::new(),
-			};
-		vars.sort_by(|a, b| a.0.cmp(&b.0));
 		let mut out = Vec::new();
-		for (name, var) in &vars {
-			if name.as_slice() == b"-" {
-				out.extend_from_slice(b"local -\n");
-				continue;
+		if let Some(i) = state::func_scope(&ctx.k.root, ctx.cx.store, ctx.vp)? {
+			let mut names = state::scope_var_names(ctx.cx.store, ctx.vp, i)?;
+			names.sort();
+			for name in &names {
+				if name.as_slice() == b"-" {
+					out.extend_from_slice(b"local -\n");
+					continue;
+				}
+				let var = state::scope_var_ref(ctx.cx.store, ctx.vp, i, name)?.flatten();
+				declare_line(name, var, &mut out);
+				out.push(b'\n');
 			}
-			declare_line(name, var.as_ref(), &mut out);
-			out.push(b'\n');
 		}
 		ctx.out(&out);
 		return done(0);
@@ -1727,9 +1725,9 @@ pub fn declare(ctx: &mut Ctx<'_, '_>, args: &[BString], kind: DeclareKind) -> R 
 		if on.contains(Attrs::NAMEREF)
 			&& (index.is_some() || (value.is_none() && arg.contains(&b'[')))
 		{
-			let shown = match index {
-				Some(i) => element_text(name, i),
-				None => arg.clone(),
+			let shown: Cow<'_, [u8]> = match index {
+				Some(i) => Cow::Owned(element_text(name, i).into()),
+				None => Cow::Borrowed(arg),
 			};
 			ctx.usage(format!("{}: reference variable cannot be an array", shown.as_bstr()));
 			status = 1;
@@ -2632,7 +2630,7 @@ fn declare_functions(
 					.without(off)
 					.with(on.without(Attrs::INDEXED).without(Attrs::ASSOC));
 				ctx.store_record(
-					KeyBuf::Func(name.clone()),
+					Key::Func(BStr::new(name)),
 					Some(Record::Func { mode, sticky, source, unit, attrs, file }),
 				);
 			} else if names_only {
@@ -2649,7 +2647,7 @@ fn declare_functions(
 					)
 					.map_or(0, |u| crate::bash::vm::callstack::definition_line(&u));
 					out.push(b' ');
-					out.extend_from_slice(line.to_string().as_bytes());
+					out.extend_from_slice(line.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 					out.push(b' ');
 					out.extend_from_slice(&file);
 				}

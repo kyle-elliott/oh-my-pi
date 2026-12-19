@@ -103,7 +103,8 @@ fn setaparam(
 
 /// zsh `setiparam`: an integer parameter when new.
 fn setiparam(ex: &mut Expander<'_, '_>, name: &[u8], val: i64) -> X<()> {
-	params::setnparam(ex, name, Number::Int(val), val.to_string().as_bytes(), 0)?;
+	let mut buf = std::fmt::NumBuffer::new();
+	params::setnparam(ex, name, Number::Int(val), val.format_into(&mut buf).as_bytes(), 0)?;
 	Ok(())
 }
 
@@ -160,7 +161,7 @@ fn depth(ctx: &Ctx<'_, '_>) -> u32 {
 /// The waiting builtins.
 fn pending_load(ctx: &mut Ctx<'_, '_>) -> Result<Vec<Pending>, Need> {
 	Ok(match ctx.record(Key::Misc(MiscKey::ZshCodePending))? {
-		Some(Record::Misc(b)) => postcard::from_bytes(&b).unwrap_or_default(),
+		Some(Record::Misc(b)) => postcard::from_bytes(b).unwrap_or_default(),
 		_ => Vec::new(),
 	})
 }
@@ -407,7 +408,7 @@ fn weight(pat: &[u8]) -> u64 {
 /// The style table.
 fn styles_load(ctx: &mut Ctx<'_, '_>) -> Result<StyleTab, Need> {
 	Ok(match ctx.record(Key::Misc(MiscKey::ZshStyles))? {
-		Some(Record::Misc(b)) => postcard::from_bytes(&b).unwrap_or_default(),
+		Some(Record::Misc(b)) => postcard::from_bytes(b).unwrap_or_default(),
 		_ => StyleTab::default(),
 	})
 }
@@ -561,9 +562,9 @@ fn print_style(
 	rc: bool,
 	cs: zsh_quote::Charset,
 ) {
-	let q = |s: &[u8]| zsh_quote::quotedzputs(s, rc, cs);
+	use zsh_quote::quotedzputs as q;
 	if list == List::Basic {
-		out.extend_from_slice(&q(s.name.as_slice()));
+		out.extend_from_slice(&q(&s.name, rc, cs));
 		out.push(b'\n');
 	}
 	for p in &s.pats {
@@ -583,13 +584,13 @@ fn print_style(
 			} else {
 				b"zstyle "
 			});
-			out.extend_from_slice(&q(p.pat.as_slice()));
+			out.extend_from_slice(&q(&p.pat, rc, cs));
 			out.push(b' ');
-			out.extend_from_slice(&q(s.name.as_slice()));
+			out.extend_from_slice(&q(&s.name, rc, cs));
 		}
 		for v in &p.vals {
 			out.push(b' ');
-			out.extend_from_slice(&q(v.as_slice()));
+			out.extend_from_slice(&q(v, rc, cs));
 		}
 		out.push(b'\n');
 	}
@@ -1318,8 +1319,7 @@ impl<'a> RParser<'a> {
 			while self.cur().is_some_and(|t| t.as_slice() == b"#") {
 				self.pos += 1;
 			}
-			let (out, inl) = (res.out.clone(), res.inl.clone());
-			self.connect(&out, &inl);
+			self.connect(&res.out, &res.inl);
 			res.nullacts = Some(Vec::new());
 		}
 		Ok(false)
@@ -1338,11 +1338,11 @@ impl<'a> RParser<'a> {
 			{
 				let action = BString::from(&s[1..s.len() - 1]);
 				self.pos += 1;
-				if let Some(n) = &mut res.nullacts {
-					n.push(action.clone());
-				}
 				for &b in &res.out {
 					self.branches[b].actions.push(action.clone());
+				}
+				if let Some(n) = &mut res.nullacts {
+					n.push(action);
 				}
 				continue;
 			}
@@ -1350,8 +1350,7 @@ impl<'a> RParser<'a> {
 			if self.clo(&mut sub)? {
 				break;
 			}
-			let out = res.out.clone();
-			self.connect(&out, &sub.inl);
+			self.connect(&res.out, &sub.inl);
 			if let Some(na) = &res.nullacts {
 				for &b in &sub.inl {
 					let mut acts = na.clone();
@@ -1639,10 +1638,9 @@ impl Rmatch<'_, '_> {
 		let rest = self.subj.len() as u64 - m.subj.min(self.subj.len() as u64);
 		m.subj += u64::try_from(len).unwrap_or(0).min(rest);
 		m.len = len;
-		let match1 = m.match1.clone();
 		let saved = px(ctx, &mut m.failed, |ex| {
 			let s = savematch(ex)?;
-			restorematch(ex, &match1)?;
+			restorematch(ex, &m.match1)?;
 			Ok(s)
 		})?;
 		m.match2 = saved.unwrap_or_default();
@@ -2041,7 +2039,7 @@ pub fn zparseopts(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 			return done(1);
 		}
 	}
-	let pp = ctx.positional()?;
+	let mut pp = ctx.positional()?;
 	let mut cp: Vec<BString> = Vec::new();
 	let mut k = 0;
 	while let Some(o) = pp.get(k) {
@@ -2210,7 +2208,12 @@ pub fn zparseopts(ctx: &mut Ctx<'_, '_>, _ops: &Ops, args: &[BString]) -> R {
 		}
 	}
 	if del {
-		let params = if extract { cp } else { rest.to_vec() };
+		let params = if extract {
+			cp
+		} else {
+			pp.drain(..k.min(pp.len()));
+			pp
+		};
 		state::set_positional(&mut ctx.k.root, ctx.cx.store, ctx.vp, params);
 	}
 	fin(0, failed)

@@ -15,6 +15,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BStr, BString, ByteSlice};
 
 use super::{
@@ -430,16 +432,16 @@ pub fn expand_prompt_in(
 		let mut zopt = |o: ZshOpt| state::zsh_option(&mut ex.k.root, ex.cx.store, ex.vp, o);
 		(zopt(ZshOpt::Promptpercent)?, zopt(ZshOpt::Promptbang)?, zopt(ZshOpt::Promptsubst)?)
 	};
-	let text = if subst {
+	let text: Cow<'_, [u8]> = if subst {
 		let status = ex.vp.status;
 		let t = prompt_subst(ex, s)?;
 		ex.vp.status = status;
-		t
+		Cow::Owned(t)
 	} else {
-		s.to_vec()
+		Cow::Borrowed(s)
 	};
 	let site = ex.k.zsh_site(ex.cx, ex.vp, ex.line);
-	let mut env = prompt_env_for(ex, site, percent, bang, Some(&text))?;
+	let mut env = prompt_env_for(ex, site, percent, bang, Some(&text[..]))?;
 	env.cmdstack = cmdstack;
 	let e = zsh_prompt::promptexpand_ns(&text, &env);
 	if e.txtattr != env.txtattr {
@@ -509,8 +511,8 @@ pub fn print(ctx: &mut Ctx<'_, '_>, ops: &mut Ops, args: &[BString], func: Func)
 	let mut fmt: Option<Vec<u8>> = None;
 	let mut nc: usize = 0;
 	if ops.isset(b'C') {
-		let a = ops.arg(b'C').unwrap_or_default().to_vec();
-		match strtol_all(&a) {
+		let a = ops.arg(b'C').unwrap_or_default();
+		match strtol_all(a) {
 			None => {
 				ctx.usage(format!("number expected after -C: {}", a.as_bstr()));
 				return done(1);
@@ -690,11 +692,8 @@ pub fn print(ctx: &mut Ctx<'_, '_>, ops: &mut Ops, args: &[BString], func: Func)
 		};
 		if ops.hasarg(b'x') || ops.hasarg(b'X') {
 			let all = ops.hasarg(b'X');
-			let xarg = ops
-				.arg(if all { b'X' } else { b'x' })
-				.unwrap_or_default()
-				.to_vec();
-			let expand = match strtol_all(&xarg) {
+			let xarg = ops.arg(if all { b'X' } else { b'x' }).unwrap_or_default();
+			let expand = match strtol_all(xarg) {
 				Some(v) if v > 0 => usize::try_from(v).unwrap_or(usize::MAX),
 				_ => {
 					ctx.usage(format!("positive integer expected after -x: {}", xarg.as_bstr()));
@@ -729,12 +728,8 @@ pub fn print(ctx: &mut Ctx<'_, '_>, ops: &mut Ops, args: &[BString], func: Func)
 	let to_bufstack = ops.isset(b'z');
 	let visarr = match &sink {
 		Sink::Var(name) => {
-			let base: Vec<u8> = name
-				.split(|&c| c == b'[')
-				.next()
-				.unwrap_or_default()
-				.to_vec();
-			match zx(ctx, |ex| params::getparam(ex, &base))? {
+			let base: &[u8] = name.split(|&c| c == b'[').next().unwrap_or_default();
+			match zx(ctx, |ex| params::getparam(ex, base))? {
 				Ok(p) => p.is_some_and(|p| p.flags.contains(params::PmFlags::ARRAY)),
 				Err(d) => return zerr(ctx, d),
 			}
@@ -1247,7 +1242,7 @@ impl Printf<'_, '_, '_> {
 					b's' | b'b' => {
 						if let Some(a) = curarg {
 							let mut nnl = false;
-							let b: Vec<u8> = if conv == b'b' {
+							let b: Cow<'_, [u8]> = if conv == b'b' {
 								let how = if self.bindkey {
 									getkey::KEYS_BINDKEY
 								} else {
@@ -1255,9 +1250,9 @@ impl Printf<'_, '_, '_> {
 								};
 								let (b, stop) = getkeystring(a, how);
 								nnl = stop;
-								b
+								Cow::Owned(b)
 							} else {
-								a.to_vec()
+								Cow::Borrowed(a)
 							};
 							let utf8 = self.quote.cs.utf8;
 							let mut lbytes = b.len();
@@ -1302,11 +1297,10 @@ impl Printf<'_, '_, '_> {
 					b'n' => {
 						if let Some(a) = curarg {
 							let count = i64::try_from(self.out.len() - rcount).unwrap_or(i64::MAX);
-							let name = a.to_vec();
 							if let Err(d) = zx(self.ctx, |ex| {
-								let text = count.to_string();
-								params::setnparam(ex, &name, Number::Int(count), text.as_bytes(), 10)
-									.map(drop)
+								let mut buf = std::fmt::NumBuffer::new();
+								let text = count.format_into(&mut buf).as_bytes();
+								params::setnparam(ex, a, Number::Int(count), text, 10).map(drop)
 							})? {
 								self.ctx.diag(d);
 								self.ret = 1;

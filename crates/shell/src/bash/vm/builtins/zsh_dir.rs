@@ -16,6 +16,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 
 use super::{
@@ -256,10 +258,10 @@ fn lchdir(ctx: &Ctx<'_, '_>, path: &[u8], hard: bool) -> Result<Result<BString, 
 	let full: BString = if root > 0 {
 		path.into()
 	} else {
-		let cwd = if windows {
-			windows_spelling(&ctx.vp.cwd, &ctx.vp.cwd)
+		let cwd: Cow<'_, [u8]> = if windows {
+			Cow::Owned(windows_spelling(&ctx.vp.cwd, &ctx.vp.cwd).into())
 		} else {
-			ctx.vp.cwd.clone()
+			Cow::Borrowed(&ctx.vp.cwd)
 		};
 		[cwd.strip_suffix(b"/").unwrap_or(&cwd), b"/", path]
 			.concat()
@@ -311,8 +313,7 @@ fn try_chdir(
 	pfix: Option<&[u8]>,
 	dest: &[u8],
 ) -> Result<Result<BString, BString>, Need> {
-	let pwd = cd.pwd.clone();
-	let pwd = pwd.as_slice();
+	let pwd = cd.pwd.as_slice();
 	let buf: Vec<u8> = match pfix.filter(|p| !p.is_empty()) {
 		Some(p) if root_len(p, cd.windows) > 0 => [p, b"/", dest].concat(),
 		Some(p) => {
@@ -354,8 +355,8 @@ fn cd_able_vars(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> Result<Option<BString>, Need
 		return Ok(None);
 	}
 	let end = s.find_byte(b'/').unwrap_or(s.len());
-	let name = head(s, end).to_vec();
-	let dir = match zx(ctx, |ex| nameddir::getnameddir(ex, &name))? {
+	let name = head(s, end);
+	let dir = match zx(ctx, |ex| nameddir::getnameddir(ex, name))? {
 		Ok(d) => d,
 		Err(d) => {
 			ctx.diag(d);
@@ -372,7 +373,7 @@ fn cd_able_vars(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> Result<Option<BString>, Need
 /// `CDABLE_VARS`; the new directory, or `None` after `ERROR: dest`.
 fn do_chdir(ctx: &mut Ctx<'_, '_>, cd: &mut Cd, dest: &[u8]) -> Result<Option<BString>, Need> {
 	// Errors name the directory as given.
-	let shown = BString::from(dest);
+	let shown = dest.as_bstr();
 	let spelled;
 	let dest = if cd.windows {
 		spelled = windows_spelling(dest, &cd.pwd);
@@ -448,8 +449,10 @@ fn do_chdir(ctx: &mut Ctx<'_, '_>, cd: &mut Cd, dest: &[u8]) -> Result<Option<BS
 			Err(m) => note(m, &mut eno),
 		}
 	}
-	let msg = eno.unwrap_or_else(|| BString::from("No such file or directory"));
-	ctx.usage(format!("{}: {}", errtext(&msg), shown));
+	let msg = eno
+		.as_ref()
+		.map_or(&b"No such file or directory"[..], |m| m.as_slice());
+	ctx.usage(format!("{}: {}", errtext(msg), shown));
 	Ok(None)
 }
 
@@ -585,7 +588,7 @@ fn new_pwd(ctx: &mut Ctx<'_, '_>, cd: &mut Cd, dir: usize, quiet: bool) -> R {
 	} else if func == Func::Cd && !isset(ctx, ZshOpt::Autopushd)? && !cd.stack.is_empty() {
 		cd.stack.remove(0);
 	}
-	let logical = new.clone();
+	let moved = !cd.actual.is_empty() && cd.actual != new;
 	if cd.chasing
 		&& root_len(&new, cd.windows) > 0
 		&& let Some(real) = realpath(ctx, &new)?
@@ -595,7 +598,7 @@ fn new_pwd(ctx: &mut Ctx<'_, '_>, cd: &mut Cd, dir: usize, quiet: bool) -> R {
 	}
 	// The path is the directory really reached unless that one is
 	// elsewhere: `zgetcwd` when the path is gone or links are chased.
-	if !cd.actual.is_empty() && cd.actual != logical {
+	if moved {
 		let actual = std::mem::take(&mut cd.actual);
 		match stat(ctx, &new, true)? {
 			None => new = realpath(ctx, &actual)?.unwrap_or(actual),
@@ -613,10 +616,9 @@ fn new_pwd(ctx: &mut Ctx<'_, '_>, cd: &mut Cd, dir: usize, quiet: bool) -> R {
 	}
 	let oldpwd = std::mem::replace(&mut cd.pwd, new.clone());
 	// zsh `set_pwd_env`.
-	let (pwd, old) = (new.clone(), oldpwd);
 	let r = zx(ctx, |ex| {
-		for (name, value) in [(&b"PWD"[..], pwd), (&b"OLDPWD"[..], old)] {
-			params::assignsparam(ex, name, &value, 0)?;
+		for (name, value) in [(&b"PWD"[..], new.as_slice()), (&b"OLDPWD"[..], oldpwd.as_slice())] {
+			params::assignsparam(ex, name, value, 0)?;
 			if let Some(p) = params::getparam(ex, name)?
 				&& p.flags.bits() & PM_EXPORTED == 0
 			{
@@ -682,15 +684,15 @@ fn chpwd_hooks(ctx: &mut Ctx<'_, '_>) -> R {
 		.flatten()
 		.unwrap_or_default();
 	let mut src = Vec::new();
-	for name in std::iter::once(BString::from("chpwd")).chain(listed) {
+	for name in std::iter::once(&b"chpwd"[..]).chain(listed.iter().map(|n| n.as_slice())) {
 		if name.is_empty()
-			|| !matches!(ctx.record(Key::Func(bstr::BStr::new(&name)))?, Some(Record::Func { .. }))
+			|| !matches!(ctx.record(Key::Func(bstr::BStr::new(name)))?, Some(Record::Func { .. }))
 		{
 			continue;
 		}
 		// The name as one single-quoted word.
 		src.push(b'\'');
-		for &c in name.iter() {
+		for &c in name {
 			if c == b'\'' {
 				src.extend_from_slice(b"'\\''");
 			} else {
@@ -792,9 +794,9 @@ pub fn pwd(ctx: &mut Ctx<'_, '_>, ops: &Ops) -> R {
 	let physical =
 		ops.isset(b'r') || ops.isset(b'P') || (isset(ctx, ZshOpt::Chaselinks)? && !ops.isset(b'L'));
 	let mut line = if physical {
-		realpath(ctx, &cwd)?.unwrap_or(cwd).to_vec()
+		Vec::from(realpath(ctx, &cwd)?.unwrap_or(cwd))
 	} else {
-		cwd.to_vec()
+		Vec::from(cwd)
 	};
 	line.push(b'\n');
 	ctx.out(&line);

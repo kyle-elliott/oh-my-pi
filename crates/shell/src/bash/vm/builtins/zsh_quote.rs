@@ -6,6 +6,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use crate::bash::{
 	syntax::zsh::tok::{span, tail},
 	vm::zsh::text::ispecial,
@@ -144,21 +146,21 @@ pub fn needs_niceformat(s: &[u8], cs: Charset) -> bool {
 /// characters, as is without special characters, else single-quoted
 /// (`'\''` for a quote, or `''` under `RC_QUOTES`). The history character
 /// is special under `BANG_HIST` in an interactive shell reading stdin.
-pub fn quotedzputs(s: &[u8], rcquotes: bool, cs: Charset) -> Vec<u8> {
+pub fn quotedzputs(s: &[u8], rcquotes: bool, cs: Charset) -> Cow<'_, [u8]> {
 	if s.is_empty() {
-		return b"''".to_vec();
+		return Cow::Borrowed(b"''");
 	}
 	if needs_niceformat(s, cs) {
 		let mut out = b"$'".to_vec();
 		out.extend_from_slice(&niceformat(s, true, cs));
 		out.push(b'\'');
-		return out;
+		return Cow::Owned(out);
 	}
 	if !s
 		.iter()
 		.any(|&c| ispecial(c) || (cs.bang_special && c == cs.bang))
 	{
-		return s.to_vec();
+		return Cow::Borrowed(s);
 	}
 	let mut out = Vec::with_capacity(s.len() + 4);
 	if rcquotes {
@@ -170,7 +172,7 @@ pub fn quotedzputs(s: &[u8], rcquotes: bool, cs: Charset) -> Vec<u8> {
 			out.push(c);
 		}
 		out.push(b'\'');
-		return out;
+		return Cow::Owned(out);
 	}
 	let mut inquote = false;
 	for &c in s {
@@ -191,7 +193,7 @@ pub fn quotedzputs(s: &[u8], rcquotes: bool, cs: Charset) -> Vec<u8> {
 	if inquote {
 		out.push(b'\'');
 	}
-	out
+	Cow::Owned(out)
 }
 
 /// zsh `addunprintable`: bytes `u` as `$'…'` escapes.
@@ -295,17 +297,17 @@ mod tests {
 	#[test]
 	fn quotedzputs_forms() {
 		let cs = Charset::default();
-		assert_eq!(quotedzputs(b"", false, cs), b"''");
-		assert_eq!(quotedzputs(b"plain", false, cs), b"plain");
-		assert_eq!(quotedzputs(b"a b", false, cs), b"'a b'");
-		assert_eq!(quotedzputs(b"it's", false, cs), b"'it'\\''s'");
-		assert_eq!(quotedzputs(b"l\0o", false, cs), b"$'l\\C-@o'");
+		assert_eq!(&*quotedzputs(b"", false, cs), b"''");
+		assert_eq!(&*quotedzputs(b"plain", false, cs), b"plain");
+		assert_eq!(&*quotedzputs(b"a b", false, cs), b"'a b'");
+		assert_eq!(&*quotedzputs(b"it's", false, cs), b"'it'\\''s'");
+		assert_eq!(&*quotedzputs(b"l\0o", false, cs), b"$'l\\C-@o'");
 		let cs = Charset { bang: b'!', bang_special: true, ..cs };
-		assert_eq!(quotedzputs(b"!", false, cs), b"'!'");
-		assert_eq!(quotedzputs(b"x!y", false, cs), b"'x!y'");
-		assert_eq!(quotedzputs(b"!", false, Charset { bang_special: false, ..cs }), b"!");
+		assert_eq!(&*quotedzputs(b"!", false, cs), b"'!'");
+		assert_eq!(&*quotedzputs(b"x!y", false, cs), b"'x!y'");
+		assert_eq!(&*quotedzputs(b"!", false, Charset { bang_special: false, ..cs }), b"!");
 		let cs = Charset { bang: b'^', ..cs };
-		assert_eq!(quotedzputs(b"!", false, cs), b"!");
-		assert_eq!(quotedzputs(b"x^y", false, cs), b"'x^y'");
+		assert_eq!(&*quotedzputs(b"!", false, cs), b"!");
+		assert_eq!(&*quotedzputs(b"x^y", false, cs), b"'x^y'");
 	}
 }

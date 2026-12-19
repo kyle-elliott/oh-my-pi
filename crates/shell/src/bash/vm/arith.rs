@@ -16,7 +16,7 @@
 //! `EXPR: MSG (error token is "TOKEN")`; the caller adds the command
 //! prefix bash's `this_command_name` gives (`((: `, `let: `, `[[: `).
 
-use std::sync::Arc;
+use std::{fmt::NumBuffer, sync::Arc};
 
 use bstr::BString;
 use hashbrown::HashMap;
@@ -1185,6 +1185,23 @@ fn dquote_removal(text: &[u8]) -> BString {
 	BString::from(out)
 }
 
+/// A subscript as [`Walk::subscript`] evaluates it: an associative array's
+/// key, or an index (formatted only where an element is read or written).
+enum Key {
+	Text(BString),
+	Index(i64),
+}
+
+impl Key {
+	/// The subscript as [`Env`] takes it, an index formatted into `buf`.
+	fn text<'a>(&'a self, buf: &'a mut NumBuffer<i64>) -> &'a [u8] {
+		match self {
+			Self::Text(t) => t,
+			Self::Index(n) => n.format_into(buf).as_bytes(),
+		}
+	}
+}
+
 /// The evaluator half: walks a compiled expression.
 struct Walk<'a> {
 	expr:   &'a Expr,
@@ -1230,18 +1247,21 @@ impl Walk<'_> {
 					return Ok(0);
 				}
 				let key = self.subscript(lv)?;
-				self.var_value(lv, key.as_ref().map(|k| k.as_slice()))
+				let mut buf = NumBuffer::new();
+				self.var_value(lv, key.as_ref().map(|k| k.text(&mut buf)))
 			},
 			Node::PostInc(lv, delta) => {
 				let key = self.subscript(lv)?;
-				let key = key.as_ref().map(|k| k.as_slice());
+				let mut buf = NumBuffer::new();
+				let key = key.as_ref().map(|k| k.text(&mut buf));
 				let v = self.var_value(lv, key)?;
 				self.store(lv, key, v.wrapping_add(*delta))?;
 				Ok(v)
 			},
 			Node::PreInc(lv, delta) => {
 				let key = self.subscript(lv)?;
-				let key = key.as_ref().map(|k| k.as_slice());
+				let mut buf = NumBuffer::new();
+				let key = key.as_ref().map(|k| k.text(&mut buf));
 				let v = self.var_value(lv, key)?.wrapping_add(*delta);
 				self.store(lv, key, v)?;
 				Ok(v)
@@ -1261,11 +1281,13 @@ impl Walk<'_> {
 						return Ok(v);
 					}
 					let key = self.subscript(lv)?;
-					self.store(lv, key.as_ref().map(|k| k.as_slice()), v)?;
+					let mut buf = NumBuffer::new();
+					self.store(lv, key.as_ref().map(|k| k.text(&mut buf)), v)?;
 					return Ok(v);
 				}
 				let key = self.subscript(lv)?;
-				let key = key.as_ref().map(|k| k.as_slice());
+				let mut buf = NumBuffer::new();
+				let key = key.as_ref().map(|k| k.text(&mut buf));
 				let cur = self.var_value(lv, key)?;
 				let r = self.eval(rhs)?;
 				let v = self.apply(*op, cur, r, *tok)?;
@@ -1353,16 +1375,16 @@ impl Walk<'_> {
 	/// key as written, else the evaluated index. bash evaluates it once per
 	/// lvalue use (`a[RANDOM%6]++` reads and writes one element); `None`
 	/// in a skipped branch, where nothing is read or written.
-	fn subscript(&mut self, lv: &Lv) -> Result<Option<BString>, Error> {
+	fn subscript(&mut self, lv: &Lv) -> Result<Option<Key>, Error> {
 		match &lv.index {
 			Some(i) if self.noeval == 0 => {
 				if self.env.is_assoc(&lv.name) {
 					// `let` under `assoc_expand_once` takes the key as is.
-					return Ok(Some(if self.env.expanded() {
+					return Ok(Some(Key::Text(if self.env.expanded() {
 						i.clone()
 					} else {
 						self.env.expand_key(i)?
-					}));
+					})));
 				}
 				let level = self.depth + lv.level + 1;
 				let n = if self.env.expanded() {
@@ -1374,7 +1396,7 @@ impl Walk<'_> {
 					eval_depth(&dquote_removal(i), self.env, level)
 				}
 				.map_err(Error::in_subscript)?;
-				Ok(Some(BString::from(n.to_string())))
+				Ok(Some(Key::Index(n)))
 			},
 			_ => Ok(None),
 		}

@@ -22,7 +22,10 @@
 
 pub mod io;
 
-use std::net::{IpAddr, SocketAddr};
+use std::{
+	borrow::Cow,
+	net::{IpAddr, SocketAddr},
+};
 
 use bstr::{BString, ByteSlice};
 use serde::{Deserialize, Serialize};
@@ -538,7 +541,8 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 	}
 
 	fn setiparam(&mut self, name: &str, val: i64) -> Z<()> {
-		self.setparam(name, val.to_string().as_bytes(), true, true, false)
+		let mut buf = std::fmt::NumBuffer::new();
+		self.setparam(name, val.format_into(&mut buf).as_bytes(), true, true, false)
 	}
 
 	/// zsh `zfunsetparam`: unset `name`, read-only or not.
@@ -1362,13 +1366,11 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 			self.zfclose(false)?;
 		}
 		let arg0 = args.first().cloned().unwrap_or_default();
-		let (hostnam, suffix): (BString, BString) = if arg0.first() == Some(&b'[') {
+		let (hostnam, suffix): (&[u8], &[u8]) = if arg0.first() == Some(&b'[') {
 			// An IPv6 address in brackets (RFC 2732).
 			let rest = &arg0[1..];
 			match rest.find_byte(b']') {
-				Some(e) if matches!(rest.get(e + 1), None | Some(b':')) => {
-					(BString::from(&rest[..e]), BString::from(&rest[e + 1..]))
-				},
+				Some(e) if matches!(rest.get(e + 1), None | Some(b':')) => (&rest[..e], &rest[e + 1..]),
 				_ => {
 					self.warn(name, format!("Invalid host format: {}", rest.to_str_lossy()))?;
 					return Ok(1);
@@ -1376,8 +1378,8 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 			}
 		} else {
 			match arg0.find_byte(b':') {
-				Some(c) => (BString::from(&arg0[..c]), BString::from(&arg0[c..])),
-				None => (arg0.clone(), BString::default()),
+				Some(c) => (&arg0[..c], &arg0[c..]),
+				None => (&arg0[..], &[]),
 			}
 		};
 		let mut portnam = BString::from("ftp");
@@ -1428,18 +1430,19 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 		};
 		let mut connected = None;
 		for v6 in [true, false] {
-			let addrs = match self.ask(ZftpOp::Resolve { host: hostnam.clone(), v6, deadline })? {
-				ZftpAns::Addrs(Ok(a)) => a,
-				ZftpAns::Addrs(Err(true)) => return self.open_timeout(name, false),
-				_ => {
-					if v6 {
-						continue;
-					}
-					self.warn(name, format!("host not found: {}", hostnam.to_str_lossy()))?;
-					return Ok(1);
-				},
-			};
-			self.setsparam("ZFTP_HOST", &hostnam)?;
+			let addrs =
+				match self.ask(ZftpOp::Resolve { host: BString::from(hostnam), v6, deadline })? {
+					ZftpAns::Addrs(Ok(a)) => a,
+					ZftpAns::Addrs(Err(true)) => return self.open_timeout(name, false),
+					_ => {
+						if v6 {
+							continue;
+						}
+						self.warn(name, format!("host not found: {}", hostnam.to_str_lossy()))?;
+						return Ok(1);
+					},
+				};
+			self.setsparam("ZFTP_HOST", hostnam)?;
 			self.setiparam("ZFTP_PORT", i64::from(tcp_port))?;
 			// The socket counts as open from here.
 			self.st.nopen += 1;
@@ -1468,7 +1471,8 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 			if v6 {
 				continue;
 			}
-			let text = err.map_or_else(|| "connection refused".to_owned(), |f| f.text());
+			let text: Cow<'_, str> =
+				err.map_or(Cow::Borrowed("connection refused"), |f| Cow::Owned(f.text()));
 			self.warn(name, format!("connect failed: {text}"))?;
 			return Ok(1);
 		}
@@ -1585,7 +1589,7 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 	/// zsh `zftp_params`.
 	fn params(&mut self, args: &[BString]) -> Z<i32> {
 		if args.is_empty() {
-			let Some(u) = self.sess().userparams.clone() else {
+			let Some(u) = &self.sess().userparams else {
 				return Ok(1);
 			};
 			let mut out = BString::default();
@@ -1608,12 +1612,12 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 		let mut new = Vec::with_capacity(args.len());
 		for (i, a) in args.iter().enumerate() {
 			let s = if a.first() == Some(&b'?') {
-				let prompt = if a.len() > 1 {
-					BString::from(&a[1..])
+				let prompt: &[u8] = if a.len() > 1 {
+					&a[1..]
 				} else {
-					BString::from(PROMPTS[i])
+					PROMPTS[i].as_bytes()
 				};
-				self.getinfo(&prompt, i == 2)?
+				self.getinfo(prompt, i == 2)?
 			} else if a.first() == Some(&b'\\') {
 				BString::from(&a[1..])
 			} else {
@@ -1824,8 +1828,8 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 		let mut ret = 0;
 		let mut i = 0;
 		while i < args.len() || dofd {
-			let arg = args.get(i).cloned().unwrap_or_default();
-			let (newret, sz, mt) = self.stats(&arg, flags & HERE == 0, true, dofd)?;
+			let arg: &[u8] = args.get(i).map_or(&[], |a| a.as_slice());
+			let (newret, sz, mt) = self.stats(arg, flags & HERE == 0, true, dofd)?;
 			if newret == 2 {
 				return Ok(2);
 			}
@@ -1839,10 +1843,10 @@ impl<'r, 'a, 'c> Zf<'r, 'a, 'c> {
 			}
 			let mut out = BString::default();
 			if more {
-				out.extend_from_slice(&arg);
+				out.extend_from_slice(arg);
 				out.push(b' ');
 			}
-			out.extend_from_slice(sz.to_string().as_bytes());
+			out.extend_from_slice(sz.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 			out.push(b' ');
 			match mt {
 				Some(m) => out.extend_from_slice(&m),

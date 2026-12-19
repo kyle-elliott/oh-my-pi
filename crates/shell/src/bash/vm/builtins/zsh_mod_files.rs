@@ -11,9 +11,9 @@
 //! Ported from zsh 5.9 `Src/Modules/files.c` (MIT-style licence, Copyright
 //! (c) 1996-1997 Andrew Main and the zsh development group).
 
-use std::io;
+use std::{borrow::Cow, io};
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Chunk, Ctx, Need, R, done,
@@ -68,46 +68,53 @@ impl<'a> Fsq<'a> {
 	}
 
 	/// `stat` (`follow`) or `lstat` of `path`.
-	pub(super) fn stat(&mut self, path: &[u8], follow: bool) -> Result<Result<Stat, FsErr>, Need> {
+	pub(super) fn stat(
+		&mut self,
+		path: &[u8],
+		follow: bool,
+	) -> Result<Result<Stat, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(FsReq::Stat { path: path.into(), follow })? {
 			Ok(FsAns::Stat(st)) => Ok(*st),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// `fstat` of the engine fd `fd`.
-	pub(super) fn stat_fd(&mut self, fd: i32) -> Result<Result<Stat, FsErr>, Need> {
+	pub(super) fn stat_fd(&mut self, fd: i32) -> Result<Result<Stat, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(FsReq::FdStat { fd })? {
 			Ok(FsAns::Stat(st)) => Ok(*st),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// A request answered with success or an error.
-	pub(super) fn op(&mut self, req: FsReq) -> Result<Result<(), FsErr>, Need> {
+	pub(super) fn op(&mut self, req: FsReq) -> Result<Result<(), &'a FsErr>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(_) => Ok(()),
-			Err(e) => Err(e.clone()),
+			Err(e) => Err(e),
 		})
 	}
 
 	/// A request answered with bytes.
-	pub(super) fn bytes(&mut self, req: FsReq) -> Result<Result<&'a BString, FsErr>, Need> {
+	pub(super) fn bytes(&mut self, req: FsReq) -> Result<Result<&'a BString, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(FsAns::Bytes(b)) => Ok(b),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// A request answered with names.
-	pub(super) fn names(&mut self, req: FsReq) -> Result<Result<&'a [BString], FsErr>, Need> {
+	pub(super) fn names(
+		&mut self,
+		req: FsReq,
+	) -> Result<Result<&'a [BString], Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(FsAns::Names(n)) => Ok(n),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
@@ -172,7 +179,7 @@ pub(super) fn errmsg(e: &FsErr) -> String {
 
 /// `s` as zsh's `nicezputs` shows it in a message.
 pub(super) fn nice(cs: Charset, s: &[u8]) -> String {
-	String::from_utf8_lossy(&niceformat(s, false, cs)).into_owned()
+	niceformat(s, false, cs).into_string_lossy()
 }
 
 /// A user's argument as the file system sees it (relative to the vproc's
@@ -376,18 +383,18 @@ fn domkdir(
 			Err(e) => e,
 		};
 		if !p || !e.is(eexist()) {
-			err = Some(e);
+			err = Some(Cow::Borrowed(e));
 			break;
 		}
 		match q.stat(&rpath, true)? {
-			Err(se) if se.is(enoent()) => err = Some(e),
+			Err(se) if se.is(enoent()) => err = Some(Cow::Borrowed(e)),
 			Err(se) => {
 				err = Some(se);
 				break;
 			},
 			Ok(st) if st.kind == StatKind::Dir => return Ok(0),
 			Ok(_) => {
-				err = Some(e);
+				err = Some(Cow::Borrowed(e));
 				break;
 			},
 		}
@@ -424,7 +431,7 @@ fn rmdir(
 	for arg in args {
 		let path = host_path(ctx, arg);
 		if let Err(e) = q.op(FsReq::Rmdir { path })? {
-			ctx.usage(format!("cannot remove directory `{}': {}", nice(cs, arg), errmsg(&e)));
+			ctx.usage(format!("cannot remove directory `{}': {}", nice(cs, arg), errmsg(e)));
 			err = 1;
 		}
 	}
@@ -470,7 +477,7 @@ impl Recursive<'_, '_> {
 				let d = host_path(ctx, &dir);
 				let failed = match self.q.stat(&d, true)? {
 					Ok(st) if st.kind == StatKind::Dir => None,
-					Ok(_) => Some(FsErr::of(&io::ErrorKind::NotADirectory.into())),
+					Ok(_) => Some(Cow::Owned(FsErr::of(&io::ErrorKind::NotADirectory.into()))),
 					Err(e) => Some(e),
 				};
 				match failed {
@@ -527,7 +534,7 @@ impl Recursive<'_, '_> {
 		// zsh changes into the directory first.
 		if let Err(e) = self.q.op(FsReq::Access { path: rp.into(), mode: 4 })? {
 			if !self.noerr {
-				ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(&e)));
+				ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(e)));
 			}
 			return Ok(1);
 		}
@@ -591,7 +598,7 @@ impl Recursive<'_, '_> {
 		if let Err(e) = self.q.op(FsReq::Rmdir { path: rp.into() })?
 			&& !force
 		{
-			ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(&e)));
+			ctx.usage(format!("{}: {}", nice(self.cs, arg), errmsg(e)));
 			return Ok(1);
 		}
 		Ok(0)
@@ -657,7 +664,7 @@ impl Recursive<'_, '_> {
 		match res {
 			Ok(()) => Ok(0),
 			Err(e) => {
-				ctx.usage(format!("{}: {}", nice(cs, arg), errmsg(&e)));
+				ctx.usage(format!("{}: {}", nice(cs, arg), errmsg(e)));
 				Ok(1)
 			},
 		}
@@ -784,7 +791,7 @@ fn chown(
 			group = Some(&spec[1..]);
 		} else {
 			let user = &spec[..end.unwrap_or(spec.len())];
-			let mut pw = q.user(PwQuery::UserName(user.into()))?.cloned();
+			let mut pw = q.user(PwQuery::UserName(user.into()))?;
 			let id = match &pw {
 				Some(p) => p.id,
 				None => {
@@ -803,7 +810,7 @@ fn chown(
 					let p = &spec[e + 1..];
 					if p.is_empty() {
 						if pw.is_none() {
-							pw = q.user(PwQuery::Uid(id))?.cloned();
+							pw = q.user(PwQuery::Uid(id))?;
 						}
 						let Some(pw) = pw else {
 							ctx.usage(format!("{}: no such user", nice(cs, user)));
@@ -919,7 +926,7 @@ fn ln(
 					return Ok(1);
 				}
 				if f.force {
-					let _ = q.op(FsReq::Unlink { path: rp.clone() })?;
+					let _ = q.op(FsReq::Unlink { path: rp })?;
 					have_dir = false;
 				} else {
 					let e = FsErr::of(&io::ErrorKind::AlreadyExists.into());
@@ -966,7 +973,9 @@ fn domove(
 	if f.nodirs {
 		let failed = match q.stat(&pbuf, false)? {
 			Err(e) => Some(e),
-			Ok(st) if st.kind == StatKind::Dir => Some(FsErr::of(&io::ErrorKind::IsADirectory.into())),
+			Ok(st) if st.kind == StatKind::Dir => {
+				Some(Cow::Owned(FsErr::of(&io::ErrorKind::IsADirectory.into())))
+			},
 			Ok(_) => None,
 		};
 		if let Some(e) = failed {
@@ -1015,7 +1024,7 @@ fn domove(
 		} else {
 			p
 		};
-		ctx.usage(format!("`{}': {}", nice(cs, errfile), errmsg(&e)));
+		ctx.usage(format!("`{}': {}", nice(cs, errfile), errmsg(e)));
 		return Ok(1);
 	}
 	Ok(0)

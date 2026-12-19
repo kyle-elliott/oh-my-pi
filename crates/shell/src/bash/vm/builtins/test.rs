@@ -121,16 +121,16 @@ fn unary(ctx: &mut Ctx<'_, '_>, op: u8, arg: &[u8], cond: bool) -> T<bool> {
 				super::vars::array_reference(ctx, arg, expand_once, cond && expand_once)?
 			{
 				let (name, i) = (&arg[..open], &arg[open + 1..close]);
-				let v = ctx.var(name)?;
+				let v = ctx.var(name)?.cloned();
 				// A key is expanded once more (bash's
 				// `expand_subscript_string`) unless `assoc_expand_once`;
 				// `@` and `*` are keys too.
 				if let Some(v) = v.as_ref().filter(|v| matches!(v.value, VarValue::Assoc(_))) {
-					let key = if expand_once {
-						BString::from(i)
+					let key: Cow<'_, [u8]> = if expand_once {
+						Cow::Borrowed(i)
 					} else {
 						match ctx.expand_subscript(i)? {
-							Ok(key) => key,
+							Ok(key) => Cow::Owned(key.into()),
 							Err(d) => {
 								ctx.err(d);
 								return Ok(false);
@@ -140,7 +140,7 @@ fn unary(ctx: &mut Ctx<'_, '_>, op: u8, arg: &[u8], cond: bool) -> T<bool> {
 					return Ok(!key.is_empty() && v.key(&key).is_some());
 				}
 				if matches!(i, b"@" | b"*") {
-					return Ok(v.is_some_and(|v| !v.values().is_empty()));
+					return Ok(v.is_some_and(|v| v.has_values()));
 				}
 				// bash evaluates an index even when the variable is unset
 				// (`array_value_internal`).
@@ -287,12 +287,14 @@ fn regex_match(ctx: &mut Ctx<'_, '_>, s: &[u8], re: &[u8]) -> T<bool> {
 	let regex = Regex::new(re, icase)
 		.map_err(|err| Fail::Syntax(Diag::InvalidRegex { pattern: re.into(), err }))?;
 	let caps = regex.captures(s);
-	let cur = ctx.var(NAME)?;
-	match &cur {
-		Some(v) if v.attrs.contains(Attrs::READONLY) => {
+	let cur = ctx
+		.var(NAME)?
+		.map(|v| (v.attrs, matches!(v.value, VarValue::Assoc(_))));
+	match cur {
+		Some((attrs, _)) if attrs.contains(Attrs::READONLY) => {
 			ctx.diag(Diag::Readonly { name: NAME.into() });
 		},
-		Some(Var { value: VarValue::Assoc(_), .. }) => {
+		Some((_, true)) => {
 			ctx.usage("BASH_REMATCH: not an indexed array");
 		},
 		_ => {
@@ -302,7 +304,7 @@ fn regex_match(ctx: &mut Ctx<'_, '_>, s: &[u8], re: &[u8]) -> T<bool> {
 				.zip(0..)
 				.map(|(g, i)| (i, BString::from(g.clone().map_or_default(|g| &s[g]))))
 				.collect();
-			let attrs = cur.as_ref().map_or(Attrs::NONE, |v| v.attrs);
+			let attrs = cur.map_or(Attrs::NONE, |(attrs, _)| attrs);
 			ctx.set_var(
 				NAME,
 				Some(Var { attrs, value: VarValue::Indexed(items.into()) }),

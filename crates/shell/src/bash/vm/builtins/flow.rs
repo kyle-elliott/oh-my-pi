@@ -85,8 +85,8 @@ pub fn source(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			None => None,
 		};
 		if let Some(search) = search {
-			let cwd = ctx.vp.cwd.clone();
-			for cand in candidates(&search, file, &cwd, ctx.k.engine.config().platform, &[]) {
+			let platform = ctx.k.engine.config().platform;
+			for cand in candidates(&search, file, &ctx.vp.cwd, platform, &[]) {
 				if let ProbeResult::Stat(Some(st)) =
 					ctx.probe(Probe::Stat { path: cand.clone(), follow: true })?
 					&& st.kind == StatKind::File
@@ -105,9 +105,15 @@ pub fn source(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		}
 	}
 	// bash's `_evalfile` names the file it found.
-	let shown = path.clone().unwrap_or_else(|| file.clone());
-	let path = path.unwrap_or_else(|| absolute(&ctx.vp.cwd, file));
-	let text = match ctx.probe(Probe::Read { path: path.clone() })? {
+	let abs;
+	let found: &BString = if let Some(p) = &path {
+		p
+	} else {
+		abs = absolute(&ctx.vp.cwd, file);
+		&abs
+	};
+	let shown: &BString = path.as_ref().unwrap_or(file);
+	let text = match ctx.probe(Probe::Read { path: found.clone() })? {
 		ProbeResult::Bytes(Ok(text)) => text,
 		ProbeResult::Bytes(Err(msg)) if msg.as_slice() == b"Is a directory" => {
 			ctx.err(Diag::Usage { msg: format!("{}: is a directory", shown.as_bstr()).into() });
@@ -124,7 +130,7 @@ pub fn source(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 			return done(1);
 		},
 	};
-	source_text(ctx, file, &shown, &path, rest, &text)
+	source_text(ctx, file, shown, found, rest, &text)
 }
 
 fn source_text(
@@ -532,7 +538,7 @@ pub fn wait(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		// wait for leaves `v` unset).
 		let (base, index) = super::split_subscript(name);
 		if !crate::bash::vm::is_ident(base) {
-			ctx.err(Diag::InvalidIdent { name: name.clone() });
+			ctx.err(Diag::InvalidIdent { name: into.unwrap() });
 			return done(1);
 		}
 		if index.is_none() {

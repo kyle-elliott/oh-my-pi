@@ -378,8 +378,8 @@ impl<'a, 'c> Ctx<'a, 'c> {
 	}
 
 	/// A variable as this vproc sees it.
-	pub fn var(&mut self, name: &[u8]) -> Result<Option<Var>, Need> {
-		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, name)?.cloned())
+	pub fn var(&mut self, name: &[u8]) -> Result<Option<&Var>, Need> {
+		Ok(state::lookup(&self.k.root, self.cx.store, self.vp, name)?)
 	}
 
 	/// A variable's scalar value.
@@ -424,18 +424,18 @@ impl<'a, 'c> Ctx<'a, 'c> {
 	}
 
 	/// A non-variable record.
-	pub fn record(&mut self, key: Key<'_>) -> Result<Option<Record>, Need> {
-		Ok(state::record(self.cx.store, self.vp, key)?.cloned())
+	pub fn record(&mut self, key: Key<'_>) -> Result<Option<&Record>, Need> {
+		Ok(state::record(self.cx.store, self.vp, key)?)
 	}
 
 	/// Write (or remove) a non-variable record.
-	pub fn store_record(&mut self, key: KeyBuf, rec: Option<Record>) {
+	pub fn store_record(&mut self, key: impl state::RecordKey, rec: Option<Record>) {
 		state::store_record(&mut self.k.root, self.cx.store, self.vp, key, rec);
 	}
 
 	/// The function named `name`, if defined.
 	pub fn function(&mut self, name: &[u8]) -> Result<Option<Record>, Need> {
-		self.record(Key::Func(BStr::new(name)))
+		Ok(self.record(Key::Func(BStr::new(name)))?.cloned())
 	}
 
 	/// Positional parameters.
