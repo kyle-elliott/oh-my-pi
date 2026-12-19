@@ -282,7 +282,10 @@ fn resolve_legacy_filters(option: Option<bool>, env_value: Option<&str>) -> bool
 	match option {
 		Some(v) => v,
 		None => env_value.is_some_and(|raw| {
-			matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+			let raw = raw.trim();
+			["1", "true", "yes"]
+				.iter()
+				.any(|truthy| raw.eq_ignore_ascii_case(truthy))
 		}),
 	}
 }
