@@ -240,7 +240,7 @@ pub fn before_run(
 			} else {
 				// bash `PS0`: expanded and printed after the line is read.
 				if let Some(ps0) = scalar(k, cx, vp, b"PS0")
-					&& let Ok(Some(text)) = r.expand(k, cx, vp, |ex| ex.prompt(&ps0))
+					&& let Ok(Some(text)) = Reader::expand(&mut r.sc, k, cx, vp, |ex| ex.prompt(&ps0))
 				{
 					let text: Vec<u8> = text.iter().copied().filter(|&c| c != 1 && c != 2).collect();
 					vp.out
@@ -393,59 +393,51 @@ impl Reader {
 	/// (in child vprocs, replayed from the log): `Ok(None)` when it
 	/// failed (its diagnostic is out), `Err` while a substitution runs.
 	fn expand<T>(
-		&mut self,
+		sc: &mut Scratch,
 		k: &mut Kernel,
 		cx: &mut Cx<'_>,
 		vp: &mut Vproc,
 		f: impl FnOnce(&mut Expander<'_, '_>) -> crate::bash::vm::expand::X<T>,
 	) -> Result<Option<T>, Pause> {
-		if let Some(flow) = settle_sub(k, vp, cx, &mut self.sc, Slot::Builtin) {
+		if let Some(flow) = settle_sub(k, vp, cx, sc, Slot::Builtin) {
 			return Err(flow.into());
 		}
-		let mut log = std::mem::take(&mut self.sc.logs[Slot::Builtin as usize]);
+		let mut log = std::mem::take(&mut sc.logs[Slot::Builtin as usize]);
 		let r = {
 			let mut ex = Expander::new(k, cx, vp, &mut log, true, 0);
 			crate::bash::vm::zsh::subst::begin_pass(&mut ex).and_then(|()| f(&mut ex))
 		};
-		self.sc.logs[Slot::Builtin as usize] = log;
+		sc.logs[Slot::Builtin as usize] = log;
 		match r {
 			Ok(v) => {
-				self.sc.recycle();
+				sc.recycle();
 				Ok(Some(v))
 			},
 			Err(Stop::ZshSub { text, here }) => {
-				Err(start_zsh_sub(k, vp, cx, &mut self.sc, &text, here, 0).into())
+				Err(start_zsh_sub(k, vp, cx, sc, &text, here, 0).into())
 			},
 			// A math function (`functions -M`) called from a prompt: its
 			// frame runs above, the expansion replays with its value.
 			Err(Stop::MathCall(call)) => Err(
-				crate::bash::vm::command::start_math_call(
-					k,
-					vp,
-					cx,
-					&mut self.sc,
-					Slot::Builtin,
-					&call,
-					0,
-				)
-				.into(),
+				crate::bash::vm::command::start_math_call(k, vp, cx, sc, Slot::Builtin, &call, 0)
+					.into(),
 			),
 			Err(Stop::Sub { unit, entry, form, text }) => {
-				Err(start_sub(k, vp, cx, &mut self.sc, Sub { unit, entry, form, text, line: 0 }).into())
+				Err(start_sub(k, vp, cx, sc, Sub { unit, entry, form, text, line: 0 }).into())
 			},
 			Err(Stop::Fail(d) | Stop::Fatal(d)) => {
-				self.sc.recycle();
+				sc.recycle();
 				k.diag(cx, vp, 0, d);
 				Ok(None)
 			},
 			Err(Stop::Store(e)) => {
-				self.sc.recycle();
+				sc.recycle();
 				k.fail(e);
 				Ok(None)
 			},
 			Err(Stop::Wait(key)) => Err(Pause::Park(key)),
 			Err(_) => {
-				self.sc.recycle();
+				sc.recycle();
 				Ok(None)
 			},
 		}
@@ -824,39 +816,36 @@ impl Reader {
 			BString::default()
 		};
 		let status = self.status;
-		let stack = self.cmdstack.clone();
 		let (lp, rp) = if zsh {
 			// Both prompts share one replay transaction. If the right
 			// prompt parks, the left prompt must replay its own atoms too,
 			// rather than consuming the right prompt's substitution result.
-			self
-				.expand(k, cx, vp, |ex| {
-					let mut prompt =
-						|raw: &[u8]| match super::display::expand_prompt(ex, raw, status, &stack) {
-							Ok(p) => Ok(p),
-							Err(
-								e @ (Stop::ZshSub { .. }
-								| Stop::MathCall(_)
-								| Stop::Sub { .. }
-								| Stop::Wait(_)),
-							) => Err(e),
-							Err(Stop::Fail(d) | Stop::Fatal(d)) => {
-								ex.k.diag(ex.cx, ex.vp, 0, d);
-								Ok(Default::default())
-							},
-							Err(Stop::Store(e)) => {
-								ex.k.fail(e);
-								Ok(Default::default())
-							},
-							Err(_) => Ok(Default::default()),
-						};
-					Ok((prompt(&raw_lp)?, prompt(&raw_rp)?))
-				})?
-				.unwrap_or_default()
+			Self::expand(&mut self.sc, k, cx, vp, |ex| {
+				let mut prompt =
+					|raw: &[u8]| match super::display::expand_prompt(ex, raw, status, &self.cmdstack) {
+						Ok(p) => Ok(p),
+						Err(
+							e @ (Stop::ZshSub { .. }
+							| Stop::MathCall(_)
+							| Stop::Sub { .. }
+							| Stop::Wait(_)),
+						) => Err(e),
+						Err(Stop::Fail(d) | Stop::Fatal(d)) => {
+							ex.k.diag(ex.cx, ex.vp, 0, d);
+							Ok(Default::default())
+						},
+						Err(Stop::Store(e)) => {
+							ex.k.fail(e);
+							Ok(Default::default())
+						},
+						Err(_) => Ok(Default::default()),
+					};
+				Ok((prompt(&raw_lp)?, prompt(&raw_rp)?))
+			})?
+			.unwrap_or_default()
 		} else {
-			let lp = self
-				.expand(k, cx, vp, |ex| ex.prompt(&raw_lp))?
-				.unwrap_or_default();
+			let lp =
+				Self::expand(&mut self.sc, k, cx, vp, |ex| ex.prompt(&raw_lp))?.unwrap_or_default();
 			(bash_marked(&lp), zsh_prompt_expansion::Expansion::default())
 		};
 		self.prompts = Some(Prompts { raw_lp, raw_rp, lp, rp });
