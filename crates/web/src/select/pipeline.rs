@@ -1569,8 +1569,8 @@ fn is_off_screen(tag: &Element) -> bool {
 		let style: String = style
 			.chars()
 			.filter(|ch| !ch.is_whitespace())
-			.collect::<String>()
-			.to_ascii_lowercase();
+			.map(|ch| ch.to_ascii_lowercase())
+			.collect();
 		["translatex(-100%)", "translatey(-100%)", "translatex(100%)", "translatey(100%)"]
 			.iter()
 			.any(|offset| style.contains(offset))
