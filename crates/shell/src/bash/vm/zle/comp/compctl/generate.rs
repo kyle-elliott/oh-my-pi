@@ -2391,7 +2391,10 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 					}
 				}
 				self.lpsuf = match ls.find_byte(b'/') {
-					Some(sl) => Some(ls[sl..].to_vec().into()),
+					Some(sl) => {
+						ls.drain(..sl);
+						Some(ls.into())
+					},
 					None if sf2 != 0 => self.psuf.clone(),
 					None => None,
 				};
