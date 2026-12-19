@@ -77,8 +77,12 @@ use crate::{
 /// `WSL_DISTRO_NAME` / `WSL_INTEROP` env keys they own instead.
 #[cfg(all(target_os = "linux", not(test)))]
 static WSL_KERNEL: LazyLock<bool> = LazyLock::new(|| {
-	fs::read_to_string("/proc/sys/kernel/osrelease")
-		.is_ok_and(|release| release.to_ascii_lowercase().contains("microsoft"))
+	fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|release| {
+		release
+			.as_bytes()
+			.windows(b"microsoft".len())
+			.any(|window| window.eq_ignore_ascii_case(b"microsoft"))
+	})
 });
 
 #[cfg(all(target_os = "linux", test))]
