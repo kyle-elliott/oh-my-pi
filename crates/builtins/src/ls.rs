@@ -349,11 +349,13 @@ impl<'a> StyleManager<'a> {
 		indicator: Indicator,
 		style_code: &mut String,
 	) {
-		if let Some(raw) = self.indicator_codes.get(&indicator).cloned() {
+		if self.indicator_codes.contains_key(&indicator) {
+			let reset = self.reset(!self.initial_reset_is_done);
+			let raw = &self.indicator_codes[&indicator];
 			debug_assert!(!raw.is_empty());
-			style_code.push_str(self.reset(!self.initial_reset_is_done));
+			style_code.push_str(reset);
 			style_code.push_str(ANSI_CSI);
-			style_code.push_str(&raw);
+			style_code.push_str(raw);
 			style_code.push_str(ANSI_SGR_END);
 		}
 	}

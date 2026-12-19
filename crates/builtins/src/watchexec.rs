@@ -1078,7 +1078,7 @@ impl Watchexec {
 		Ok(progs)
 	}
 
-	async fn watch(self, host: &mut Host) -> Result<i32, Fatal> {
+	async fn watch(mut self, host: &mut Host) -> Result<i32, Fatal> {
 		if self.unitless() {
 			let _ = writeln!(host.stderr, "{UNITLESS_WARNING}");
 		}
@@ -1123,7 +1123,7 @@ impl Watchexec {
 			program,
 			display,
 			workdir,
-			env: self.env.clone(),
+			env: std::mem::take(&mut self.env),
 			emit: if self.no_environment && emit == Emit::Environment { Emit::None } else { emit },
 			on_busy,
 			signal: self.signal.unwrap_or(stop_signal),
@@ -1673,7 +1673,8 @@ impl Session {
 					_ => (1, ""),
 				};
 				let program = plan.display.split(' ').next().unwrap_or_default();
-				let reason = if name.is_empty() { strip_errno(&error) } else { name.to_owned() };
+				let reason: std::borrow::Cow<str> =
+					if name.is_empty() { strip_errno(&error).into() } else { name.into() };
 				let _ = writeln!(host.stderr, "watchexec: {program}: {reason}");
 				(format!("Command exited with {code}"), RED, code)
 			},

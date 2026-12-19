@@ -729,7 +729,8 @@ mod chunks {
 	
 			self.block_idx += 1;
 	
-			Some(buf[0..(block_size as usize)].to_vec())
+			buf.truncate(block_size as usize);
+			Some(buf)
 		}
 	}
 	

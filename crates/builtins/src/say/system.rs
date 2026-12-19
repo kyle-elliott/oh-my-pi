@@ -90,8 +90,8 @@ pub(super) async fn locate(host: &Host, name: &str) -> Option<PathBuf> {
 	if Path::new(name).parent().is_some_and(|dir| !dir.as_os_str().is_empty()) {
 		return runnable(PathBuf::from(name)).await;
 	}
-	let search_path = host.var("PATH")?.to_owned();
-	for dir in std::env::split_paths(&search_path) {
+	let search_path = host.var("PATH")?;
+	for dir in std::env::split_paths(search_path) {
 		if dir.as_os_str().is_empty() {
 			continue;
 		}
@@ -218,7 +218,7 @@ impl Synthesizer {
 					option(&mut argv, "-v", voice);
 				}
 				if let Some(rate) = rate {
-					option(&mut argv, "-s", &rate.to_string());
+					argv.extend([OsString::from("-s"), rate.to_string().into()]);
 				}
 				if let Some(output) = speech.output {
 					argv.push("-w".into());
@@ -234,7 +234,7 @@ impl Synthesizer {
 				if let Some(rate) = rate {
 					// Speech Dispatcher's rate is a percentage around its default.
 					let percent = (i64::from(rate) - i64::from(DEFAULT_RATE)) * 100 / i64::from(DEFAULT_RATE);
-					option(&mut argv, "-r", &percent.clamp(-100, 100).to_string());
+					argv.extend([OsString::from("-r"), percent.clamp(-100, 100).to_string().into()]);
 				}
 				argv.push("--".into());
 				// The text is an argument, and one argument has a size limit.
