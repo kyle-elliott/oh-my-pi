@@ -1069,6 +1069,9 @@ impl Reader {
 		let shell =
 			matches!(html.rendered.verdict, Verdict::JsShell) && html.rendered.strategy != "embedded";
 		let browse = shell && self.options.browser && !self.browsed;
+		if !browse && !nothing {
+			return Step::Done(self.html_output(html));
+		}
 		let url = html.url.clone();
 		let output = self.html_output(html);
 		let remote = nothing.then(|| "The page rendered no usable content".to_owned());
