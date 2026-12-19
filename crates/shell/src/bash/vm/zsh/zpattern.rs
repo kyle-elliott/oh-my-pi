@@ -200,12 +200,17 @@ pub fn set_match_vars(ex: &mut Expander<'_, '_>, subject: &[u8], caps: &Captures
 	let ksh = i64::from(opt(ex, ZshOpt::Ksharrays)?);
 	let n = |v: usize| i64::try_from(v).unwrap_or(0);
 	if let Some(w) = caps.whole {
+		use std::io::Write as _;
 		let text = subject
 			.get(w.byte_begin..w.byte_end.min(subject.len()))
 			.unwrap_or_default();
 		params::assignsparam(ex, b"MATCH", &unmetafy(text), 0)?;
-		params::assignsparam(ex, b"MBEGIN", (n(w.begin) + 1 - ksh).to_string().as_bytes(), 0)?;
-		params::assignsparam(ex, b"MEND", (n(w.end) - ksh).to_string().as_bytes(), 0)?;
+		let mut num = smallvec::SmallVec::<[u8; 20]>::new();
+		let _ = write!(num, "{}", n(w.begin) + 1 - ksh);
+		params::assignsparam(ex, b"MBEGIN", &num, 0)?;
+		num.clear();
+		let _ = write!(num, "{}", n(w.end) - ksh);
+		params::assignsparam(ex, b"MEND", &num, 0)?;
 	}
 	if let Some(g) = caps.groups {
 		let mut m = Vec::with_capacity(g.len());

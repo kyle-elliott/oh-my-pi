@@ -151,9 +151,11 @@ impl<'x, 'e, 'c> ShellEnv<'x, 'e, 'c> {
 			Some(Atom::Sub { out, .. }) => Some(out.is_empty()),
 			_ => None,
 		};
-		let rec = state::record(self.ex.cx.store, self.ex.vp, Key::Func(BStr::new(&func)))?.cloned();
-		let undefined =
-			matches!(&rec, Some(Record::Func { attrs, .. }) if attrs.contains(Attrs::ZSH_UNDEFINED));
+		let (is_func, undefined) =
+			match state::record(self.ex.cx.store, self.ex.vp, Key::Func(BStr::new(&func)))? {
+				Some(Record::Func { attrs, .. }) => (true, attrs.contains(Attrs::ZSH_UNDEFINED)),
+				_ => (false, false),
+			};
 		if next(self.ex) == Some(true) || (next(self.ex).is_none() && undefined) {
 			// zsh runs the autoload stub inside the call; the engine loads
 			// the definition first (`autoload +X`).
@@ -165,7 +167,7 @@ impl<'x, 'e, 'c> ShellEnv<'x, 'e, 'c> {
 			}
 		}
 		if next(self.ex).is_none() {
-			if !matches!(rec, Some(Record::Func { .. })) {
+			if !is_func {
 				let msg = format!("no such function: {}", func.as_bstr());
 				return Err(Stop::Fail(Diag::BadMathExpr { msg: msg.into() }));
 			}

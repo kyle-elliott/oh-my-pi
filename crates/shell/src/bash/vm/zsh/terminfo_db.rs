@@ -923,9 +923,14 @@ fn similar_sgr(a: &[u8], b: &[u8]) -> bool {
 
 /// ncurses `chop_out`: remove `s[i..j]`.
 fn chop_out(s: &mut Vec<u8>, i: usize, j: usize) {
-	let tail = s.get(j..).unwrap_or_default().to_vec();
-	s.truncate(i.min(s.len()));
-	s.extend_from_slice(&tail);
+	let i = i.min(s.len());
+	if j >= i {
+		s.drain(i..j.min(s.len()));
+	} else {
+		// `j < i` repeats `s[j..i]` (ncurses copies the tail over itself).
+		s.extend_from_within(j..i);
+		s[i..].rotate_right(i - j);
+	}
 }
 
 /// ncurses `compare_part`: how many bytes of `full` match `part`, delays
@@ -984,7 +989,7 @@ fn trim_sgr0(
 		return None;
 	}
 	let mut found = false;
-	let mut result = off.clone();
+	let mut result = off;
 	if let Some(rmacs) = rmacs {
 		let (j, k) = (result.len(), rmacs.len());
 		if j > k {
@@ -1022,9 +1027,8 @@ fn trim_sgr0(
 		&& !result.is_empty()
 	{
 		let j = result.len();
-		let mut tmp = end.clone();
-		chop_out(&mut tmp, i, j);
-		result = tmp;
+		chop_out(&mut end, i, j);
+		result = end;
 	}
 	(result != sgr0).then_some(result)
 }
@@ -1676,13 +1680,13 @@ pub fn tgoto_bc(cap: &[u8], col: i32, row: i32, bc: Option<&[u8]>) -> Vec<u8> {
 				_ => {},
 			}
 			if let Some(w) = fmt {
+				use std::io::Write as _;
 				let n = param[v];
-				let text = match w {
-					2 => format!("{n:02}"),
-					3 => format!("{n:03}"),
-					_ => n.to_string(),
+				let _ = match w {
+					2 => write!(out, "{n:02}"),
+					3 => write!(out, "{n:03}"),
+					_ => write!(out, "{n}"),
 				};
-				out.extend_from_slice(text.as_bytes());
 				v += 1;
 			}
 			if v > 2 {

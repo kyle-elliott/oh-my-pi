@@ -545,12 +545,12 @@ fn parse_spec(ex: &mut Expander<'_, '_>, word: &[u8], o: &Opts) -> X<Spec> {
 								char::from(c)
 							)));
 						}
-						let name = span(&q, i + arglen, t).to_vec();
+						let name = span(&q, i + arglen, t);
 						let me = ex.cx.host.user();
-						if c == b'u' && unmetafy(&name) == me.name.as_slice() {
+						if c == b'u' && unmetafy(name) == me.name.as_slice() {
 							data = i64::from(me.uid);
 						} else if c == b'u' {
-							return Err(gerr(format!("unknown username '{}'", bstr::BStr::new(&name))));
+							return Err(gerr(format!("unknown username '{}'", bstr::BStr::new(name))));
 						} else {
 							return Err(gerr("unknown group"));
 						}
@@ -1506,12 +1506,12 @@ pub fn expand_compound_globs(
 	let words = glob_words(k, vp, cx, globs, line)?;
 	for ((i, _), ws) in globs.iter().zip(words).rev() {
 		let i = *i as usize;
-		let Some(e) = elems.get(i).cloned() else {
+		let Some(append) = elems.get(i).map(|e| e.append) else {
 			continue;
 		};
 		let new = ws
 			.into_iter()
-			.map(|value| crate::bash::vm::expand::CompoundElem { key: None, append: e.append, value });
+			.map(|value| crate::bash::vm::expand::CompoundElem { key: None, append, value });
 		elems.splice(i..=i, new);
 	}
 	Ok(())

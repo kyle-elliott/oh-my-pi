@@ -13,6 +13,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BStr, BString};
 
 use super::{
@@ -323,7 +325,7 @@ fn once(
 	f: impl FnOnce(&mut Expander<'_, '_>) -> X<Vec<u8>>,
 ) -> X<Vec<u8>> {
 	match replay(ex) {
-		Some(Atom::Str(Some(s))) => return Ok(s.to_vec()),
+		Some(Atom::Str(Some(s))) => return Ok(s.into()),
 		// What the computation itself logged (a math function's call):
 		// it runs again, reading it.
 		Some(_) => ex.cursor -= 1,
@@ -353,7 +355,7 @@ pub(super) fn getoutput(ex: &mut Expander<'_, '_>, body: &[u8]) -> X<Vec<u8>> {
 		Some(Atom::Sub { out, status }) => {
 			ex.sub_status = Some(status);
 			ex.vp.status = status;
-			Ok(out.to_vec())
+			Ok(out.into())
 		},
 		_ => Err(Stop::ZshSub { text: BString::from(unmetafy(body)), here: false }),
 	}
@@ -622,16 +624,14 @@ fn stringsubstquote(w: &mut Vec<u8>, pos: usize, posix: bool, narrow: bool) -> X
 		return Err(zerr("character not in range"));
 	}
 	let len = k.consumed + 2;
-	let rest = tail(w, pos + len).to_vec();
+	let end = (pos + len).min(w.len());
 	let mut sub = k.text;
-	if pos == 0 && rest.is_empty() && sub.is_empty() {
+	if pos == 0 && end == w.len() && sub.is_empty() {
 		// A `$''` is not elided.
 		sub = vec![NULARG];
 	}
 	let after = pos + sub.len();
-	w.truncate(pos);
-	w.extend_from_slice(&sub);
-	w.extend_from_slice(&rest);
+	w.splice(pos..end, sub);
 	Ok(after)
 }
 
@@ -665,8 +665,7 @@ fn stringsubst(
 				};
 				return Err(zerr(format!("unterminated `{op}(...)'")));
 			}
-			let body = span(w, i + 2, j - 1).to_vec();
-			let path = procsubst(ex, c, &body)?;
+			let path = procsubst(ex, c, span(w, i + 2, j - 1))?;
 			let mut nw = head(w, i).to_vec();
 			nw.extend_from_slice(&path);
 			let after = nw.len();
@@ -698,13 +697,12 @@ fn stringsubst(
 					return Err(zerr("closing bracket missing"));
 				}
 				let expr = span(w, i + 2, j - 1).to_vec();
-				let rest = tail(w, j).to_vec();
 				let prefix = head(w, i).to_vec();
 				let val = arithsubst(ex, expr)?;
 				let mut nw = prefix;
 				nw.extend_from_slice(&val);
 				let after = nw.len();
-				nw.extend_from_slice(&rest);
+				nw.extend_from_slice(tail(w, j));
 				list.set(n, nw);
 				i = after;
 				continue;
@@ -805,7 +803,7 @@ fn comsubst(
 			return Ok((n, after));
 		}
 		text::skipparens(INPAR, OUTPAR, &w, &mut j);
-		(span(&w, i + 2, j.saturating_sub(1).max(i + 2)).to_vec(), j, true)
+		(span(&w, i + 2, j.saturating_sub(1).max(i + 2)), j, true)
 	} else {
 		while j < w.len() && at(&w, j) != c {
 			j += 1;
@@ -813,7 +811,7 @@ fn comsubst(
 		if j >= w.len() {
 			return Err(zerr("failed to find end of command substitution"));
 		}
-		(span(&w, i + 1, j).to_vec(), j + 1, false)
+		(span(&w, i + 1, j), j + 1, false)
 	};
 	// The body is re-parsed: untokenize it, except the `Bnull`s a
 	// backquoted body keeps before `$ \ `` (and `"` when quoted). zsh's
@@ -822,13 +820,12 @@ fn comsubst(
 	let mut b = Vec::with_capacity(body.len());
 	let mut k = 0;
 	while k < body.len() {
-		let ch = at(&body, k);
+		let ch = at(body, k);
 		if is_tok(ch)
 			&& ch != NULARG
 			&& !(!paren
 				&& ch == BNULL
-				&& (matches!(at(&body, k + 1), b'$' | b'\\' | b'`')
-					|| (qt && at(&body, k + 1) == b'"')))
+				&& (matches!(at(body, k + 1), b'$' | b'\\' | b'`') || (qt && at(body, k + 1) == b'"')))
 		{
 			b.push(tok_char(ch).unwrap_or(ch));
 		} else if !is_tok(ch) && ch != NULARG {
@@ -839,11 +836,11 @@ fn comsubst(
 	let out = getoutput(ex, &b)?;
 	let mut words = readoutput(ex, &out, qt || pf_flags & PREFORK_SINGLE != 0)?;
 	let prefix = head(&w, i).to_vec();
-	let rest = tail(&w, end).to_vec();
+	let rest = tail(&w, end);
 	if words.is_empty() {
 		let mut nw = prefix;
 		let after = nw.len();
-		nw.extend_from_slice(&rest);
+		nw.extend_from_slice(rest);
 		list.set(n, nw);
 		return Ok((n, after));
 	}
@@ -857,7 +854,7 @@ fn comsubst(
 		let mut nw = prefix;
 		nw.extend_from_slice(&first);
 		let after = nw.len();
-		nw.extend_from_slice(&rest);
+		nw.extend_from_slice(rest);
 		list.set(n, nw);
 		return Ok((n, after));
 	}
@@ -871,7 +868,7 @@ fn comsubst(
 	}
 	let ln = n + 1 + count;
 	let after = last.len();
-	last.extend_from_slice(&rest);
+	last.extend_from_slice(rest);
 	list.insert(ln, last);
 	Ok((ln, after))
 }
@@ -1201,9 +1198,9 @@ pub fn filesubstr(ex: &mut Expander<'_, '_>, s: &mut Vec<u8>, assign: u32) -> X<
 		}
 		if c1 == b'-' && isend(at(s, 2)) {
 			let old = state::lookup(&ex.k.root, ex.cx.store, ex.vp, b"OLDPWD")?
-				.and_then(|v| v.as_scalar().map(<[u8]>::to_vec))
-				.unwrap_or_else(|| ex.vp.cwd.to_vec());
-			let mut r = metafy(&old);
+				.and_then(|v| v.as_scalar())
+				.unwrap_or(&ex.vp.cwd);
+			let mut r = metafy(old);
 			r.extend_from_slice(tail(s, 2));
 			*s = r;
 			return Ok(true);
@@ -1312,11 +1309,11 @@ fn dstackent(ex: &mut Expander<'_, '_>, ch: u8, val: usize) -> X<Option<Vec<u8>>
 	let r = if backwards {
 		match val.cmp(&stack.len()) {
 			std::cmp::Ordering::Less => stack.get(stack.len() - 1 - val).map(|d| d.to_vec()),
-			std::cmp::Ordering::Equal => Some(pwd.to_vec()),
+			std::cmp::Ordering::Equal => Some(pwd.into()),
 			std::cmp::Ordering::Greater => None,
 		}
 	} else if val == 0 {
-		Some(pwd.to_vec())
+		Some(pwd.into())
 	} else {
 		stack.get(val - 1).map(|d| d.to_vec())
 	};
@@ -1343,7 +1340,7 @@ pub fn findcmd(ex: &mut Expander<'_, '_>, name: &[u8], path: &[u8]) -> X<Option<
 	};
 	let slash = name.contains(&b'/');
 	if let Some(Atom::Str(found)) = atom {
-		return Ok(found.map(|p| if slash { name.to_vec() } else { p.to_vec() }));
+		return Ok(found.map(|p| if slash { name.to_vec() } else { p.into() }));
 	}
 	Err(Stop::Probe(if slash {
 		Probe::Access { path: crate::bash::vm::probe::absolute(&ex.vp.cwd, name), mode: 4 }
@@ -1375,7 +1372,7 @@ pub fn equalsubstr(
 	let found = if let Some(crate::bash::store::Record::CmdHash { path, .. }) =
 		state::record(ex.cx.store, ex.vp, crate::bash::store::Key::CmdHash(BStr::new(&name)))?
 	{
-		Some(path.to_vec())
+		Some(metafy(path))
 	} else {
 		let path_var = state::lookup(&ex.k.root, ex.cx.store, ex.vp, b"PATH")?
 			.and_then(|v| v.as_scalar().map(BString::from))
@@ -1388,10 +1385,10 @@ pub fn equalsubstr(
 			crate::bash::host::Resolved::External(p) => Some(p.to_vec()),
 			_ => findcmd(ex, &name, &path_var)?,
 		}
+		.map(|p| metafy(&p))
 	};
 	match found {
-		Some(p) => {
-			let mut r = metafy(&p);
+		Some(mut r) => {
 			r.extend_from_slice(tail(s, end));
 			Ok(Some(r))
 		},
@@ -1414,9 +1411,9 @@ pub(super) fn get_intarg(ex: &mut Expander<'_, '_>, s: &[u8], pos: &mut usize) -
 		return Ok((-1, 0));
 	}
 	let start = (*pos + text::charlen(s, *pos, mb)).min(t);
-	let p = span(s, start, t).to_vec();
+	let p = span(s, start, t);
 	*pos = t + arglen;
-	let Ok(p) = crate::bash::syntax::zsh::parsestr(&p) else {
+	let Ok(p) = crate::bash::syntax::zsh::parsestr(p) else {
 		return Ok((-1, 0));
 	};
 	let p = singsub(ex, p)?;
@@ -1573,23 +1570,15 @@ fn dopadding(
 	ifs: Option<&[u8]>,
 	mb: bool,
 ) -> Vec<u8> {
-	let def: Vec<u8> = match ifs {
-		None => b" ".to_vec(),
-		Some(i) if !i.is_empty() => head(i, text::charlen(i, 0, mb)).to_vec(),
-		Some(_) => Vec::new(),
+	let def: &[u8] = match ifs {
+		None => b" ",
+		Some(i) if !i.is_empty() => head(i, text::charlen(i, 0, mb)),
+		Some(_) => &[],
 	};
-	let preone = preone.map(|p| if p.is_empty() { def.as_slice() } else { p });
-	let postone = postone.map(|p| if p.is_empty() { def.as_slice() } else { p });
-	let premul = if premul.is_empty() {
-		def.as_slice()
-	} else {
-		premul
-	};
-	let postmul = if postmul.is_empty() {
-		def.as_slice()
-	} else {
-		postmul
-	};
+	let preone = preone.map(|p| if p.is_empty() { def } else { p });
+	let postone = postone.map(|p| if p.is_empty() { def } else { p });
+	let premul = if premul.is_empty() { def } else { premul };
+	let postmul = if postmul.is_empty() { def } else { postmul };
 	/// The characters of `x`.
 	fn chars(x: &[u8], mb: bool) -> Vec<&[u8]> {
 		let mut v = Vec::new();
@@ -1880,13 +1869,12 @@ pub(super) fn do_getmatch(
 	for v in vals.iter() {
 		let mut caps = Captures::default();
 		let mut err: Option<Stop> = None;
-		let subject = v.clone();
 		let r = {
 			let mut repl = |c: &Captures, buf: &mut Vec<u8>| {
 				if err.is_some() {
 					return;
 				}
-				match replacement(ex, replstr.unwrap_or_default(), &subject, c) {
+				match replacement(ex, replstr.unwrap_or_default(), v, c) {
 					Ok(t) => buf.extend_from_slice(&t),
 					Err(e) => err = Some(e),
 				}
@@ -1903,7 +1891,7 @@ pub(super) fn do_getmatch(
 		}
 		let r = r.map_err(|_| zpattern::bad_pattern(pat))?;
 		if caps.whole.is_some() || caps.groups.is_some() {
-			zpattern::set_match_vars(ex, &subject, &caps)?;
+			zpattern::set_match_vars(ex, v, &caps)?;
 		}
 		if r.keep || scalar {
 			out.push(r.value);
@@ -1975,7 +1963,7 @@ fn paramsubst(
 	let mut mods = 0u8;
 	let mut shsplit: u32 = 0;
 	let ssub = pf_flags & PREFORK_SINGLE != 0;
-	let mut sep: Option<Vec<u8>> = None;
+	let mut sep: Option<Cow<'static, [u8]>> = None;
 	let mut spsep: Option<Vec<u8>> = None;
 	let mut premul: Option<Vec<u8>> = None;
 	let mut postmul: Option<Vec<u8>> = None;
@@ -2129,7 +2117,7 @@ fn paramsubst(
 					b'w' => whichlen = 2,
 					b'W' => whichlen = 3,
 					b'f' => spsep = Some(b"\n".to_vec()),
-					b'F' => sep = Some(b"\n".to_vec()),
+					b'F' => sep = Some(Cow::Borrowed(b"\n")),
 					b'0' => spsep = Some(vec![META, b' ']),
 					b's' | b'j' => {
 						let tt = c == b's';
@@ -2143,7 +2131,7 @@ fn paramsubst(
 						if tt {
 							spsep = Some(arg);
 						} else {
-							sep = Some(arg);
+							sep = Some(Cow::Owned(arg));
 						}
 						s = t + arglen - 1;
 					},
@@ -2392,12 +2380,8 @@ fn paramsubst(
 	}
 	// When a (P) name came from below, the rest of the expression is
 	// parsed from that buffer.
-	let owned;
 	let (src, mut sp): (&[u8], usize) = match &name_buf {
-		Some(nb) => {
-			owned = nb.clone();
-			(&owned, 0)
-		},
+		Some(nb) => (nb.as_slice(), 0),
 		None => (d.as_slice(), s),
 	};
 	if fetch_needed {
@@ -2611,11 +2595,6 @@ fn paramsubst(
 	} else {
 		Vec::new()
 	};
-	let idname = {
-		let mut x = idbeg.clone();
-		untokenize(&mut x);
-		BString::from(unmetafy(&x))
-	};
 	let c = at(src, sp);
 	if inbrace
 		&& (c == b'+'
@@ -2757,7 +2736,7 @@ fn paramsubst(
 							expr_end,
 							fstr,
 							ps,
-							State { chkset, colf: true, inbrace, idname, horrible_offset_hack },
+							State { chkset, colf: true, inbrace, idbeg, horrible_offset_hack },
 							Post {
 								plan9,
 								globsubst,
@@ -2868,9 +2847,7 @@ fn paramsubst(
 							}
 						})?;
 						ps.aval = Some(if arrasg > 1 {
-							let mut nm = idbeg;
-							untokenize(&mut nm);
-							let mut fv = params::fetchvalue(ex, &nm, &mut 0, 1, hkeys | hvals)?;
+							let mut fv = params::fetchvalue(ex, &name, &mut 0, 1, hkeys | hvals)?;
 							match fv.as_mut() {
 								Some(fv) => fv.getarrvalue(ex)?,
 								None => Vec::new(),
@@ -2885,7 +2862,7 @@ fn paramsubst(
 						// the assigned text, not a pattern (`${x=*}` is `*`).
 						untokenize(&mut ps.val);
 						let val = ps.val.clone();
-						let mut name = idbeg;
+						let mut name = idbeg.clone();
 						untokenize(&mut name);
 						redo(ex, &name, |ex| {
 							params::assignsparam_meta(ex, &name, val, params::ASSPM_WARN)
@@ -2922,9 +2899,9 @@ fn paramsubst(
 					// zsh: an interactive shell goes back to its prompt;
 					// any other shell exits.
 					if opt(ex, ZshOpt::Interactive)? {
-						return Err(Stop::Fail(Diag::ParamUnset { name: idname, msg }));
+						return Err(Stop::Fail(Diag::ParamUnset { name: idname(&idbeg), msg }));
 					}
-					return Err(Stop::Fatal(Diag::ParamUnset { name: idname, msg }));
+					return Err(Stop::Fatal(Diag::ParamUnset { name: idname(&idbeg), msg }));
 				}
 				// `NO_EXEC`: zsh's `paramsubst` gives up on the word
 				// without an error; nothing runs it, so the (empty)
@@ -2976,7 +2953,7 @@ fn paramsubst(
 				} else {
 					if ps.vunset != 0 {
 						if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-							return Err(Stop::Fail(Diag::Unbound { name: idname }));
+							return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 						}
 						ps.val = Vec::new();
 					}
@@ -3050,7 +3027,7 @@ fn paramsubst(
 		}
 		if ps.vunset != 0 {
 			if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-				return Err(Stop::Fail(Diag::Unbound { name: idname }));
+				return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 			}
 			ps.val = Vec::new();
 		} else {
@@ -3110,7 +3087,7 @@ fn paramsubst(
 				ps.aval = Some(a);
 			} else if ps.vunset != 0 {
 				if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-					return Err(Stop::Fail(Diag::Unbound { name: idname }));
+					return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 				}
 				ps.val = Vec::new();
 			} else if set.contains(&ps.val) != intersect {
@@ -3125,7 +3102,7 @@ fn paramsubst(
 		}
 		if ps.vunset != 0 {
 			if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-				return Err(Stop::Fail(Diag::Unbound { name: idname }));
+				return Err(Stop::Fail(Diag::Unbound { name: idname(&idbeg) }));
 			}
 			ps.val = Vec::new();
 		}
@@ -3142,7 +3119,7 @@ fn paramsubst(
 			expr_end,
 			fstr,
 			ps,
-			State { chkset, colf, inbrace, idname, horrible_offset_hack },
+			State { chkset, colf, inbrace, idbeg, horrible_offset_hack },
 			Post {
 				plan9,
 				globsubst,
@@ -3233,8 +3210,17 @@ struct State {
 	chkset:               bool,
 	colf:                 bool,
 	inbrace:              bool,
-	idname:               BString,
+	/// The parameter name as written (metafied, tokenized): [`idname`].
+	idbeg:                Vec<u8>,
 	horrible_offset_hack: bool,
+}
+
+/// The parameter name `paramsubst` reports in an error: `idbeg`
+/// untokenized and unmetafied.
+fn idname(idbeg: &[u8]) -> BString {
+	let mut x = idbeg.to_vec();
+	untokenize(&mut x);
+	BString::from(unmetafy(&x))
 }
 
 /// The flags the tail of `paramsubst` applies.
@@ -3246,7 +3232,7 @@ struct Post {
 	spbreak: i32,
 	nojoin: i32,
 	ssub: bool,
-	sep: Option<Vec<u8>>,
+	sep: Option<Cow<'static, [u8]>>,
 	spsep: Option<Vec<u8>>,
 	casmod: Option<text::CaseMod>,
 	getkeys: i32,
@@ -3311,7 +3297,7 @@ fn finish_colon(
 		ps.isarr = 0;
 	} else if ps.vunset != 0 {
 		if ps.vunset > 0 && !opt(ex, ZshOpt::Unset)? {
-			return Err(Stop::Fail(Diag::Unbound { name: st.idname }));
+			return Err(Stop::Fail(Diag::Unbound { name: idname(&st.idbeg) }));
 		}
 		ps.val = Vec::new();
 	}
@@ -3570,7 +3556,8 @@ fn finish(
 		} else {
 			count_len(&seps, &ps.val, p.spsep.as_deref(), p.getlen)
 		};
-		ps.val = len.to_string().into_bytes();
+		ps.val.clear();
+		let _ = std::io::Write::write_fmt(&mut ps.val, format_args!("{len}"));
 		ps.isarr = 0;
 		p.ms_flags = 0;
 	}
@@ -3592,9 +3579,9 @@ fn finish(
 	{
 		let force_split = !p.ssub && (p.spbreak != 0 || p.spsep.is_some());
 		if ps.isarr != 0 || p.quoted_array_with_offset {
-			let a = ps.aval.clone().unwrap_or_default();
+			let a = ps.aval.as_deref().unwrap_or_default();
 			if p.nojoin == 0 || p.sep.is_some() {
-				ps.val = text::sepjoin(&a, p.sep.as_deref(), p.ifs.as_deref(), p.mb);
+				ps.val = text::sepjoin(a, p.sep.as_deref(), p.ifs.as_deref(), p.mb);
 				ps.isarr = 0;
 			} else if force_split
 				&& (p.spsep.is_some() || p.nojoin == 2 || (p.ifs.is_none() && ps.isarr < 0))
@@ -3604,7 +3591,7 @@ fn finish(
 				} else {
 					p.spsep.as_deref()
 				};
-				ps.val = text::sepjoin(&a, j, p.ifs.as_deref(), p.mb);
+				ps.val = text::sepjoin(a, j, p.ifs.as_deref(), p.mb);
 				ps.isarr = 0;
 			}
 			if ps.isarr == 0 {
@@ -3921,8 +3908,7 @@ fn finish(
 					}
 				}
 			}
-			for node in tl.nodes.iter().filter(|t| t.first() != Some(&MARKER)) {
-				let mut y = node.clone();
+			for mut y in tl.nodes.into_iter().filter(|t| t.first() != Some(&MARKER)) {
 				if qt && y.is_empty() && ps.isarr != 2 {
 					y = nul();
 				}
@@ -4090,9 +4076,9 @@ fn assign_target(unit: &crate::bash::ir::Unit, a: &crate::bash::ir::AssignOp) ->
 	if let Some(w) = a.index {
 		name.push(b'[');
 		if let Some(t) = zsh_word(unit, w) {
-			let mut t = t.to_vec();
-			untokenize(&mut t);
-			name.extend_from_slice(&t);
+			// The metafied name has no tokens: only the subscript changes.
+			name.extend_from_slice(t);
+			untokenize(&mut name);
 		}
 		name.push(b']');
 	}
@@ -4369,10 +4355,10 @@ pub fn heredoc(ex: &mut Expander<'_, '_>, raw: &[u8]) -> X<BString> {
 /// # Errors
 /// A substitution or math error.
 pub fn arith_value(ex: &mut Expander<'_, '_>, src: &[u8]) -> X<Number> {
-	let e = if crate::bash::syntax::zsh::tok::has_token(src) {
-		singsub(ex, src.to_vec())?
+	let e: Cow<'_, [u8]> = if crate::bash::syntax::zsh::tok::has_token(src) {
+		Cow::Owned(singsub(ex, src.to_vec())?)
 	} else {
-		src.to_vec()
+		Cow::Borrowed(src)
 	};
 	if let Some(Atom::Str(Some(s))) = replay(ex) {
 		let t = std::str::from_utf8(&s).unwrap_or("0");

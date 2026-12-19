@@ -258,11 +258,11 @@ fn conddef(
 /// module condition `which` names (`args` its operands) and run it; when
 /// no module provides it, retry with the first operand as a prefix
 /// condition's name (`[[ -name -cond x ]]`) before `unknown condition`.
-fn module_cond(
+fn module_cond<A: AsRef<[u8]>>(
 	ctx: &mut Ctx<'_, '_>,
 	fromtest: bool,
 	which: ModCond<'_>,
-	args: &[BString],
+	args: &[A],
 ) -> Result<Res, Need> {
 	let (name, infix, regex): (Vec<u8>, bool, bool) = match which {
 		ModCond::Regex => {
@@ -308,7 +308,7 @@ fn module_cond(
 		return Ok(Res::Zerr(if fromtest { d.by(ctx.name) } else { d }));
 	}
 	if let Some(first) = args.first()
-		&& let Some(cond) = first.strip_prefix(b"-")
+		&& let Some(cond) = first.as_ref().strip_prefix(b"-")
 	{
 		match conddef(ctx, cond, false)? {
 			Err(d) => return Ok(Res::Zerr(d)),
@@ -317,8 +317,8 @@ fn module_cond(
 					warn(ctx, fromtest, unknown(&name));
 					return Ok(Res::St(2));
 				}
-				let mut strs = args.to_vec();
-				strs[0] = BString::from(name);
+				let mut strs: Vec<&[u8]> = args.iter().map(AsRef::as_ref).collect();
+				strs[0] = name.as_slice();
 				return run_module_cond(ctx, fromtest, module, cond, &strs);
 			},
 			Ok(None) => {},
@@ -329,14 +329,14 @@ fn module_cond(
 }
 
 /// Run condition `-name` of `module` (the conddef handlers) on `args`.
-fn run_module_cond(
+fn run_module_cond<A: AsRef<[u8]>>(
 	ctx: &mut Ctx<'_, '_>,
 	fromtest: bool,
 	module: &str,
 	name: &[u8],
-	args: &[BString],
+	args: &[A],
 ) -> Result<Res, Need> {
-	let arg = |i: usize| args.get(i).map_or(&b""[..], |a| a.as_slice());
+	let arg = |i: usize| args.get(i).map_or(&b""[..], AsRef::as_ref);
 	let r = match (module, name) {
 		("zsh/regex", b"regex-match") => zsh_mod_regex::cond_regex_match(ctx, arg(0), arg(1))?,
 		("zsh/pcre", b"pcre-match") => zsh_mod_pcre::cond_pcre_match(ctx, arg(0), arg(1))?,
@@ -449,12 +449,15 @@ fn primary(
 			st(float_cmp(op, a.to_float(), b.to_float()))
 		},
 		C::StrEq | C::StrDeq | C::StrNeq => {
-			let pat = if fromtest { tok::metafy(r) } else { r.to_vec() };
-			pattern_match(ctx, fromtest, op, l, &pat)
+			if fromtest {
+				pattern_match(ctx, fromtest, op, l, &tok::metafy(r))
+			} else {
+				pattern_match(ctx, fromtest, op, l, r)
+			}
 		},
 		C::StrLt => st(l < r),
 		C::StrGt => st(l > r),
-		C::Regex => module_cond(ctx, fromtest, ModCond::Regex, &[BString::from(l), BString::from(r)]),
+		C::Regex => module_cond(ctx, fromtest, ModCond::Regex, &[l, r]),
 		C::Nt | C::Ot => {
 			let Some(a) = getstat(ctx, l, true)? else {
 				return Ok(Res::St(1));
@@ -518,12 +521,9 @@ fn primary(
 					}
 					st(doaccess(ctx, l, 4)?)
 				},
-				b'v' => {
-					let name = l.to_vec();
-					match with_ex(ctx, |ex| subscript::issetvar(ex, &name))? {
-						Ok(b) => st(b),
-						Err(d) => Ok(Res::Zerr(d)),
-					}
+				b'v' => match with_ex(ctx, |ex| subscript::issetvar(ex, l))? {
+					Ok(b) => st(b),
+					Err(d) => Ok(Res::Zerr(d)),
 				},
 				b't' => {
 					let text = tok::metafy(l);

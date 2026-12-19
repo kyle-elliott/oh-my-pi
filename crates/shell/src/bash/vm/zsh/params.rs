@@ -28,7 +28,7 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -255,7 +255,7 @@ pub struct Param {
 	/// The scope binding it (`state::binding_scope`); `None`: global.
 	pub scope:   Option<usize>,
 	/// `typeset -T` partner and separator (built-in ties included).
-	pub tied:    Option<(BString, u8)>,
+	pub tied:    Option<(Cow<'static, [u8]>, u8)>,
 	/// The value was not computed: a keyed special
 	/// ([`Special::keyed`]) about to be read through one key, which
 	/// [`specials::get_elem`] answers alone. [`Param::materialize`]
@@ -306,7 +306,7 @@ impl Param {
 			scope: None,
 			tied: sp
 				.tie_partner(platform)
-				.map(|(p, sep)| (BString::from(p), sep)),
+				.map(|(p, sep)| (Cow::Borrowed(p.as_bytes()), sep)),
 			lazy: false,
 			attrs: flags.to_attrs(0, 0),
 		}
@@ -951,7 +951,7 @@ fn getparam_in(ex: &mut Expander<'_, '_>, name: &[u8], defer: Defer) -> X<Option
 		} else {
 			scalar
 		};
-		p.tied = Some((partner, sep));
+		p.tied = Some((Cow::Owned(partner.into()), sep));
 	}
 	if let Some(sp) = sp
 		&& let Some((partner, sep)) = sp.tie_partner(ex.k.engine.config().platform)
@@ -960,7 +960,7 @@ fn getparam_in(ex: &mut Expander<'_, '_>, name: &[u8], defer: Defer) -> X<Option
 		p.flags = p
 			.flags
 			.with(PmFlags::from_bits(sp.flags().bits() & PmFlags::TIED.bits()));
-		p.tied = Some((BString::from(partner), sep));
+		p.tied = Some((Cow::Borrowed(partner.as_bytes()), sep));
 	}
 	Ok(Some(p))
 }
@@ -1491,13 +1491,10 @@ pub fn collator_in(
 	vp: &crate::bash::vm::proc::Vproc,
 ) -> Option<crate::sys::langinfo::Collator> {
 	for name in [&b"LC_ALL"[..], b"LC_COLLATE", b"LANG"] {
-		let found = state::lookup(root, store, vp, name).map(|v| {
-			v.and_then(|v| v.as_scalar())
-				.filter(|s| !s.is_empty())
-				.map(|s| s.to_vec())
-		});
+		let found = state::lookup(root, store, vp, name)
+			.map(|v| v.and_then(|v| v.as_scalar()).filter(|s| !s.is_empty()));
 		match found {
-			Ok(Some(s)) => return crate::sys::langinfo::Collator::new(&s),
+			Ok(Some(s)) => return crate::sys::langinfo::Collator::new(s),
 			Ok(None) => {},
 			Err(e) => {
 				root.fail(e);
@@ -1738,8 +1735,7 @@ fn window_elem(ex: &mut Expander<'_, '_>, v: &mut Value) -> X<()> {
 	if !single {
 		return v.pm.materialize(ex);
 	}
-	let name = v.pm.name.clone();
-	let elem = match read_var(ex, &name)?.0.map(|var| &var.value) {
+	let elem = match read_var(ex, &v.pm.name)?.0.map(|var| &var.value) {
 		Some(VarValue::Indexed(items)) if dense_from_zero(items) => {
 			let len = i64::try_from(items.len()).unwrap_or(i64::MAX);
 			let at = if v.start < 0 { v.start + len } else { v.start };
@@ -1808,11 +1804,11 @@ fn store_param_assignment(ex: &mut Expander<'_, '_>, pm: &Param, trace: bool) ->
 				.special
 				.and_then(|sp| sp.tie_partner(ex.k.engine.config().platform))
 			{
-				Some((array, sep)) => Some((pm.name.clone(), BString::from(array), sep)),
-				None => tie_of(ex, &pm.name)?,
+				Some((_, sep)) => Some((true, sep)),
+				None => tie_of(ex, &pm.name)?.map(|(scalar, _, sep)| (scalar == pm.name, sep)),
 			};
 			match tie {
-				Some((scalar, _, sep)) if scalar == pm.name && !s.is_empty() => {
+				Some((true, sep)) if !s.is_empty() => {
 					let words: Vec<BString> = s.split(|&c| c == sep).map(BString::from).collect();
 					let joined = uniq(&words).join(&[sep][..]);
 					uniq_pm = Param { value: PValue::Scalar(BString::from(joined)), ..pm.clone() };
@@ -1916,9 +1912,9 @@ fn sync_tie(ex: &mut Expander<'_, '_>, pm: &Param) -> X<()> {
 		return Ok(());
 	};
 	let (other, value) = if pm.name == scalar {
-		let s = match &pm.value {
-			PValue::Scalar(s) => s.clone(),
-			_ => pm.text(),
+		let s: Cow<'_, [u8]> = match &pm.value {
+			PValue::Scalar(s) => Cow::Borrowed(s),
+			_ => Cow::Owned(pm.text().into()),
 		};
 		let items: Vec<BString> = if s.is_empty() {
 			Vec::new()
@@ -1927,14 +1923,12 @@ fn sync_tie(ex: &mut Expander<'_, '_>, pm: &Param) -> X<()> {
 		};
 		(array, indexed(items))
 	} else {
-		let items = match &pm.value {
-			PValue::Array(a) => a.clone(),
-			v => vec![match v {
-				PValue::Scalar(s) => s.clone(),
-				_ => BString::default(),
-			}],
+		let joined = match &pm.value {
+			PValue::Array(a) => a.join(&[sep][..]),
+			PValue::Scalar(s) => s.to_vec(),
+			PValue::Hash(_) => Vec::new(),
 		};
-		(scalar, VarValue::Str(BString::from(items.join(&[sep][..]))))
+		(scalar, VarValue::Str(BString::from(joined)))
 	};
 	let attrs = match state::lookup_declared(&ex.k.root, ex.cx.store, ex.vp, &other)? {
 		Some(v) => v.attrs,
@@ -2160,18 +2154,17 @@ fn drop_attrs(ex: &mut Expander<'_, '_>, name: &[u8], attrs: Attrs) -> X<()> {
 
 /// Remove the tie record naming `name`.
 fn drop_tie(ex: &mut Expander<'_, '_>, name: &[u8]) -> X<()> {
-	let words = match state::record(ex.cx.store, ex.vp, Key::Misc(MiscKey::ZshTies))? {
-		Some(Record::Words(w)) => w.clone(),
+	let kept: Vec<BString> = match state::record(ex.cx.store, ex.vp, Key::Misc(MiscKey::ZshTies))? {
+		Some(Record::Words(w)) => w
+			.as_chunks::<3>()
+			.0
+			.iter()
+			.filter(|t| t[0].as_slice() != name && t[1].as_slice() != name)
+			.flatten()
+			.cloned()
+			.collect(),
 		_ => return Ok(()),
 	};
-	let kept: Vec<BString> = words
-		.as_chunks::<3>()
-		.0
-		.iter()
-		.filter(|t| t[0].as_slice() != name && t[1].as_slice() != name)
-		.flatten()
-		.cloned()
-		.collect();
 	let rec = if kept.is_empty() {
 		None
 	} else {
@@ -2664,7 +2657,7 @@ fn assign_elem_in_place(
 		} else {
 			// The table grows: zsh re-adds every entry.
 			let mut h = ZHash::from_stored(items, var.attrs);
-			h.insert(edit_key.clone(), BString::from(value.clone()));
+			h.insert(edit_key, BString::from(value));
 			let (items, attrs) = h.into_stored(var.attrs);
 			state::VarEdit::Replace(Var { value: VarValue::Assoc(items.into()), attrs })
 		}
@@ -3057,12 +3050,12 @@ fn setnumvalue(
 			store_param_assignment(ex, &v.pm, true)
 		},
 		_ => {
-			let t = match text {
-				Some(t) => t.to_vec(),
-				None => match val {
+			let t: Cow<'_, [u8]> = match text {
+				Some(t) => Cow::Borrowed(t),
+				None => Cow::Owned(match val {
 					Number::Int(i) => i.to_string().into_bytes(),
 					Number::Float(d) => math::format_float(d).into_bytes(),
-				},
+				}),
 			};
 			v.assignstrvalue_assignment(ex, &t, 0, true)
 		},
@@ -3381,11 +3374,10 @@ pub fn setnparam(
 		&& let Some((ty, base)) = direct_var(ex, name)?
 		&& !opt(ex, ZshOpt::Warnnestedvar)?
 	{
-		let (value, assigned) = match number_text(ex, ty, base, val)? {
-			Some(numeric) => numeric,
-			None => (BString::from(text), Assigned::Other),
+		return match number_text(ex, ty, base, val)? {
+			Some((value, assigned)) => store_number(ex, name, ty, &value).map(|()| assigned),
+			None => store_number(ex, name, ty, text).map(|()| Assigned::Other),
 		};
-		return store_number(ex, name, ty, &value).map(|()| assigned);
 	}
 	let mut v = target(ex, &s, 0)?;
 	let was_unset = if let Some(cur) = &v
@@ -3498,17 +3490,23 @@ fn number_text(
 	ty: PmFlags,
 	base: u8,
 	val: Number,
-) -> X<Option<(BString, Assigned)>> {
+) -> X<Option<(smallvec::SmallVec<[u8; 24]>, Assigned)>> {
+	use std::io::Write as _;
 	Ok(Some(match ty {
 		// Decimal needs none of the options `convbase` takes.
 		PmFlags::INTEGER if matches!(base, 0 | 1 | 10) => {
-			(BString::from(val.to_int().to_string()), Assigned::Integer)
+			let mut text = smallvec::SmallVec::new();
+			let _ = write!(text, "{}", val.to_int());
+			(text, Assigned::Integer)
 		},
 		PmFlags::INTEGER => {
 			let o = arith::math_options(ex)?;
-			(BString::from(math::convbase(val.to_int(), i32::from(base), o)), Assigned::Integer)
+			let text = math::convbase(val.to_int(), i32::from(base), o).into_bytes();
+			(smallvec::SmallVec::from_vec(text), Assigned::Integer)
 		},
-		PmFlags::EFLOAT | PmFlags::FFLOAT => (float_store(val.to_float()), Assigned::Float),
+		PmFlags::EFLOAT | PmFlags::FFLOAT => {
+			(smallvec::SmallVec::from_vec(float_store(val.to_float()).into()), Assigned::Float)
+		},
 		_ => return Ok(None),
 	}))
 }
