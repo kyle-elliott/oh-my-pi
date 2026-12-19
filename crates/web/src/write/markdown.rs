@@ -613,12 +613,13 @@ impl<'a> Writer<'a> {
 			}
 			if self.inline_only == 0
 				&& next_is_pre(siblings.clone())
-				&& let Some(label) = chrome_label(self.nodes, self.dropped, el)
+				&& let Some(mut label) = chrome_label(self.nodes, self.dropped, el)
 			{
 				// A code-block toolbar: its label names the language, or (a
 				// file name) stays as a caption; its buttons never show.
 				if is_lang(&label) {
-					self.chrome_lang = Some(label.to_ascii_lowercase());
+					label.make_ascii_lowercase();
+					self.chrome_lang = Some(label);
 				} else if !label.is_empty() {
 					self.flush();
 					self.gap();
