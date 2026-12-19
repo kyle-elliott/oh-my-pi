@@ -795,9 +795,11 @@ pub fn decode_segment(text: &str) -> Option<Cow<'_, str>> {
 /// Compact count: `999`, `1.2K`, `45K`, `3.4M`, `120M`, `1.5B`.
 pub fn format_number(n: f64) -> String {
 	fn one_decimal(n: f64) -> String {
-		let s = format!("{n:.1}");
-		s.strip_suffix(".0")
-			.map_or_else(|| s.clone(), str::to_owned)
+		let mut s = format!("{n:.1}");
+		if s.ends_with(".0") {
+			s.truncate(s.len() - 2);
+		}
+		s
 	}
 	if n < 1_000.0 {
 		return if n.fract() == 0.0 {
