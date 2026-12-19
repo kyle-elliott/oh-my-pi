@@ -1467,8 +1467,7 @@ mod follow {
 					return Ok(false);
 				}
 				if self.needs_header(path, verbose) {
-					let display_name = self.get(path).display_name.clone();
-					self.header_printer.print(display_name.as_str(), writer);
+					self.header_printer.print(self.map[path].display_name.as_str(), writer);
 				}
 				if let Some(reader) = self.get_mut(path).reader.as_mut() {
 					loop {
@@ -1861,7 +1860,6 @@ mod follow {
 			/// shorter file, and reports names that vanished or became
 			/// untailable.
 			fn recheck_name(&mut self, path: &Path, settings: &Settings) -> TailResult<()> {
-				let display_name = self.files.get(path).display_name.clone();
 				let metadata = match self.files.fs().metadata(path) {
 					Ok(metadata) => metadata,
 					Err(error) => {
@@ -1876,11 +1874,11 @@ mod follow {
 								let _ = writeln!(
 									self.stderr,
 									"tail: {} has become inaccessible: {reason}",
-									display_name.quote()
+									data.display_name.quote()
 								);
 							}
 						} else {
-							let _ = writeln!(self.stderr, "tail: {display_name}: {reason}");
+							let _ = writeln!(self.stderr, "tail: {}: {reason}", data.display_name);
 							if !self.files.files_remaining() {
 								return Err(TailError::message("no files remaining".to_string()));
 							}
@@ -1899,7 +1897,7 @@ mod follow {
 						let _ = writeln!(
 							self.stderr,
 							"tail: {} has been replaced with an untailable file{}",
-							display_name.quote(),
+							data.display_name.quote(),
 							if give_up { "; giving up on this name" } else { "" }
 						);
 					}
@@ -1932,7 +1930,7 @@ mod follow {
 							} else {
 								"has appeared;  following new file"
 							};
-							let _ = writeln!(self.stderr, "tail: {} {event}", display_name.quote());
+							let _ = writeln!(self.stderr, "tail: {} {event}", self.files.get(path).display_name.quote());
 							self.files.set_reader(path, file);
 						},
 						// Still unreadable: the failed open was already reported.
@@ -1943,12 +1941,12 @@ mod follow {
 							metadata.is_file() && position.is_some_and(|position| metadata.len() < position);
 						if !same_file || shrunk {
 							if same_file {
-								let _ = writeln!(self.stderr, "tail: {display_name}: file truncated");
+								let _ = writeln!(self.stderr, "tail: {}: file truncated", self.files.get(path).display_name);
 							} else {
 								let _ = writeln!(
 									self.stderr,
 									"tail: {} has been replaced;  following new file",
-									display_name.quote()
+									self.files.get(path).display_name.quote()
 								);
 							}
 							match self.files.fs().open(path) {
@@ -1957,7 +1955,7 @@ mod follow {
 									let _ = writeln!(
 										self.stderr,
 										"tail: {} has become inaccessible: {}",
-										display_name.quote(),
+										self.files.get(path).display_name.quote(),
 										inaccessible_reason(&error)
 									);
 									self.files.reset_reader(path);
