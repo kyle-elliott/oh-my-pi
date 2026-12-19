@@ -858,15 +858,14 @@ fn type_char(kind: u8, name: &[u8]) -> u8 {
 	}
 }
 
-/// `YYYY-MM-DD HH:MM` in the shell's time zone.
-fn format_time(seconds: u64, zone: &TimeZone) -> String {
-	i64::try_from(seconds)
-		.ok()
-		.and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
-		.map_or_else(
-			|| seconds.to_string(),
-			|time| time.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M").to_string(),
-		)
+/// `YYYY-MM-DD HH:MM` in the shell's time zone, appended to `out`.
+fn format_time(seconds: u64, zone: &TimeZone, out: &mut String) {
+	use std::fmt::Write as _;
+	let time = i64::try_from(seconds).ok().and_then(|seconds| jiff::Timestamp::from_second(seconds).ok());
+	let _ = match time {
+		Some(time) => write!(out, "{}", time.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M")),
+		None => write!(out, "{seconds}"),
+	};
 }
 
 /// Prints the members processed: names, or GNU's long listing.
@@ -879,6 +878,8 @@ struct Lister {
 	date_width: usize,
 	zone:       Option<TimeZone>,
 	line:       Vec<u8>,
+	/// The date column, reused across members.
+	date:       String,
 }
 
 impl Lister {
@@ -893,6 +894,7 @@ impl Lister {
 			date_width: DATE_WIDTH,
 			zone: long.then(|| shell_time_zone(host)),
 			line: Vec::new(),
+			date: String::new(),
 		}
 	}
 
@@ -947,10 +949,11 @@ impl Lister {
 				let _ = write!(line, "{}", id.unwrap_or(0));
 			},
 		};
-		let date = match &self.zone {
-			Some(zone) => format_time(header.mtime().unwrap_or(0), zone),
-			None => String::new(),
-		};
+		let mut date = std::mem::take(&mut self.date);
+		date.clear();
+		if let Some(zone) = &self.zone {
+			format_time(header.mtime().unwrap_or(0), zone, &mut date);
+		}
 		line.extend_from_slice(&mode_string(type_char(kind, name), mode));
 		line.push(b' ');
 		// `user/group size`, the size right-aligned to the widest such field yet.
@@ -974,6 +977,7 @@ impl Lister {
 		line.splice(size_at..size_at, std::iter::repeat_n(b' ', self.ugs_width - pad));
 		self.date_width = self.date_width.max(date.len());
 		let _ = write!(line, " {date:<date_width$} ", date_width = self.date_width);
+		self.date = date;
 	}
 
 	fn flush(&mut self, host: &mut Host) -> io::Result<()> {
