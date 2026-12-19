@@ -1206,21 +1206,22 @@ impl GitRepo {
 
 	/// List checked-out submodule paths recursively.
 	pub fn submodule_paths(&self) -> Result<Vec<String>> {
-		let mut out = Vec::new();
-		let mut queue = VecDeque::from([(self.root().to_owned(), String::new())]);
+		let mut out: Vec<String> = Vec::new();
+		// Each queued checkout carries the index of its own path in `out`,
+		// which prefixes its submodules.
+		let mut queue = VecDeque::from([(self.root().to_owned(), None)]);
 		while let Some((root, prefix)) = queue.pop_front() {
 			for path in parse_gitmodules(&root.join(".gitmodules")) {
 				let full = root.join(&path);
 				if !full.join(".git").exists() {
 					continue;
 				}
-				let joined = if prefix.is_empty() {
-					path
-				} else {
-					format!("{prefix}/{path}")
+				let joined = match prefix {
+					None => path,
+					Some(index) => format!("{}/{path}", out[index]),
 				};
-				out.push(joined.clone());
-				queue.push_back((full, joined));
+				queue.push_back((full, Some(out.len())));
+				out.push(joined);
 			}
 		}
 		Ok(out)
