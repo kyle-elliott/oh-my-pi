@@ -52,7 +52,8 @@ fn st(vp: &mut Vproc) -> &mut ExecState {
 pub(super) fn is_nested_root(store: &mut dyn StateStore, vp: &Vproc) -> bool {
 	matches!(
 		state::record(store, vp, Key::Misc(MiscKey::NestedShell)),
-		Ok(Some(Record::Misc(v))) if v.as_slice() == vp.vpid.0.to_string().as_bytes()
+		Ok(Some(Record::Misc(v)))
+			if v.as_slice() == vp.vpid.0.format_into(&mut std::fmt::NumBuffer::new()).as_bytes()
 	)
 }
 
