@@ -67,7 +67,12 @@ fn invocation_tool(command: &str) -> Option<CppTool> {
 }
 
 fn token_tool(token: &str) -> Option<CppTool> {
-	direct_tool(&crate::minimizer::detect::program_name(token).to_ascii_lowercase())
+	let name = crate::minimizer::detect::program_name(token);
+	if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+		direct_tool(&name.to_ascii_lowercase())
+	} else {
+		direct_tool(name)
+	}
 }
 
 fn command_tokens(command: &str) -> impl Iterator<Item = &str> {
