@@ -2227,7 +2227,7 @@ impl<'e, 'c> Expander<'e, 'c> {
 				.and_then(Var::as_scalar)
 				.map_or_default(BString::from))
 		};
-		let pwd = get(self, b"PWD")?;
+		let mut pwd = get(self, b"PWD")?;
 		let home = get(self, b"HOME")?;
 		let at_home = |p: &[u8]| {
 			!home.is_empty() && p.starts_with(&home) && matches!(p.get(home.len()), None | Some(b'/'))
@@ -2239,11 +2239,15 @@ impl<'e, 'c> Expander<'e, 'c> {
 			if pwd.as_slice() == b"/" {
 				return Ok(pwd);
 			}
-			let last = pwd
-				.rsplit_str("/")
-				.find(|s| !s.is_empty())
-				.unwrap_or_default();
-			return Ok(BString::from(last));
+			// The last non-empty component, kept in place.
+			let end = pwd.iter().rposition(|&c| c != b'/').map_or(0, |i| i + 1);
+			let start = pwd[..end]
+				.iter()
+				.rposition(|&c| c == b'/')
+				.map_or(0, |i| i + 1);
+			pwd.truncate(end);
+			pwd.drain(..start);
+			return Ok(pwd);
 		}
 		if at_home(&pwd) {
 			let mut s = BString::from("~");
