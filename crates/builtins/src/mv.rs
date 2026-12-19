@@ -567,8 +567,8 @@ fn assert_not_same_file(
 		&& opts.backup == BackupMode::None;
 
 	// get the expected target path to show in errors
-	// this is based on the argument and not canonicalized
-	let target_display = match file_name(source) {
+	// this is based on the argument and not canonicalized; only errors show it
+	let target_display = || match file_name(source) {
 		// A virtual root keeps the `//` of its `scheme://` spelling.
 		Some(file_name) if target_is_dir && is_virtual_path(target) && parent_path(target).is_none() => {
 			child_path(target, &file_name).quote().to_string()
@@ -595,13 +595,13 @@ fn assert_not_same_file(
 			|| source.ends_with("/.")
 			|| filesystem.is_file(&source_abs))
 	{
-		return Err(MvError::SameFile(source.quote().to_string(), target_display).into());
+		return Err(MvError::SameFile(source.quote().to_string(), target_display()).into());
 	} else if (same_file || canonicalized_target.starts_with(&canonicalized_source))
         // don't error if we're moving a symlink of a directory into itself
         && !filesystem.is_symlink(&source_abs)
 	{
 		return Err(
-			MvError::SelfTargetSubdirectory(source.quote().to_string(), target_display).into(),
+			MvError::SelfTargetSubdirectory(source.quote().to_string(), target_display()).into(),
 		);
 	}
 	Ok(())
