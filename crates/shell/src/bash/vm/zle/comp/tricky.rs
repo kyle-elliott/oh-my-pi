@@ -1024,8 +1024,8 @@ fn decide(zw: &mut Zw<'_, '_>, mut s: Vec<u8>, mut lst: i32, olst: i32, k: K<i32
 						} else {
 							q = crate::bash::syntax::zsh::ident_end(&s, q, false);
 						}
-						let name = s[t.min(s.len())..q.min(s.len())].to_vec();
-						if q as i64 == at_cs && (sav2.is_ascii_digit() || checkparams(zw, &name)) {
+						let name = &s[t.min(s.len())..q.min(s.len())];
+						if q as i64 == at_cs && (sav2.is_ascii_digit() || checkparams(zw, name)) {
 							lst = COMP_EXPAND;
 						}
 						if t < s.len() {

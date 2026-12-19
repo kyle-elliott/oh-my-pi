@@ -291,27 +291,27 @@ fn run(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	}
 	let text = super::from_line(&ed.line);
 	let pm_type = st.as_deref().map_or(PmFlags::SCALAR, |s| s.pm_type);
-	let name = args[0].clone();
+	let name = &args[0];
 	let create = pm_type != PmFlags::SCALAR || ctx.vp.zle.is_some();
 	let sep = ifs(ctx)?;
 	let r = zx(ctx, |ex| {
 		if create && pm_type != PmFlags::SCALAR {
-			params::unsetparam(ex, &name)?;
-			params::createparam(ex, &name, pm_type, 0, 0, Level::Dynamic);
+			params::unsetparam(ex, name)?;
+			params::createparam(ex, name, pm_type, 0, 0, Level::Dynamic);
 		}
-		let is_arr = match params::getparam(ex, &name)? {
+		let is_arr = match params::getparam(ex, name)? {
 			Some(p) => p.flags.type_bits(),
 			None => PmFlags::SCALAR,
 		};
 		if is_arr == PmFlags::ARRAY || is_arr == PmFlags::HASHED {
 			let words = split_quoted(&text, &sep);
 			if is_arr == PmFlags::ARRAY {
-				params::assignaparam(ex, &name, words, params::ASSPM_WARN)
+				params::assignaparam(ex, name, words, params::ASSPM_WARN)
 			} else {
-				params::sethparam(ex, &name, &words)
+				params::sethparam(ex, name, &words)
 			}
 		} else {
-			params::assignsparam(ex, &name, &text, params::ASSPM_WARN)
+			params::assignsparam(ex, name, &text, params::ASSPM_WARN)
 		}
 	})?;
 	match r {

@@ -88,7 +88,8 @@ fn active(ctx: &Ctx<'_, '_>) -> bool {
 /// `name` for a message (zsh `%s` of `zwarnnam`: `nicezputs`).
 fn nice(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> Result<String, Need> {
 	let cs = charset(ctx)?;
-	Ok(String::from_utf8_lossy(&niceformat(s, false, cs)).into_owned())
+	Ok(String::from_utf8(niceformat(s, false, cs))
+		.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 /// zsh `bin_zle_list`.

@@ -533,9 +533,9 @@ fn bottom(zw: &mut Zw<'_, '_>, mut s: Box<Isearch>) -> WResult {
 
 /// zsh `ungetkeycmd`: the keys of the last command are read again.
 fn ungetkeycmd(zw: &mut Zw<'_, '_>) {
-	let keys = zw.ed.keybuf.clone();
-	for &b in keys.iter().rev() {
-		zw.ed.unget.push_front(b);
+	let ed = &mut *zw.ed;
+	for &b in ed.keybuf.iter().rev() {
+		ed.unget.push_front(b);
 	}
 }
 

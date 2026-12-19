@@ -71,7 +71,8 @@ impl Fmt {
 
 	/// A `%s` of a zsh warning (`nicezputs`).
 	fn arg(self, s: &[u8]) -> String {
-		String::from_utf8_lossy(&self.nice(s)).into_owned()
+		String::from_utf8(self.nice(s))
+			.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 	}
 }
 

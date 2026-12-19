@@ -260,9 +260,9 @@ fn read_paste(p: Paste, done: fn(&mut Zw<'_, '_>, Vec<u8>) -> WResult) -> WResul
 /// `(q-)` when a numeric argument other than 1 was given), replacing an
 /// active region; the text also replaces the cut buffer.
 fn paste_text(zw: &mut Zw<'_, '_>, pbuf: Vec<u8>) -> WResult {
-	if let Some(name) = zw.args.first() {
-		let name = name.clone();
-		return match zw.params(|ex| params::assignsparam(ex, &name, &pbuf, params::ASSPM_WARN)) {
+	let args = zw.args;
+	if let Some(name) = args.first() {
+		return match zw.params(|ex| params::assignsparam(ex, name, &pbuf, params::ASSPM_WARN)) {
 			Ok(()) => WResult::Done(0),
 			Err(Stop::Store(e)) => {
 				zw.fail(e);

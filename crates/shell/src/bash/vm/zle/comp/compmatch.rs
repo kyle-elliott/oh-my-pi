@@ -22,7 +22,7 @@ mod parse;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use bstr::BString;
 use xutf::{Utf8Decoder, Utf8Step};
@@ -1321,19 +1321,19 @@ pub fn comp_match(
 ) -> Option<BString> {
 	let r;
 	if let Some((cp, env)) = cp {
-		let teststr: Vec<u8> = if qu == 0 {
+		let teststr: Cow<'_, [u8]> = if qu == 0 {
 			let mut t = w.to_vec();
 			tokenize(&mut t);
 			match parse_subst_string(&t) {
-				Err(_) => w.to_vec(),
+				Err(_) => Cow::Borrowed(w),
 				Ok(mut v) => {
 					remnulargs(&mut v);
 					tok::untokenize(&mut v);
-					v
+					Cow::Owned(v)
 				},
 			}
 		} else {
-			w.to_vec()
+			Cow::Borrowed(w)
 		};
 		if !cp.matches(&teststr, &env) {
 			return None;

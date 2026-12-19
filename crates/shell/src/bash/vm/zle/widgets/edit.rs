@@ -221,9 +221,8 @@ pub fn quote_region(ed: &mut Editor) -> i32 {
 		ed.mark = m.min(ll);
 	}
 	let len = ed.mark.saturating_sub(ed.cs);
-	let s = ed.line[ed.cs..ed.cs + len].to_vec();
+	let q = makequote(&ed.line[ed.cs..ed.cs + len]);
 	utils::foredel(ed, len, cutflags::RAW);
-	let q = makequote(&s);
 	let at = ed.cs;
 	utils::insert_at_cs(ed, &q);
 	ed.mark = at;

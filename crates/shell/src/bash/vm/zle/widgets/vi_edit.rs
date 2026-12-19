@@ -533,12 +533,12 @@ fn vi_put(zle: &mut Zle, ed: &mut Editor, position: u8) -> i32 {
 	}
 	let k = put_source(ed);
 	ed.ls.kctbuf = Some(k);
-	let Some(buf) = utils::kctbuf_get(zle, k).cloned() else {
+	let Some(buf) = utils::kctbuf_get(zle, k) else {
 		return 1;
 	};
-	zle.kct = None;
 	ed.ls.yankcs = ed.cs;
-	utils::pastebuf(ed, &buf, n, position);
+	utils::pastebuf(ed, buf, n, position);
+	zle.kct = None;
 	0
 }
 

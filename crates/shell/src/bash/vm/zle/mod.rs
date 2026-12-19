@@ -383,7 +383,7 @@ pub fn zle_mut<'v>(k: &mut Kernel, cx: &mut Cx<'_>, vp: &'v mut Vproc) -> &'v mu
 		);
 		// zsh `setup_` of zsh/zle: the bracketed-paste strings (global).
 		let bpaste = [BString::from("\x1b[?2004h"), BString::from("\x1b[?2004l")];
-		let _ = zparams::assignaparam(&mut ex, b"zle_bracketed_paste", bpaste.to_vec(), 0);
+		let _ = zparams::assignaparam(&mut ex, b"zle_bracketed_paste", bpaste.into(), 0);
 		if let Err(err) = crate::bash::vm::builtins::zsh_module::ensure_loaded(k, cx, vp, b"zsh/zle")
 		{
 			k.fail(err);

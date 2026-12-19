@@ -675,7 +675,7 @@ fn on_other(zw: &mut Zw<'_, '_>, mut st: Named, mut cmd: BString) -> WResult {
 			st.curlist = true;
 			return list_then_prompt(zw, st, false);
 		} else if matches.len() == 1 {
-			st.typed = matches[0].to_vec();
+			st.typed = std::mem::take(&mut matches[0]).into();
 			if accept && let Some(name) = named_widget(zw, &st.typed) {
 				return finish(zw, st, Some(name));
 			}
@@ -750,18 +750,19 @@ pub fn whereis(zw: &mut Zw<'_, '_>) -> WResult {
 				return WResult::Done(1);
 			};
 			let mut msg = BString::from(utils::nicedup(&name));
-			let km = zw.ed.keymap.clone();
 			let mut found = 0usize;
 			// zsh `scanfindfunc` over `scankeymap(curkeymap, 1, …)`: the
 			// sequences bound to that very name.
 			let mut seqs: Vec<BString> = Vec::new();
-			zw.zle.keymaps.scan(&km, &mut |seq: &[u8], b: &Bind| {
-				if let Bind::Widget(w) = b
-					&& *w == name
-				{
-					seqs.push(BString::from(seq));
-				}
-			});
+			zw.zle
+				.keymaps
+				.scan(&zw.ed.keymap, &mut |seq: &[u8], b: &Bind| {
+					if let Bind::Widget(w) = b
+						&& *w == name
+					{
+						seqs.push(BString::from(seq));
+					}
+				});
 			for seq in seqs {
 				found += 1;
 				if found == 1 {
