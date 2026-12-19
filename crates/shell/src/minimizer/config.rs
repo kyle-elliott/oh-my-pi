@@ -31,10 +31,13 @@ pub enum OutlineLevel {
 
 impl OutlineLevel {
 	fn parse(raw: &str) -> Option<Self> {
-		match raw.trim().to_ascii_lowercase().as_str() {
-			"default" | "" => Some(Self::Default),
-			"aggressive" => Some(Self::Aggressive),
-			_ => None,
+		let raw = raw.trim();
+		if raw.is_empty() || raw.eq_ignore_ascii_case("default") {
+			Some(Self::Default)
+		} else if raw.eq_ignore_ascii_case("aggressive") {
+			Some(Self::Aggressive)
+		} else {
+			None
 		}
 	}
 }
