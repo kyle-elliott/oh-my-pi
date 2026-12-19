@@ -302,12 +302,14 @@ fn execute_with_pids(ctx: &mut Ctx<'_, '_>, words: &[BString]) -> R {
 			spec(ctx, word)
 				.ok()
 				.and_then(|n| ctx.vp.jobs.get(n))
-				.map(|j| j.pid().to_string())
+				.map(|j| j.pid())
 		} else {
 			None
 		};
 		match pid {
-			Some(pid) => src.extend_from_slice(pid.as_bytes()),
+			Some(pid) => {
+				src.extend_from_slice(pid.format_into(&mut std::fmt::NumBuffer::new()).as_bytes())
+			},
 			None => src.extend_from_slice(&quote::sh_single_quote(word)),
 		}
 	}
