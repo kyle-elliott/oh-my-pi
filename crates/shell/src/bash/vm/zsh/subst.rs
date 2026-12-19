@@ -4072,9 +4072,9 @@ fn assign_target(unit: &crate::bash::ir::Unit, a: &crate::bash::ir::AssignOp) ->
 	if let Some(w) = a.index {
 		name.push(b'[');
 		if let Some(t) = zsh_word(unit, w) {
-			let mut t = t.to_vec();
-			untokenize(&mut t);
-			name.extend_from_slice(&t);
+			// The metafied name has no tokens: only the subscript changes.
+			name.extend_from_slice(t);
+			untokenize(&mut name);
 		}
 		name.push(b']');
 	}
