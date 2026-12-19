@@ -724,9 +724,9 @@ async fn collect_changes(
 	for path in removed {
 		if path_selected(&path, &path, files) {
 			changes.push(TreeChange {
-				before_path:    path.clone(),
-				after_path:     path.clone(),
 				before:         before[&path].clone(),
+				before_path:    path.clone(),
+				after_path:     path,
 				after:          MergedTreeValue::absent(),
 				copy_operation: None,
 			});
