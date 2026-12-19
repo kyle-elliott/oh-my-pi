@@ -206,7 +206,7 @@ fn text(args: &[Sv], index: usize) -> String {
 	args.get(index).map_or_else(String::new, |sv| match sv.get() {
 		Value::Str(s) => s.to_string_lossy().into_owned(),
 		Value::Dual(d) => d.str.to_string_lossy().into_owned(),
-		v => v.to_pstr().to_string_lossy().into_owned(),
+		v => v.to_pstr().into_string_lossy(),
 	})
 }
 fn boolean(on: bool) -> Ret { Ret::One(if on { Value::Int(1) } else { Value::str("") }) }
