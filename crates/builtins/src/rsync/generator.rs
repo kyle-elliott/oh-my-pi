@@ -415,7 +415,7 @@ impl AttrHooks for Hooks<'_> {
 		let set = {
 			let cache = lock(&xattrs);
 			match cache.get(ndx) {
-				Some(set) => set.clone(),
+				Some(set) => Arc::clone(set),
 				None => return,
 			}
 		};

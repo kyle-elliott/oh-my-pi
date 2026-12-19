@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 use md5::{Digest, Md5};
 
@@ -965,7 +966,7 @@ impl XattrSender {
 // Receiver
 
 struct RecvSet {
-	set: XattrSet,
+	set: Arc<XattrSet>,
 	/// Each item's 1-based position in the sender's list.
 	nums: Vec<u32>,
 	states: Vec<XState>,
@@ -1095,11 +1096,11 @@ impl XattrReceiver {
 		}
 		let ndx = self.sets.len() as u32;
 		let states = initial_states((0..set.items.len()).map(|i| set.full_len(i)));
-		self.sets.push(RecvSet { set, nums, states });
+		self.sets.push(RecvSet { set: Arc::new(set), nums, states });
 		Ok(ndx)
 	}
 
-	pub(crate) fn get(&self, ndx: u32) -> Option<&XattrSet> {
+	pub(crate) fn get(&self, ndx: u32) -> Option<&Arc<XattrSet>> {
 		self.sets.get(ndx as usize).map(|entry| &entry.set)
 	}
 
@@ -1187,7 +1188,7 @@ impl XattrReceiver {
 			let name_len = entry.set.items[i].0.len() as u64 + 1;
 			alloc_check(max_alloc, len as u64 + name_len, 1, role, "xattrs.c", 788)?;
 			let value = read_exact_vec(r, len)?;
-			entry.set.set_resolved(i, value);
+			Arc::make_mut(&mut entry.set).set_resolved(i, value);
 			got = true;
 		}
 		Ok(got)
@@ -1213,7 +1214,7 @@ impl XattrReceiver {
 		let applied = apply_ns(tree, rel, &entry.set, follow, &opts, ns, ctx)?;
 		if !ctx.am_generator {
 			for (i, value) in &applied.resolved {
-				entry.set.set_resolved(*i, value.clone());
+				Arc::make_mut(&mut entry.set).set_resolved(*i, value.clone());
 			}
 		}
 		Ok(applied)
@@ -1336,7 +1337,7 @@ mod tests {
 		assert_eq!(answer, golden_answer());
 
 		assert!(recv.recv_values_named(&mut Cursor::new(answer), 1, b"a").unwrap());
-		assert_eq!(recv.get(1).unwrap(), &local_a);
+		assert_eq!(**recv.get(1).unwrap(), local_a);
 
 		// File `b` shares the set: nothing left to request, and the sender answers `00`.
 		assert!(recv.diff(Some(1), None, true));
