@@ -350,12 +350,7 @@ pub(super) fn file_op(
 				WriteHow::Append
 			};
 			let res = in_builtin(ctx, |steps| {
-				steps.ask(HistOp::Write {
-					path: path.clone(),
-					data: data.clone().into(),
-					how,
-					mode: 0o600,
-				})
+				steps.ask(HistOp::Write { path: path.clone(), data: data.into(), how, mode: 0o600 })
 			})?;
 			match res {
 				Ok(_) => {
@@ -383,7 +378,7 @@ pub(super) fn file_op(
 			}
 		},
 		_ => {
-			let res = in_builtin(ctx, |steps| steps.ask(HistOp::Read { path: path.clone() }))?;
+			let res = in_builtin(ctx, |steps| steps.ask(HistOp::Read { path }))?;
 			match res {
 				Ok(HistOut::Bytes(data)) => {
 					let entries = read_entries(&data, stamps);
@@ -505,15 +500,15 @@ pub(super) fn edit(
 			None
 		};
 		// Temporary-file cleanup must not replace the editor/read outcome.
-		let _ = steps.ask(HistOp::Unlink { path: path.clone() })?;
+		let _ = steps.ask(HistOp::Unlink { path })?;
 		Ok(got)
 	})?;
 	let Some(contents) = contents else {
 		return done(1);
 	};
-	let unwritten = write_now(&*ctx, 2, &contents).to_vec();
+	let unwritten = write_now(&*ctx, 2, &contents);
 	if !unwritten.is_empty() {
-		ctx.out_fd(2, &unwritten);
+		ctx.out_fd(2, unwritten);
 	}
 	// bash's `fc_replhist`: the edited lines take the `fc` line's place.
 	if list.pending {

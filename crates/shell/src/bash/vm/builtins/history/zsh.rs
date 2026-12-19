@@ -7,6 +7,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 
 use super::{
@@ -508,10 +510,14 @@ pub fn hbegin(
 			false,
 			&mut r,
 		)?;
-		let mut o = o.clone();
-		if let super::zfc::HistfileRestore::Set(hf) = &set {
-			o.histfile = hf.clone().filter(|f| !f.is_empty());
-		}
+		let o: Cow<'_, FileOpts> = match &set {
+			super::zfc::HistfileRestore::Set(hf) => {
+				let mut o = o.clone();
+				o.histfile = hf.clone().filter(|f| !f.is_empty());
+				Cow::Owned(o)
+			},
+			_ => Cow::Borrowed(&o),
+		};
 		// zsh reads the file once its startup files ran (end of `init_misc`).
 		if !h.st.started {
 			h.st.started = true;
@@ -1070,8 +1076,8 @@ pub fn hend(
 		let ignorespace = zopt(&mut k.root, cx.store, vp, ZshOpt::Histignorespace)?;
 		let nofunctions = zopt(&mut k.root, cx.store, vp, ZshOpt::Histnofunctions)?;
 		let nostore = zopt(&mut k.root, cx.store, vp, ZshOpt::Histnostore)?;
-		let chline = line.as_ref().map_or_default(|l| l.chline.clone());
-		let ignore = should_ignore(cx.store, vp, &chline, prog, ignorespace, nofunctions, nostore)?;
+		let chline: &[u8] = line.as_ref().map_or(&b""[..], |l| l.chline.as_slice());
+		let ignore = should_ignore(cx.store, vp, chline, prog, ignorespace, nofunctions, nostore)?;
 		let f = Flags {
 			ignorespace,
 			ignoredups: zopt(&mut k.root, cx.store, vp, ZshOpt::Histignoredups)?,
@@ -1197,7 +1203,7 @@ pub fn hend(
 			};
 			{
 				let he = &mut h.events_mut()[i];
-				he.text = BString::from(chline.clone());
+				he.text = BString::from(chline);
 				he.stim = now;
 				he.ftim = 0;
 				he.flags = newflags;

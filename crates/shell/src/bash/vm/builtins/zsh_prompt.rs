@@ -18,6 +18,8 @@
 //! Ported from zsh 5.9 (MIT-style licence, Copyright (c) 1992-1997 Paul
 //! Falstad and the zsh development group).
 
+use std::borrow::Cow;
+
 use bstr::BString;
 
 use super::{strftime, zsh_quote};
@@ -1015,11 +1017,11 @@ impl Bv<'_> {
 					}
 				},
 				d @ (b't' | b'@' | b'T' | b'*' | b'w' | b'W' | b'D') => {
-					let fmt: Vec<u8> = match d {
-						b'T' => b"%K:%M".to_vec(),
-						b'*' => b"%K:%M:%S".to_vec(),
-						b'w' => b"%a %f".to_vec(),
-						b'W' => b"%m/%d/%y".to_vec(),
+					let fmt: Cow<'_, [u8]> = match d {
+						b'T' => Cow::Borrowed(&b"%K:%M"[..]),
+						b'*' => Cow::Borrowed(&b"%K:%M:%S"[..]),
+						b'w' => Cow::Borrowed(&b"%a %f"[..]),
+						b'W' => Cow::Borrowed(&b"%m/%d/%y"[..]),
 						b'D' if self.at(self.i + 1) == b'{' => {
 							let mut f = Vec::new();
 							let mut j = self.i + 2;
@@ -1034,10 +1036,10 @@ impl Bv<'_> {
 							if f.is_empty() {
 								return None;
 							}
-							unmetafy(&f)
+							Cow::Owned(unmetafy(&f))
 						},
-						b'D' => b"%y-%m-%d".to_vec(),
-						_ => b"%l:%M%p".to_vec(),
+						b'D' => Cow::Borrowed(&b"%y-%m-%d"[..]),
+						_ => Cow::Borrowed(&b"%l:%M%p"[..]),
 					};
 					// zsh offers `ztrftime` 8 bytes per format byte, doubled
 					// twice when that is not enough.
