@@ -131,13 +131,14 @@ fn export_symbols(interp: &mut Interp<'_>, module: &str, dest: &str, specs: &[Sv
 			interp.call_method(Value::str(module), "VERSION", vec![Value::str(s)], Cx::Scalar)?;
 			continue;
 		} else { vec![s.to_owned()] };
-		for symbol in candidates {
-			let name = normalize(&symbol);
+		for mut symbol in candidates {
+			if symbol.starts_with('&') { symbol.remove(0); }
+			let name = symbol.as_str();
 			if remove { selected.retain(|n| n != name); }
 			else if !allowed.contains(name) {
 				interp.warn(format!("\"{name}\" is not exported by the {module} module\n"));
 				errors = true;
-			} else if !selected.iter().any(|s| s == name) { selected.push(name.to_owned()); }
+			} else if !selected.iter().any(|s| s == name) { selected.push(symbol); }
 		}
 	}
 	if errors { return Err(interp.die_msg("Can't continue after import errors")); }
@@ -156,7 +157,7 @@ fn export_symbols(interp: &mut Interp<'_>, module: &str, dest: &str, specs: &[Sv
 		let (sigil, name) = if symbol.as_bytes().first().is_some_and(|b| b"$@%*".contains(b)) {
 			(symbol.as_bytes()[0], &symbol[1..])
 		} else { (b'&', symbol.as_str()) };
-		let source = if name.contains("::") { name.to_owned() } else { format!("{module}::{name}") };
+		let source: std::borrow::Cow<str> = if name.contains("::") { name.into() } else { format!("{module}::{name}").into() };
 		let basename = name.rsplit("::").next().unwrap_or(name);
 		let qualified = format!("{dest}::{basename}");
 		alias(interp, &source, &qualified, sigil);

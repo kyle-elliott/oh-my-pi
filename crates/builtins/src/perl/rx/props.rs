@@ -109,7 +109,7 @@ fn expand(interp: &mut Interp<'_>, qualified: &str, caseless: bool, stack: &mut 
 /// `+`/`!`/`-`/`&` followed by a range or a property (`utf8::Name` built-in,
 /// `Pkg::Name` user-defined); `#` starts a comment.
 fn parse(interp: &mut Interp<'_>, text: &PStr, caseless: bool, stack: &mut Vec<String>) -> PResult<Result<PropSet, String>> {
-	let text = text.to_string_lossy().into_owned();
+	let text = text.to_string_lossy();
 	let mut include = Vec::new();
 	let mut exclude = Vec::new();
 	let mut intersect = Vec::new();

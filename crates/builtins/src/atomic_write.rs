@@ -60,7 +60,7 @@ fn create_sibling_temp(fs: &BlockingFs, target: &Path, tag: &str) -> io::Result<
 	let base = omp_vfs::file_name(target);
 	let base = base.as_deref().unwrap_or(OsStr::new(tag)).to_string_lossy();
 	let options = TempOptions::new()
-		.prefix(format!(".{base}.{tag}."))
+		.prefix(std::ffi::OsString::from(format!(".{base}.{tag}.")))
 		.random_len(16)
 		.mode(0o666);
 	fs.create_temp(dir, &options)

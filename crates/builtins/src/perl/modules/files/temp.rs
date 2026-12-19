@@ -185,8 +185,8 @@ fn create(interp: &mut Interp<'_>, spec: &Spec, kind: Kind) -> PResult<(PStr, Pa
 	if spec.suffix.bytes.contains(&b'/') || template.bytes.contains(&0) || (cfg!(windows) && spec.suffix.bytes.contains(&b'\\')) {
 		return Err(create_error(interp, kind, &template, "Invalid argument"));
 	}
-	let mut opts = TempOptions::new().prefix(os(&name[..name.len() - xs]).into_owned())
-		.suffix(os(&spec.suffix.bytes).into_owned()).random_len(xs);
+	let mut opts = TempOptions::new().prefix(os(&name[..name.len() - xs]))
+		.suffix(os(&spec.suffix.bytes)).random_len(xs);
 	if let Some(mode) = spec.mode { opts = opts.mode(mode); }
 	let parent = interp.resolve_path(if dir.is_empty() { b"." } else { &dir.bytes });
 	let safety = interp.sv("File::Temp::_safe_level").get().to_i64();
@@ -355,8 +355,9 @@ fn cleanup(interp: &mut Interp<'_>, include_objects: bool) {
 
 fn remove(interp: &mut Interp<'_>, state: &Av, force: bool) -> bool {
 	if !force && (!at(state, 3).truthy() || interp.sv("File::Temp::KEEP_ALL").get().truthy()) { return false; }
-	let path = at(state, 0).to_pstr();
-	let path = Path::new(&*os(&path.bytes)).to_path_buf();
+	let bytes = at(state, 0).to_pstr();
+	let os_path = os(&bytes.bytes);
+	let path = Path::new(&*os_path);
 	let dir = at(state, 2).truthy();
 	let device = at(state, 4);
 	let inode = at(state, 5);

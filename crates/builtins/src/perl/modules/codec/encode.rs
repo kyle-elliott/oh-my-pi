@@ -156,9 +156,10 @@ fn get_encoding(i: &mut Interp<'_>, input: &Value, mime: bool) -> PResult<Option
 	let name = i.stringify(input)?;
 	let name = name.to_string_lossy();
 	let registered = i.hv("Encode::Encoding");
-	for candidate in [key(&name), key(&name.to_ascii_lowercase())] {
-		if let Some(v) = registered.entries().get(&candidate) { return Ok(Some(v.get())); }
-	}
+	let mut probe = PStr::from_str(&name);
+	if let Some(v) = registered.entries().get(&probe) { return Ok(Some(v.get())); }
+	probe.bytes.make_ascii_lowercase();
+	if let Some(v) = registered.entries().get(&probe) { return Ok(Some(v.get())); }
 	if let Some(e) = lookup(&name, mime) {
 		let cache = i.hv("Encode::_builtin");
 		let name = key(e.name);
@@ -186,7 +187,9 @@ fn define_encoding(i: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 		let name = name.to_string_lossy();
 		let mut map = h.entries_mut();
 		map.insert(key(&name), new_sv(v.clone()));
-		map.insert(key(&name.to_ascii_lowercase()), new_sv(v.clone()));
+		let mut lower = PStr::from_str(&name);
+		lower.bytes.make_ascii_lowercase();
+		map.insert(HKey::from_pstr(lower), new_sv(v.clone()));
 	}
 	Ok(Ret::One(v))
 }

@@ -597,10 +597,15 @@ impl Interp<'_> {
 						Ok(defined)
 					} else {
 						let tied = this.scalar_tie(&cell).is_some();
-						let stored = this.store_sv(&cell, value.clone())?;
-						let assigned = if tied { this.read_sv(&cell)? } else { stored.unwrap_or(value) };
-						let defined = !assigned.is_undef();
-						if this.pending.is_none() && matches!(assigned, Value::Ref(Ref::Regexp(_))) { this.track_ret(&Ret::One(assigned)); }
+						let was_defined = !value.is_undef();
+						let regexp = matches!(value, Value::Ref(Ref::Regexp(_))).then(|| value.clone());
+						let stored = this.store_sv(&cell, value)?;
+						let assigned = if tied { Some(this.read_sv(&cell)?) } else { stored };
+						let (defined, regexp) = match assigned {
+							Some(assigned) => (!assigned.is_undef(), matches!(assigned, Value::Ref(Ref::Regexp(_))).then_some(assigned)),
+							None => (was_defined, regexp),
+						};
+						if this.pending.is_none() && let Some(assigned) = regexp { this.track_ret(&Ret::One(assigned)); }
 						Ok(defined)
 					}
 				}).await
@@ -717,8 +722,15 @@ impl Interp<'_> {
 			}
 			Isa => {
 				let value = self.eval_scalar_async(left).await?;
-				let class = if let ExprKind::Bareword(name) = &ungroup(right).kind { name.clone() }
-				else { let v = self.eval_scalar_async(right).await?; Rc::from(self.stringify(&v)?.to_string_lossy().as_ref()) };
+				let pstr;
+				let lossy;
+				let class: &str = if let ExprKind::Bareword(name) = &ungroup(right).kind { name }
+				else {
+					let v = self.eval_scalar_async(right).await?;
+					pstr = self.stringify(&v)?;
+					lossy = pstr.to_string_lossy();
+					&lossy
+				};
 				// pp_isa calls the object's `isa` method when it is overridden, else checks the hierarchy directly.
 				let yes = if let Value::Ref(r) = &value && let Some(pkg) = r.blessed() {
 					let overridden = self.find_method(&pkg, "isa").filter(|cv| !matches!(*cv.body.borrow(), CodeImpl::Native(_)));

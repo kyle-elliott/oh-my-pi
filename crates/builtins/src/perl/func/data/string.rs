@@ -490,8 +490,14 @@ fn read_substr(interp: &mut Interp<'_>, v: Value, target: Option<&Expr>, offset:
 		return Ok(Value::Undef);
 	};
 	let (at, end) = (s.char_to_byte(start), s.char_to_byte(end));
-	if at == 0 && end == s.bytes.len() { Ok(Value::Str(s)) }
-	else { Ok(Value::Str(PStr::new(s.bytes[at..end].to_vec(), s.utf8))) }
+	if at == 0 && end == s.bytes.len() { return Ok(Value::Str(s)); }
+	// Reuse the buffer only when the substring fills most of it: a short piece is copied out so
+	// it does not keep the whole source string alive.
+	if (end - at) * 2 >= s.bytes.capacity() {
+		s.bytes.truncate(end);
+		s.bytes.drain(..at);
+		Ok(Value::Str(s))
+	} else { Ok(Value::Str(PStr::new(s.bytes[at..end].to_vec(), s.utf8))) }
 }
 
 pub(super) fn vec(interp: &mut Interp<'_>, call: &Call, assign: Option<Value>) -> PResult<Value> {

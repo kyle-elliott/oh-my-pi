@@ -192,7 +192,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 				self.bump();
 				if short_v(spelling) {
 					if self.at(b"=>") { ExprKind::String(self.pstr(spelling)) }
-					else if matches!(self.spelling(), b"(" | b"->") || self.prototype(&self.name(spelling)).is_some() { return self.word(token).await; }
+					else if matches!(self.spelling(), b"(" | b"->") || self.has_prototype(&self.name(spelling)) { return self.word(token).await; }
 					else { parse_number(spelling).ok_or_else(|| self.error_at(&token))? }
 				} else if matches!(spelling, b"0x" | b"0X" | b"0b" | b"0B" | b"0o" | b"0O") {
 					// toke.c scan_num: a queued error; the number is 0 and parsing goes on.
@@ -258,7 +258,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 			let quoted = if spelling.contains(&b':') || spelling.contains(&b'\'') {
 				let name = self.name(spelling);
 				let known_core = name.strip_prefix("CORE::").is_some_and(|s| Builtin::from_name(s).is_some());
-				if known_core || self.prototype(&name).is_some() { None }
+				if known_core || self.has_prototype(&name) { None }
 				else if spelling.contains(&b'\'') { Some(PStr::from_str(&name)) }
 				else { Some(self.pstr(spelling)) }
 			} else { Some(self.pstr(spelling)) };
@@ -339,7 +339,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let text = self.lex.text(&next);
 		if self.keyword(text) || quote_word(text) || text == b"x" { return false; }
 		let class = self.name(text);
-		if Builtin::from_name(&class).is_some() || self.prototype(&class).is_some() { return false; }
+		if Builtin::from_name(&class).is_some() || self.has_prototype(&class) { return false; }
 		let after = self.lex.source.get(self.after_space(next.end)..).unwrap_or_default();
 		if after.starts_with(b"=>") || after.starts_with(b"->") { return false; }
 		self.hooks.package_exists(class.strip_suffix("::").unwrap_or(&class))
@@ -412,7 +412,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if text == b"{" { return self.lex.source.get(self.after_space(token.end)) == Some(&b'}') || !self.brace_hash(&token); }
 		if token.kind != Kind::Word || self.keyword(text) || text == b"not" || text == b"x" || text == b"isa" && self.features.isa { return false; }
 		let name = self.name(text);
-		!Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && self.prototype(&name).is_none()
+		!Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && !self.has_prototype(&name)
 	}
 
 	async fn declaration(&mut self, builtin: Builtin, location: Location) -> ResultOf<Expr> {
@@ -420,7 +420,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let keyword_start = self.previous.as_ref().map_or(self.lex.pos, |token| token.start);
 		let class = if kind != DeclKind::Local && self.peek().kind == Kind::Word { Some(self.ident()?) } else { None };
 		// A constant sub names its value's package (find_in_my_stash); its value is not known here.
-		if let Some(class) = &class && !self.hooks.package_exists(class) && self.prototype(class) != Some(Some(PStr::default())) {
+		if let Some(class) = &class && !self.hooks.package_exists(class) && self.prototype_ref(class).as_deref() != Some(&Some(PStr::default())) {
 			let mut error = self.diagnostic(location, format!("No such class {class}"));
 			error.near = Some(self.pstr(&self.lex.source[keyword_start.min(self.lex.pos)..self.lex.pos]));
 			return Err(error);
@@ -457,7 +457,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 			}
 		};
 		// A single variable's diagnostics quote its spelling (`$::x`), not its qualified name.
-		let spelled = matches!(&target.kind, ExprKind::Variable(..)).then(|| self.pstr(&self.lex.source[target_start.min(self.lex.pos)..self.lex.pos]).to_string_lossy().into_owned());
+		let spelled_src = matches!(&target.kind, ExprKind::Variable(..)).then(|| self.pstr(&self.lex.source[target_start.min(self.lex.pos)..self.lex.pos]));
+		let spelled = spelled_src.as_ref().map(PStr::to_string_lossy);
 		if kind != DeclKind::Local && let Some(message) = declared_name_problem(kind, &target, self.lex.utf8, spelled.as_deref()) {
 			let near = self.pstr(&self.lex.source[keyword_start.min(self.lex.pos)..self.lex.pos]);
 			let mut error = self.diagnostic(location, message);
@@ -712,11 +713,11 @@ impl<'s, 'h> Parser<'s, 'h> {
 		// ck_length: length of an aggregate is almost certainly a mistake.
 		if builtin == Builtin::Length && let Some(arg) = &args {
 			let target = match &arg.kind { ExprKind::Declare(_, _, inner, _) => inner.as_ref(), _ => arg };
-			let used = match &target.kind {
-				ExprKind::Variable(Sigil::Array, name) => Some((format!("@{name}"), format!("@{name}"))),
-				ExprKind::Variable(Sigil::Hash, name) => Some((format!("%{name}"), format!("keys %{name}"))),
-				ExprKind::Deref(Sigil::Array, _) => Some(("@array".to_owned(), "@array".to_owned())),
-				ExprKind::Deref(Sigil::Hash, _) => Some(("%hash".to_owned(), "keys %hash".to_owned())),
+			let used: Option<(std::borrow::Cow<str>, std::borrow::Cow<str>)> = match &target.kind {
+				ExprKind::Variable(Sigil::Array, name) => Some((format!("@{name}").into(), format!("@{name}").into())),
+				ExprKind::Variable(Sigil::Hash, name) => Some((format!("%{name}").into(), format!("keys %{name}").into())),
+				ExprKind::Deref(Sigil::Array, _) => Some(("@array".into(), "@array".into())),
+				ExprKind::Deref(Sigil::Hash, _) => Some(("%hash".into(), "keys %hash".into())),
 				_ => None,
 			};
 			if let Some((used, meant)) = used {
@@ -799,7 +800,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 		} else if token.kind == Kind::Word && !self.keyword(text) && text != b"not" {
 			let name = self.name(text);
 			let at = self.after_space(token.end);
-			if !Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && self.prototype(&name).is_none() && self.after_handle(token.end, true) {
+			if !Builtin::from_name(&name).is_some_and(|b| self.enabled(b)) && !self.has_prototype(&name) && self.after_handle(token.end, true) {
 				if self.lex.source.get(at) == Some(&b',') { return Err(self.diagnostic(token.location, "No comma allowed after filehandle".into())); }
 				self.bump();
 				Some(node(token.location, ExprKind::Bareword(name)))
@@ -1158,7 +1159,7 @@ impl<'s, 'h> Parser<'s, 'h> {
 			_ => "pattern match (m//)",
 		};
 		let symbol = if array { '@' } else { '%' };
-		let shown = name.map_or_else(|| (if array { "@array" } else { "%hash" }).to_owned(), |name| format!("{symbol}{name}"));
+		let shown: std::borrow::Cow<str> = name.map_or_else(|| (if array { "@array" } else { "%hash" }).into(), |name| format!("{symbol}{name}").into());
 		let text = format!("Applying {operation} to {shown} will act on scalar({shown}) at {} line {}.\n", location.file, location.line);
 		self.hooks.compile_warning("misc", false, text)
 			.map_err(|_| self.fatal(location.clone(), format!("Applying {operation} to {shown} will act on scalar({shown})")))?;
@@ -1516,7 +1517,7 @@ fn star_barewords(proto: &[u8], args: &mut Expr, block_slot: bool) {
 /// prototype slots that are of the wrong kind, as (1-based index, expected, op_desc of the
 /// argument). Only argument kinds known at parse time are checked. A `&name` argument for a
 /// `\[...&...]` slot names the sub rather than calling it.
-fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: bool) -> Vec<(usize, String, &'static str)> {
+fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: bool) -> Vec<(usize, std::borrow::Cow<'static, str>, &'static str)> {
 	let mut items: Vec<&mut Expr> = match args {
 		Some(Expr { kind: ExprKind::List(items), .. }) => items.iter_mut().collect(),
 		Some(arg) => vec![arg],
@@ -1534,7 +1535,7 @@ fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: 
 				&& let Some(actual) = code_argument_problem(arg)
 			{
 				let expected = if index == 1 { "block or sub {}" } else { "sub {}" };
-				problems.push((index, expected.to_owned(), actual));
+				problems.push((index, expected.into(), actual));
 			}
 			continue;
 		}
@@ -1559,13 +1560,13 @@ fn check_reference_arguments(proto: &[u8], args: Option<&mut Expr>, block_slot: 
 			class => kind == class,
 		});
 		if fits { continue; }
-		let expected = match (bracketed, allowed.as_slice()) {
-			(false, [b'$']) => "scalar".to_owned(),
-			(false, [b'@']) => "array".to_owned(),
-			(false, [b'%']) => "hash".to_owned(),
-			(false, [b'&']) => "subroutine".to_owned(),
-			(false, [b'*']) => "symbol".to_owned(),
-			(_, class) => format!("one of [{}]", String::from_utf8_lossy(class)),
+		let expected: std::borrow::Cow<'static, str> = match (bracketed, allowed.as_slice()) {
+			(false, [b'$']) => "scalar".into(),
+			(false, [b'@']) => "array".into(),
+			(false, [b'%']) => "hash".into(),
+			(false, [b'&']) => "subroutine".into(),
+			(false, [b'*']) => "symbol".into(),
+			(_, class) => format!("one of [{}]", String::from_utf8_lossy(class)).into(),
 		};
 		problems.push((index, expected, actual));
 	}

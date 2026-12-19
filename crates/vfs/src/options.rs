@@ -1,7 +1,10 @@
 //! Option structs for opening, directory creation, canonicalization, and
 //! temporary files.
 
-use std::ffi::OsString;
+use std::{
+	borrow::Cow,
+	ffi::{OsStr, OsString},
+};
 
 /// std-style open options; see [`crate::Fs::open_with`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -212,35 +215,35 @@ impl Default for CanonicalizeOptions {
 
 /// Temporary file/directory naming; see [`crate::Fs::create_temp`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TempOptions {
-	prefix:     OsString,
-	suffix:     OsString,
+pub struct TempOptions<'a> {
+	prefix:     Cow<'a, OsStr>,
+	suffix:     Cow<'a, OsStr>,
 	random_len: usize,
 	mode:       Option<u32>,
 }
 
-impl Default for TempOptions {
+impl Default for TempOptions<'_> {
 	fn default() -> Self {
 		Self {
-			prefix:     ".tmp".into(),
-			suffix:     OsString::new(),
+			prefix:     Cow::Borrowed(OsStr::new(".tmp")),
+			suffix:     Cow::Borrowed(OsStr::new("")),
 			random_len: 6,
 			mode:       None,
 		}
 	}
 }
 
-impl TempOptions {
+impl<'a> TempOptions<'a> {
 	pub fn new() -> Self {
 		Self::default()
 	}
 
-	pub fn prefix(mut self, prefix: impl Into<OsString>) -> Self {
+	pub fn prefix(mut self, prefix: impl Into<Cow<'a, OsStr>>) -> Self {
 		self.prefix = prefix.into();
 		self
 	}
 
-	pub fn suffix(mut self, suffix: impl Into<OsString>) -> Self {
+	pub fn suffix(mut self, suffix: impl Into<Cow<'a, OsStr>>) -> Self {
 		self.suffix = suffix.into();
 		self
 	}
@@ -268,7 +271,8 @@ impl TempOptions {
 	}
 
 	pub(crate) fn name(&self, random: &str) -> OsString {
-		let mut name = self.prefix.clone();
+		let mut name = OsString::with_capacity(self.prefix.len() + random.len() + self.suffix.len());
+		name.push(&self.prefix);
 		name.push(random);
 		name.push(&self.suffix);
 		name

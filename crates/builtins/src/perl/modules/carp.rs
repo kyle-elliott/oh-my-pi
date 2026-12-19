@@ -45,8 +45,8 @@ fn carp(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { carp_warn(i, &a
 fn cluck(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { carp_warn(i, &a, true) }
 fn carp_warn(i: &mut Interp<'_>, a: &[Sv], long: bool) -> PResult<Ret> {
 	let value = message(i, a, long)?;
-	let message = i.stringify(&value)?.to_string_lossy().into_owned();
-	i.warn(message);
+	let message = i.stringify(&value)?;
+	i.warn(message.to_string_lossy());
 	Ok(Ret::empty())
 }
 fn longmess(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { Ok(Ret::One(message(i, &a, true)?)) }
@@ -101,10 +101,10 @@ fn message(i: &mut Interp<'_>, args: &[Sv], long: bool) -> PResult<Value> {
 	let max_nums = number(i, "MaxArgNums");
 	let max_eval = number(i, "MaxEvalLen");
 	for frame in frames.iter().skip(start) {
-		let call = if is_eval(frame) {
+		let call: std::borrow::Cow<str> = if is_eval(frame) {
 			if let Some(code) = &frame.eval_text {
-				format!("{} {}", if frame.is_require { "require" } else { "eval" }, quote(code, max_eval))
-			} else { "eval {...}".to_owned() }
+				format!("{} {}", if frame.is_require { "require" } else { "eval" }, quote(code, max_eval)).into()
+			} else { "eval {...}".into() }
 		} else {
 			let name = frame.sub.as_deref().unwrap_or("__ANON__");
 			let mut args = String::new();
@@ -115,7 +115,7 @@ fn message(i: &mut Interp<'_>, args: &[Sv], long: bool) -> PResult<Value> {
 					args.push_str(&format_arg(i, value, max_len)?);
 				}
 			}
-			format!("{name}({args})")
+			format!("{name}({args})").into()
 		};
 		msg.push_bytes(format!("\t{call} called at {} line {}\n", frame.file, frame.line).as_bytes());
 	}
@@ -148,14 +148,14 @@ fn format_arg(i: &mut Interp<'_>, value: &Value, limit: usize) -> PResult<String
 		Value::Ref(r) => {
 			if let Some(pkg) = r.blessed() && i.find_method(&pkg, "CARP_TRACE").is_some() {
 				let rep = i.call_method(value.clone(), "CARP_TRACE", vec![], Cx::Scalar)?.scalar();
-				return Ok(i.stringify(&rep)?.to_string_lossy().into_owned());
+				return Ok(i.stringify(&rep)?.into_string_lossy());
 			}
 			let formatter = i.sv("Carp::RefArgFormatter").get();
 			if let Value::Ref(Ref::Code(f)) = formatter {
 				let rep = i.call_sub(&f, vec![new_sv(value.clone())], Cx::Scalar)?.scalar();
-				return Ok(i.stringify(&rep)?.to_string_lossy().into_owned());
+				return Ok(i.stringify(&rep)?.into_string_lossy());
 			}
-			Ok(value.to_pstr().to_string_lossy().into_owned())
+			Ok(value.to_pstr().into_string_lossy())
 		}
 		v => Ok(v.to_pstr().to_string_lossy().into_owned()),
 	}

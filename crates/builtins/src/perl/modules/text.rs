@@ -158,12 +158,17 @@ fn expand(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> { tabs
 fn unexpand(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> { tabs_call(interp, args, cx, true) }
 
 fn anchored(interp: &mut Interp<'_>, delimiter: Value) -> PResult<Regex> {
-	let (pattern, flags) = match delimiter {
-		Value::Ref(Ref::Regexp(r)) => (r.regex.source().clone(), r.regex.flags()),
-		other => (interp.stringify(&other)?, RxFlags::default()),
-	};
 	let mut source = PStr::from_bytes(br"\G(?:");
-	source.push(&pattern);
+	let flags = match delimiter {
+		Value::Ref(Ref::Regexp(r)) => {
+			source.push(r.regex.source());
+			r.regex.flags()
+		}
+		other => {
+			source.push(&interp.stringify(&other)?);
+			RxFlags::default()
+		}
+	};
 	source.push_bytes(b")");
 	Regex::new(&source, flags).map_err(|e| interp.die_msg(e))
 }
@@ -182,8 +187,11 @@ struct Layout {
 	break_re: Option<Regex>,
 	separator: PStr,
 	separator2: Option<PStr>,
-	huge: String,
+	huge: Huge,
 }
+
+/// What `wrap` does with a word longer than a line (`$Text::Wrap::huge`).
+enum Huge { Wrap, Overflow, Die, Other }
 
 impl Layout {
 	fn new(interp: &mut Interp<'_>, args: &[Sv]) -> PResult<Self> {
@@ -196,7 +204,12 @@ impl Layout {
 		let compress = variable(interp, "Text::Wrap::unexpand")?.truthy();
 		let separator = variable(interp, "Text::Wrap::separator")?.to_pstr();
 		let separator2 = match variable(interp, "Text::Wrap::separator2")? { Value::Undef => None, v => Some(v.to_pstr()) };
-		let huge = variable(interp, "Text::Wrap::huge")?.to_pstr().to_string_lossy().into_owned();
+		let huge = match variable(interp, "Text::Wrap::huge")?.to_pstr().bytes.as_slice() {
+			b"wrap" => Huge::Wrap,
+			b"overflow" => Huge::Overflow,
+			b"die" => Huge::Die,
+			_ => Huge::Other,
+		};
 		let delim = variable(interp, "Text::Wrap::break")?;
 		let break_re = if delim.to_pstr().bytes == br"(?=\s)\X" { None } else { Some(anchored(interp, delim)?) };
 		Ok(Self { first, next, columns, tabstop, compress, break_re, separator, separator2, huge })
@@ -259,17 +272,17 @@ impl Layout {
 			let (end, after) = if let Some(boundary) = boundary { boundary }
 			else if width == 0 { (at, at) }
 			else {
-				match self.huge.as_str() {
-					"wrap" => (edge, if edge == at { unit_end(&input, edge) } else if input.bytes.get(edge) == Some(&b'\n') { edge + 1 } else { edge }),
-					"overflow" => loop {
+				match self.huge {
+					Huge::Wrap => (edge, if edge == at { unit_end(&input, edge) } else if input.bytes.get(edge) == Some(&b'\n') { edge + 1 } else { edge }),
+					Huge::Overflow => loop {
 						if edge == len { break (edge, edge); }
 						if let Some(end) = self.break_at(interp, &input, edge)? {
 							if end > at { break (edge, end); }
 						}
 						edge = unit_end(&input, edge);
 					},
-					"die" => return Err(interp.die_msg(format!("couldn't wrap '{}'", input.to_string_lossy()))),
-					_ => return Err(interp.die_msg("This shouldn't happen")),
+					Huge::Die => return Err(interp.die_msg(format!("couldn't wrap '{}'", input.to_string_lossy()))),
+					Huge::Other => return Err(interp.die_msg("This shouldn't happen")),
 				}
 			};
 			let chunk = &input.bytes[at..end];
@@ -622,10 +635,11 @@ fn sgr(interp: &mut Interp<'_>, args: &[Sv]) -> PResult<Option<PStr>> {
 		let pstr = interp.stringify(&value)?;
 		for name in pstr.to_string_lossy().split_whitespace() {
 			if let Some(attr) = ansi_attr(name) { sgr_component(&mut out, attr); continue; }
-			let name = name.to_ascii_lowercase();
-			if let Some(alias) = aliases.entries().get(&HKey::new(&PStr::from_str(&name))) {
+			let mut key = PStr::from_str(name);
+			key.bytes.make_ascii_lowercase();
+			if let Some(alias) = aliases.entries().get(&key) {
 				for attr in alias.get().to_pstr().to_string_lossy().split_whitespace().filter_map(ansi_attr) { sgr_component(&mut out, attr); }
-			} else { return Err(interp.die_msg(format!("Invalid attribute name {name}"))); }
+			} else { return Err(interp.die_msg(format!("Invalid attribute name {}", key.to_string_lossy()))); }
 		}
 	}
 	Ok(if out.is_empty() { None } else { out.push('m'); Some(PStr::new(out.into_bytes(), false)) })
@@ -710,7 +724,9 @@ fn uncolor(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 				},
 				30..=37 | 40..=47 | 90..=97 | 100..=107 => {
 					let (prefix, off) = match n { 30..=37 => ("", 30), 40..=47 => ("on_", 40), 90..=97 => ("bright_", 90), _ => ("on_bright_", 100) };
-					format!("{prefix}{}", ANSI_HUES[(n - off) as usize].to_ascii_lowercase())
+					let mut name = format!("{prefix}{}", ANSI_HUES[(n - off) as usize]);
+					name.make_ascii_lowercase();
+					name
 				},
 				_ => ANSI_BASIC.iter().find(|(_, code)| u16::from(*code) == n).map(|(name, _)| name.to_ascii_lowercase())
 					.ok_or_else(|| interp.die_msg(format!("No name for escape sequence {n}")))?,
@@ -766,8 +782,9 @@ fn coloralias(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let name = text(&args, 0);
 	let aliases = interp.hv(ANSI_ALIASES);
 	if args.len() < 2 {
-		let key = HKey::new(&PStr::from_str(&name.to_ascii_lowercase()));
-		return Ok(Ret::One(aliases.entries().get(&key).map_or(Value::Undef, |v| v.get())));
+		let mut probe = PStr::from_str(&name);
+		probe.bytes.make_ascii_lowercase();
+		return Ok(Ret::One(aliases.entries().get(&probe).map_or(Value::Undef, |v| v.get())));
 	}
 	set_alias(&aliases, &name, &text(&args, 1)).map(Ret::One).map_err(|e| interp.die_msg(e))
 }
@@ -791,8 +808,9 @@ fn set_alias(aliases: &Hv, name: &str, spec: &str) -> Result<Value, String> {
 		}
 	}
 	let result = Value::Str(expansion);
-	let key = HKey::new(&PStr::from_str(&name.to_ascii_lowercase()));
-	aliases.entries_mut().insert(key, new_sv(result.clone()));
+	let mut key = PStr::from_str(name);
+	key.bytes.make_ascii_lowercase();
+	aliases.entries_mut().insert(HKey::from_pstr(key), new_sv(result.clone()));
 	Ok(result)
 }
 

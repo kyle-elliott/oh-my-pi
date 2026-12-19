@@ -158,8 +158,8 @@ fn countit(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	one(bench(Rc::from(PKG), measure(interp, &cv, t)?))
 }
 
-fn fmt(interp: &mut Interp<'_>, n: f64, template: &PStr) -> String {
-	sprintf(template, &[Value::Num(n)], &mut interp.conv()).map_or_else(|_| format_float(n).to_string_lossy().into_owned(), |s| s.to_string_lossy().into_owned())
+fn fmt(interp: &mut Interp<'_>, n: f64, template: &PStr) -> PStr {
+	sprintf(template, &[Value::Num(n)], &mut interp.conv()).unwrap_or_else(|_| format_float(n))
 }
 fn show(interp: &mut Interp<'_>, t: [f64; 6], style: &str, format: &str) -> String {
 	if style == "none" { return String::new(); }
@@ -168,15 +168,19 @@ fn show(interp: &mut Interp<'_>, t: [f64; 6], style: &str, format: &str) -> Stri
 	let [wall, u, s, cu, cs, iters] = t;
 	let cpu = if style == "noc" { u + s } else if style == "nop" { cu + cs } else { u + s + cu + cs };
 	let style = if style.is_empty() || style == "auto" { if cu != 0.0 || cs != 0.0 { "all" } else { "noc" } } else { style };
-	let wall = format_float(wall).to_string_lossy().into_owned();
+	let wall = format_float(wall);
+	let wall = wall.to_string_lossy();
 	let mut out = match style {
-		"all" => format!("{wall:>2} wallclock secs ({} usr {} sys + {} cusr {} csys = {} CPU)", fmt(interp, u, &fmt_code), fmt(interp, s, &fmt_code),
-			fmt(interp, cu, &fmt_code), fmt(interp, cs, &fmt_code), fmt(interp, cpu, &fmt_code)),
-		"noc" => format!("{wall:>2} wallclock secs ({} usr + {} sys = {} CPU)", fmt(interp, u, &fmt_code), fmt(interp, s, &fmt_code), fmt(interp, cpu, &fmt_code)),
-		"nop" => format!("{wall:>2} wallclock secs ({} cusr + {} csys = {} CPU)", fmt(interp, cu, &fmt_code), fmt(interp, cs, &fmt_code), fmt(interp, cpu, &fmt_code)),
+		"all" => format!("{wall:>2} wallclock secs ({} usr {} sys + {} cusr {} csys = {} CPU)", fmt(interp, u, &fmt_code).to_string_lossy(),
+			fmt(interp, s, &fmt_code).to_string_lossy(), fmt(interp, cu, &fmt_code).to_string_lossy(), fmt(interp, cs, &fmt_code).to_string_lossy(),
+			fmt(interp, cpu, &fmt_code).to_string_lossy()),
+		"noc" => format!("{wall:>2} wallclock secs ({} usr + {} sys = {} CPU)", fmt(interp, u, &fmt_code).to_string_lossy(),
+			fmt(interp, s, &fmt_code).to_string_lossy(), fmt(interp, cpu, &fmt_code).to_string_lossy()),
+		"nop" => format!("{wall:>2} wallclock secs ({} cusr + {} csys = {} CPU)", fmt(interp, cu, &fmt_code).to_string_lossy(),
+			fmt(interp, cs, &fmt_code).to_string_lossy(), fmt(interp, cpu, &fmt_code).to_string_lossy()),
 		_ => format!("{wall} {u} {s} {cu} {cs} {iters} {style}"),
 	};
-	if cpu > 0.0 && iters > 0.0 { let _ = write!(out, " @ {}/s (n={iters})", fmt(interp, iters / cpu, &fmt_code)); }
+	if cpu > 0.0 && iters > 0.0 { let _ = write!(out, " @ {}/s (n={iters})", fmt(interp, iters / cpu, &fmt_code).to_string_lossy()); }
 	out
 }
 fn timestr(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { one(Value::str(&show(interp, record(&arg(&a, 0)), &text(&a, 1), &text(&a, 2)))) }

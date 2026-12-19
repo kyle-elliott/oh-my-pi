@@ -2004,7 +2004,10 @@ impl<'a> Scanner<'a> {
 
 	fn group_name(&self, start: usize, end: usize) -> Result<String, String> {
 		let raw = self.bytes.get(start..end).unwrap_or_default();
-		let s = PStr::new(raw.to_vec(), self.source.utf8).to_string_lossy().into_owned();
+		let s = match std::str::from_utf8(raw) {
+			Ok(s) if self.source.utf8 || raw.is_ascii() => s.to_owned(),
+			_ => PStr::new(raw.to_vec(), self.source.utf8).to_string_lossy().into_owned(),
+		};
 		let mut chars = s.chars();
 		if !chars.next().is_some_and(|c| c == '_' || c.is_alphabetic()) || chars.any(|c| c.is_whitespace() || c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_') {
 			return Err(self.err("Group name must start with a non-digit word character", start));
@@ -2014,11 +2017,11 @@ impl<'a> Scanner<'a> {
 
 	/// perl's "Sequence OPENER... not terminated" for a name opened at `at..start`.
 	fn not_terminated(&self, at: usize, start: usize) -> String {
-		let opener = String::from_utf8_lossy(self.bytes.get(at..start).unwrap_or_default()).into_owned();
-		let opener = match opener.as_str() {
-			"(?P=" => "?P=".to_owned(),
-			"(?P>" if start < self.bytes.len() => "(?&".to_owned(),
-			_ => opener,
+		let opener = String::from_utf8_lossy(self.bytes.get(at..start).unwrap_or_default());
+		let opener = match opener.as_ref() {
+			"(?P=" => "?P=",
+			"(?P>" if start < self.bytes.len() => "(?&",
+			other => other,
 		};
 		self.err(&format!("Sequence {opener}... not terminated"), self.bytes.len())
 	}
@@ -2788,7 +2791,8 @@ impl<'a> Scanner<'a> {
 				continue;
 			}
 			let end = if left { right_end } else { dash_end };
-			let text = PStr::new(self.bytes.get(start..end).unwrap_or_default().to_vec(), self.source.utf8).to_string_lossy().into_owned();
+			let text = PStr::new(self.bytes.get(start..end).unwrap_or_default().to_vec(), self.source.utf8);
+			let text = text.to_string_lossy();
 			let message = format!("False [] range \"{text}\"");
 			if self.in_set { return Err(self.err(&message, end)); }
 			self.warn("regexp", &message, end);
@@ -2979,7 +2983,7 @@ impl<'a> Scanner<'a> {
 	/// its deprecation and wildcard warnings (`perldiag`).
 	fn check_property(&mut self, raw: &[u8]) -> Result<(), String> {
 		let text = Self::property_key(raw);
-		let shown = String::from_utf8_lossy(text).into_owned();
+		let shown = String::from_utf8_lossy(text);
 		match ucd::lookup(text, self.flags.i) {
 			Lookup::Found(found) => {
 				if let Some(reason) = found.deprecated {

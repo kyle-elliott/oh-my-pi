@@ -142,12 +142,12 @@ fn warn_undef(interp: &mut Interp<'_>, expr: Option<&Expr>, op: &str, default_to
 	if !interp.warn_on("uninitialized") {
 		return;
 	}
-	let var = match expr.map(|e| &group_inner(e).kind) {
-		Some(ExprKind::Variable(Sigil::Scalar, name)) => format!(" ${name}"),
-		None if default_topic => " $_".to_owned(),
-		_ => String::new(),
+	let message = match expr.map(|e| &group_inner(e).kind) {
+		Some(ExprKind::Variable(Sigil::Scalar, name)) => format!("Use of uninitialized value ${name} in {op}"),
+		None if default_topic => format!("Use of uninitialized value $_ in {op}"),
+		_ => format!("Use of uninitialized value in {op}"),
 	};
-	interp.warn_category("uninitialized", format!("Use of uninitialized value{var} in {op}"));
+	interp.warn_category("uninitialized", message);
 }
 
 fn stringify(interp: &mut Interp<'_>, value: Value, expr: Option<&Expr>, op: &str, topic: bool) -> PResult<PStr> {

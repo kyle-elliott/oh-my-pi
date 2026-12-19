@@ -607,20 +607,27 @@ impl<'s, 'h> Parser<'s, 'h> {
 			.or_else(|| self.hooks.imported_sub_prototype(&self.pkg, name))
 	}
 
-	fn prototype(&self, name: &str) -> Option<Option<PStr>> {
-		if let Some(proto) = self.lexical_prototype(name) { return Some(proto.clone()); }
+	/// The prototype of the sub `name` names, if it is known; borrowed when this parser declared it.
+	fn prototype_ref(&self, name: &str) -> Option<std::borrow::Cow<'_, Option<PStr>>> {
+		if let Some(proto) = self.lexical_prototype(name) { return Some(std::borrow::Cow::Borrowed(proto)); }
 		let explicit = name.rsplit_once("::");
 		let (pkg, short) = explicit.unwrap_or((&self.pkg, name));
 		let pkg = if pkg.is_empty() { "main" } else { pkg };
 		if let Some(sub) = self.symbols.package.get(pkg).and_then(|symbols| symbols.get(short)) {
-			return Some(sub.prototype.clone());
+			return Some(std::borrow::Cow::Borrowed(&sub.prototype));
 		}
-		if explicit.is_some() {
+		let found = if explicit.is_some() {
 			self.hooks.sub_prototype(name)
 		} else {
 			self.hooks.sub_prototype(&format!("{pkg}::{short}"))
-		}
+		};
+		found.map(std::borrow::Cow::Owned)
 	}
+
+	fn prototype(&self, name: &str) -> Option<Option<PStr>> { self.prototype_ref(name).map(std::borrow::Cow::into_owned) }
+
+	/// Whether `name` names a sub with a known prototype (or none), without copying it.
+	fn has_prototype(&self, name: &str) -> bool { self.prototype_ref(name).is_some() }
 
 	fn ident(&mut self) -> ResultOf<Rc<str>> {
 		let token = self.peek();
@@ -838,12 +845,12 @@ impl<'s, 'h> Parser<'s, 'h> {
 		let start = if first_on_line { token.start } else { previous.as_ref().map_or(token.start, |prev| prev.start) };
 		let src = self.lex.source;
 		let near = self.pstr(&src[start.max(end.saturating_sub(80))..end]);
-		let hint = if first_on_line {
-			"Missing semicolon on previous line?".to_owned()
+		let hint: std::borrow::Cow<str> = if first_on_line {
+			"Missing semicolon on previous line?".into()
 		} else if let Some(prev) = &previous && prev.kind == Kind::Word && src.get(prev.end).is_some_and(u8::is_ascii_whitespace) {
-			format!("Do you need to predeclare {}?", self.pstr(self.lex.text(prev)).to_string_lossy())
+			format!("Do you need to predeclare {}?", self.pstr(self.lex.text(prev)).to_string_lossy()).into()
 		} else {
-			format!("Missing operator before {}?", self.pstr(text).to_string_lossy())
+			format!("Missing operator before {}?", self.pstr(text).to_string_lossy()).into()
 		};
 		let message = format!(
 			"{what} found where operator expected at {} line {}, near \"{}\"\n\t({hint})\n",
@@ -1098,10 +1105,10 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if self.at(b"(") && !self.features.signatures {
 			let location = self.peek().location;
 			let proto = self.raw_parens()?;
-			let shown = match &name {
-				Some(name) if name.contains("::") => name.to_string(),
-				Some(name) => format!("{}::{name}", self.pkg),
-				None => "?".to_owned(),
+			let shown: std::borrow::Cow<str> = match &name {
+				Some(name) if name.contains("::") => std::borrow::Cow::Borrowed(&**name),
+				Some(name) => format!("{}::{name}", self.pkg).into(),
+				None => "?".into(),
 			};
 			for message in prototype_problems(&proto, &shown) {
 				let text = format!("{message} at {} line {}.\n", location.file, location.line);
@@ -1393,13 +1400,19 @@ fn prototype_problems(proto: &PStr, name: &str) -> Vec<String> {
 		}
 		after_slash = b == b'\\';
 	}
+	if !(after_greedy || in_brackets || bad || bad_after_underscore) { return Vec::new(); }
 	// pv_pretty / sv_uni_display: backslashes doubled in byte strings, other bytes escaped.
-	let shown: String = if proto.utf8 { proto.to_string_lossy().into_owned() } else {
-		proto.bytes.iter().map(|&b| match b {
-			b'\\' => "\\\\".to_owned(),
-			b' '..=b'~' => char::from(b).to_string(),
-			_ => format!("\\x{{{b:x}}}"),
-		}).collect()
+	let shown: std::borrow::Cow<str> = if proto.utf8 { proto.to_string_lossy() } else {
+		use std::fmt::Write as _;
+		let mut shown = String::with_capacity(proto.bytes.len());
+		for &b in &proto.bytes {
+			match b {
+				b'\\' => shown.push_str("\\\\"),
+				b' '..=b'~' => shown.push(char::from(b)),
+				_ => { let _ = write!(shown, "\\x{{{b:x}}}"); }
+			}
+		}
+		shown.into()
 	};
 	let mut problems = Vec::new();
 	if after_greedy { problems.push(format!("Prototype after '{greedy}' for {name} : {shown}")); }

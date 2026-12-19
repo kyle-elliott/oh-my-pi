@@ -774,12 +774,25 @@ impl Interp<'_> {
 					ExprKind::Bareword(class) => Value::str(class.strip_suffix("::").unwrap_or(class)),
 					_ => self.eval_scalar_async(object).await?,
 				};
-				let class = match &invocant {
-					Value::Ref(r) => r.blessed().ok_or_else(|| self.die_msg(format!("Can't call method \"{method}\" on unblessed reference")))?,
-					v => Rc::from(v.to_pstr().to_string_lossy().as_ref()),
-				};
-				let Some(cv) = self.find_method(&class, method) else {
-					return Err(self.die_msg(format!("Can't locate object method \"{method}\" via package \"{class}\"")));
+				let cv = {
+					let blessed;
+					let pstr;
+					let lossy;
+					let class: &str = match &invocant {
+						Value::Ref(r) => {
+							blessed = r.blessed().ok_or_else(|| self.die_msg(format!("Can't call method \"{method}\" on unblessed reference")))?;
+							&blessed
+						}
+						v => {
+							pstr = v.to_pstr();
+							lossy = pstr.to_string_lossy();
+							&lossy
+						}
+					};
+					let Some(cv) = self.find_method(class, method) else {
+						return Err(self.die_msg(format!("Can't locate object method \"{method}\" via package \"{class}\"")));
+					};
+					cv
 				};
 				let mut args = self.call_args(call, false, None).await?.into_vec();
 				args.insert(0, new_sv(invocant));
@@ -959,9 +972,18 @@ impl Interp<'_> {
 				let v = if let Some(e) = expr {
 					if let ExprKind::Bareword(name) = &ungroup(e).kind { Value::str(name) } else { self.eval_scalar_async(e).await? }
 				} else { let topic = self.topic(); self.read_sv(&topic)? };
-				let core_name = match &v { Value::Ref(_) => None, v => v.to_pstr().to_string_lossy().strip_prefix("CORE::").map(str::to_owned) };
+				let pstr;
+				let lossy;
+				let core_name = match &v {
+					Value::Ref(_) => None,
+					v => {
+						pstr = v.to_pstr();
+						lossy = pstr.to_string_lossy();
+						lossy.strip_prefix("CORE::")
+					}
+				};
 				if let Some(keyword) = core_name {
-					match core_prototype(&keyword) {
+					match core_prototype(keyword) {
 						Some(proto) => proto.map_or(Value::Undef, Value::str),
 						None => return Err(self.die_msg(format!("Can't find an opnumber for \"{keyword}\""))),
 					}
@@ -1326,18 +1348,22 @@ impl parser::ParseHooks for Interp<'_> {
 		if let Some(old) = existing {
 			let location = sub.body.as_ref().map_or_else(|| self.loc.clone(), |b| b.location.clone());
 			let at = |msg: String| format!("{msg} at {} line {}.\n", location.file, location.line);
-			let old_proto = old.prototype.borrow().clone();
-			// newATTRSUB: a stub declared without a prototype is assumed AUTOLOADed and not checked.
-			let checked = old_proto.is_some() || !matches!(*old.body.borrow(), CodeImpl::Undefined);
-			if checked && old_proto != sub.prototype {
-				let shown = if sub.body.is_some() { name.clone() } else { written.clone() };
-				let show = |p: &PStr| format!("({})", p.to_string_lossy());
-				let msg = match (&old_proto, &sub.prototype) {
-					(None, Some(new)) => format!("Prototype mismatch: sub {shown}: none vs {}", show(new)),
-					(Some(old), None) => format!("Prototype mismatch: sub {shown} {} vs none", show(old)),
-					(Some(old), Some(new)) => format!("Prototype mismatch: sub {shown} {} vs {}", show(old), show(new)),
-					(None, None) => String::new(),
-				};
+			let mismatch = {
+				let old_proto = old.prototype.borrow();
+				// newATTRSUB: a stub declared without a prototype is assumed AUTOLOADed and not checked.
+				let checked = old_proto.is_some() || !matches!(*old.body.borrow(), CodeImpl::Undefined);
+				(checked && *old_proto != sub.prototype).then(|| {
+					let shown = if sub.body.is_some() { &name } else { &written };
+					let show = |p: &PStr| format!("({})", p.to_string_lossy());
+					match (&*old_proto, &sub.prototype) {
+						(None, Some(new)) => format!("Prototype mismatch: sub {shown}: none vs {}", show(new)),
+						(Some(old), None) => format!("Prototype mismatch: sub {shown} {} vs none", show(old)),
+						(Some(old), Some(new)) => format!("Prototype mismatch: sub {shown} {} vs {}", show(old), show(new)),
+						(None, None) => String::new(),
+					}
+				})
+			};
+			if let Some(msg) = mismatch {
 				parser::ParseHooks::compile_warning(self, "prototype", true, at(msg))?;
 			}
 			if sub.body.is_some() && !matches!(*old.body.borrow(), CodeImpl::Undefined) {

@@ -205,7 +205,7 @@ impl Interp<'_> {
 		let mut value = self.read_sv(&invocant)?;
 		// pp_method: a string naming no package but a glob with an IO slot is that filehandle (`STDOUT->autoflush`).
 		if let Value::Str(name) = &value && !name.is_empty() {
-			let name = name.to_string_lossy().into_owned();
+			let name = name.to_string_lossy();
 			if !self.has_package(name.strip_prefix("::").unwrap_or(&name))
 				&& let Some(gv) = self.find_glob(&name) && gv.io.borrow().is_some() {
 				value = Value::Ref(Ref::Glob(gv));
@@ -213,18 +213,17 @@ impl Interp<'_> {
 			}
 		}
 		let class = match &value {
-			Value::Glob(_) => Ok(Rc::from("IO::File")),
-			Value::Ref(r @ (Ref::Io(_) | Ref::Glob(_))) => Ok(r.blessed().unwrap_or_else(|| Rc::from("IO::File"))),
-			Value::Ref(r) => r.blessed().ok_or_else(|| format!("Can't call method \"{method}\" on unblessed reference")),
+			Value::Glob(_) => Ok(self.normalize_class("IO::File")),
+			Value::Ref(r @ (Ref::Io(_) | Ref::Glob(_))) => Ok(r.blessed().map_or_else(|| self.normalize_class("IO::File"), |c| self.normalize_class(&c))),
+			Value::Ref(r) => r.blessed().map(|c| self.normalize_class(&c)).ok_or_else(|| format!("Can't call method \"{method}\" on unblessed reference")),
 			Value::Undef => Err(format!("Can't call method \"{method}\" on an undefined value")),
 			v => {
 				let name = v.to_pstr();
 				if name.is_empty() { Err(format!("Can't call method \"{method}\" without a package or object reference")) }
-				else { Ok(Rc::from(name.to_string_lossy().as_ref())) }
+				else { Ok(self.normalize_class(&name.to_string_lossy())) }
 			}
 		};
 		let class = class.map_err(|msg| self.die_msg(msg))?;
-		let class = self.normalize_class(&class);
 		if matches!(method, "next::method" | "next::can" | "maybe::next::method") {
 			return self.next_method(invocant, &class, method, args, cx);
 		}
@@ -238,8 +237,12 @@ impl Interp<'_> {
 		if matches!(name, "import" | "unimport") { return Ok(Ret::no_value(cx)); }
 		if name != "AUTOLOAD"
 			&& let Some(cv) = self.method_lookup(&start, "AUTOLOAD", super_).map_err(|err| self.die_msg(err))? {
-			let package = cv.name.borrow().as_deref().and_then(|n| n.rsplit_once("::")).map_or_else(|| cv.pkg.clone(), |(pkg, _)| Rc::from(pkg));
-			self.sv(&format!("{package}::AUTOLOAD")).replace(Value::str(&format!("{start}::{name}")));
+			let var = {
+				let sub_name = cv.name.borrow();
+				let package = sub_name.as_deref().and_then(|n| n.rsplit_once("::")).map_or(&*cv.pkg, |(pkg, _)| pkg);
+				format!("{package}::AUTOLOAD")
+			};
+			self.sv(&var).replace(Value::str(&format!("{start}::{name}")));
 			args.insert(0, invocant);
 			return self.call_sub(&cv, args, cx);
 		}
@@ -372,27 +375,30 @@ fn universal_can(i: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let inv = unary_arg(&args, 0);
 	let method = unary_arg(&args, 1).to_pstr();
 	// Handles (globs with an IO slot, or a bareword naming one but no package) dispatch in IO::File.
-	let io_class = || Some(Rc::<str>::from("IO::File"));
-	let class = match &inv {
-		Value::Glob(g) | Value::Ref(Ref::Glob(g)) if g.io.borrow().is_some() => inv_blessed(&inv).or_else(io_class),
-		Value::Ref(Ref::Io(_)) => inv_blessed(&inv).or_else(io_class),
-		Value::Ref(r) => r.blessed(),
+	let blessed;
+	let pstr;
+	let lossy;
+	let class: Option<&str> = match &inv {
+		Value::Glob(g) | Value::Ref(Ref::Glob(g)) if g.io.borrow().is_some() => { blessed = inv_blessed(&inv); Some(blessed.as_deref().unwrap_or("IO::File")) }
+		Value::Ref(Ref::Io(_)) => { blessed = inv_blessed(&inv); Some(blessed.as_deref().unwrap_or("IO::File")) }
+		Value::Ref(r) => { blessed = r.blessed(); blessed.as_deref() }
 		Value::Undef => None,
 		v => {
-			let name = v.to_pstr().to_string_lossy().into_owned();
-			if !i.has_package(&name) && i.find_glob(&name).is_some_and(|g| g.io.borrow().is_some()) { io_class() }
-			else { Some(Rc::from(name.as_str())) }
+			pstr = v.to_pstr();
+			lossy = pstr.to_string_lossy();
+			if !i.has_package(&lossy) && i.find_glob(&lossy).is_some_and(|g| g.io.borrow().is_some()) { Some("IO::File") }
+			else { Some(&*lossy) }
 		}
 	};
-	if class.as_deref() == Some("IO::File") { i.require_module("IO::File")?; }
+	if class == Some("IO::File") { i.require_module("IO::File")?; }
 	// gv_fetchmeth: a forward declaration (`sub foo;`) is found too, so can() reports AUTOLOADed methods.
 	// A name without a stash still inherits from UNIVERSAL (universal.c XS_UNIVERSAL_can).
-	let class = class.filter(|c| !c.is_empty()).map(|c| i.normalize_class(&c))
-		.map(|c| if i.stashes.contains_key(&c) { c } else { Rc::from("UNIVERSAL") });
+	let class = class.filter(|c| !c.is_empty()).map(|c| i.normalize_class(c));
 	let cv = match class {
 		Some(c) => {
+			let c: &str = if i.stashes.contains_key(&c) { &c } else { "UNIVERSAL" };
 			let method = method.to_string_lossy();
-			let (start, name, super_) = i.method_parts(&c, &method);
+			let (start, name, super_) = i.method_parts(c, &method);
 			i.method_search(&start, name, super_, |_| true).map_err(|msg| i.die_msg(msg))?
 		}
 		None => None,
@@ -423,9 +429,19 @@ pub(super) fn version_parts(value: &Value) -> Option<(PStr, Vec<u64>)> {
 
 fn universal_version(i: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let inv = unary_arg(&args, 0);
-	let class = match inv {
-		Value::Ref(r) => r.blessed().ok_or_else(|| i.die_msg("Cannot determine local package"))?,
-		v => Rc::from(v.to_pstr().to_string_lossy().as_ref()),
+	let blessed;
+	let pstr;
+	let lossy;
+	let class: &str = match inv {
+		Value::Ref(r) => {
+			blessed = r.blessed().ok_or_else(|| i.die_msg("Cannot determine local package"))?;
+			&blessed
+		}
+		v => {
+			pstr = v.to_pstr();
+			lossy = pstr.to_string_lossy();
+			&lossy
+		}
 	};
 	let version = i.special_value(&format!("{class}::VERSION"));
 	if let Some(required) = args.get(1) {

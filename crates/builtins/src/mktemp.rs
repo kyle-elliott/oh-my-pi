@@ -473,7 +473,7 @@ fn make_temp(
 	suffix: &str,
 	make_dir: bool,
 ) -> Result<PathBuf, MkTempError> {
-	let options = TempOptions::new().prefix(prefix).random_len(rand).suffix(suffix);
+	let options = TempOptions::new().prefix(OsStr::new(prefix)).random_len(rand).suffix(OsStr::new(suffix));
 	let created = if make_dir {
 		fs.create_temp_dir(dir, &options)
 	} else {

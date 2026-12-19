@@ -144,7 +144,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 		if let Some(len) = src[open + 1..].iter().position(|&b| b == b'}') {
 			let raw = src[open + 1..open + 1 + len].trim_ascii();
 			if self.lex.utf8 && std::str::from_utf8(raw).is_err() { return Err("Malformed UTF-8 character (fatal)".into()); }
-			let name = self.pstr(raw).to_string_lossy().into_owned();
+			let pstr = self.pstr(raw);
+			let name = pstr.to_string_lossy();
 			if !raw.starts_with(b"U+") && let Some(custom) = self.hooks.custom_charname(&name) {
 				let text = custom?;
 				let cps = if text.utf8 { text.to_string_lossy().chars().map(u32::from).collect() } else { text.bytes.iter().map(|&b| u32::from(b)).collect() };
@@ -393,7 +394,8 @@ impl<'s, 'h> Parser<'s, 'h> {
 					lit.bytes.extend(std::iter::repeat_n(b'\\', pairs));
 				} else if mode == Mode::Replacement && matches!(escaped, b'1'..=b'9') && !bytes.get(at).is_some_and(u8::is_ascii_digit) {
 					flush(&mut parts, &mut lit);
-					let expr = Expr { location: location.clone(), cache: NodeCache::default(), kind: ExprKind::Variable(Sigil::Scalar, char::from(escaped).to_string().into()) };
+					let name = Rc::<str>::from(&*char::from(escaped).encode_utf8(&mut [0; 4]));
+					let expr = Expr { location: location.clone(), cache: NodeCache::default(), kind: ExprKind::Variable(Sigil::Scalar, name) };
 					parts.push(QuotePart::Expr(expr, false));
 				} else {
 					let (cp, end) = string_escape(bytes, at, escaped, utf8).map_err(|message| self.diagnostic(location.clone(), message))?;

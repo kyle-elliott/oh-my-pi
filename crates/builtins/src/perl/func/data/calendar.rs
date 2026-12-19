@@ -1,6 +1,6 @@
 //! Wall-clock/calendar conversion, process CPU times and interruptible sleep (perlfunc).
 
-use std::time::{Duration, Instant, SystemTime};
+use std::{borrow::Cow, time::{Duration, Instant, SystemTime}};
 
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -84,10 +84,10 @@ fn now_seconds() -> i64 {
 
 fn invalid(interp: &mut Interp<'_>, op: &str, time: f64, cx: Cx) -> Ret {
 	if interp.warn_on("overflow") {
-		let shown = if time.is_nan() { "NaN".to_owned() }
-			else if time == f64::INFINITY { "Inf".to_owned() }
-			else if time == f64::NEG_INFINITY { "-Inf".to_owned() }
-			else { format!("{time:.0}") };
+		let shown: Cow<str> = if time.is_nan() { "NaN".into() }
+			else if time == f64::INFINITY { "Inf".into() }
+			else if time == f64::NEG_INFINITY { "-Inf".into() }
+			else { format!("{time:.0}").into() };
 		let which = if time < 0.0 { "small" } else { "large" };
 		interp.warn_category("overflow", format!("{op}({shown}) too {which}"));
 		interp.warn_category("overflow", format!("{op}({shown}) failed"));

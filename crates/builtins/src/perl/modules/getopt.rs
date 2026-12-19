@@ -150,9 +150,9 @@ fn update_config<'a>(interp: &mut Interp<'_>, mut config: Config, args: impl Int
 		}
 		let string = arg.to_pstr();
 		let original = string.to_string_lossy();
-		let lower = original.to_ascii_lowercase();
 		if let Some((key, raw)) = original.split_once('=') {
-			let value = match key.to_ascii_lowercase().replace('_', "").as_str() {
+			let key: String = key.chars().filter(|&c| c != '_').map(|c| c.to_ascii_lowercase()).collect();
+			let value = match key.as_str() {
 				"prefix" => {
 					let mut quoted = String::new();
 					for ch in raw.chars() {
@@ -173,9 +173,10 @@ fn update_config<'a>(interp: &mut Interp<'_>, mut config: Config, args: impl Int
 			*value = Some(pattern);
 			continue;
 		}
-		let (name, on) = lower.strip_prefix("no_").or_else(|| lower.strip_prefix("no"))
-			.map_or((lower.as_str(), true), |name| (name, false));
-		let name = name.replace('_', "");
+		let negated = ["no_", "no"].into_iter()
+			.find_map(|prefix| original.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &original[prefix.len()..]));
+		let (name, on) = negated.map_or((&*original, true), |name| (name, false));
+		let name: String = name.chars().filter(|&c| c != '_').map(|c| c.to_ascii_lowercase()).collect();
 		let flags = &mut config.flags;
 		let bit = match name.as_str() {
 			"default" if on => { config = default_config(interp); continue; }
@@ -482,7 +483,7 @@ fn dispatch(interp: &mut Interp<'_>, av: &Av, stream: &mut VecDeque<Sv>, cv: &cr
 		Err(Flow::Die(value)) => {
 			let p = value.to_pstr();
 			if p.bytes.starts_with(b"!FINISH") { return Err(Flow::Die(value)); }
-			interp.warn(p.to_string_lossy().into_owned());
+			interp.warn(p.to_string_lossy());
 			Ok(false)
 		}
 		Err(flow) => Err(flow),
@@ -596,16 +597,17 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 			let mut pass = None;
 			loop {
 				let start = offset;
+				let bundled;
 				let (lookup, given, inline) = if bundle {
 					let lead = token.bytes[offset];
 					let next = if token.utf8 { (lead.leading_ones() as usize).max(1) } else { 1 };
 					offset = (offset + next).min(token.bytes.len());
 					let short = slice(&token, start, offset);
-					let given = normalize(&short.to_string_lossy(), flags & CASE_SHORT != 0);
-					(specs.short.get(&given).copied().map(|hit| (hit, given.clone())).ok_or_else(|| format!("Unknown option: {given}")), given, None)
+					bundled = normalize(&short.to_string_lossy(), flags & CASE_SHORT != 0);
+					(specs.short.get(&bundled).copied().map(|hit| (hit, bundled.clone())).ok_or_else(|| format!("Unknown option: {bundled}")), bundled.as_str(), None)
 				} else {
 					let inline = (name_end < token.bytes.len()).then(|| slice(&token, name_end + 1, token.bytes.len()));
-					(alias(&specs, &name, &original, flags), name.clone(), inline)
+					(alias(&specs, &name, &original, flags), name.as_str(), inline)
 				};
 				match lookup {
 					Err(msg) => {
@@ -629,7 +631,7 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 								ok &= sink.store(interp, av, &mut stream, None, Value::Int(i64::from(!negated)), spec.kind == Kind::Count)?;
 							}
 						} else {
-							let inline = inline.or_else(|| {
+							let mut inline = inline.or_else(|| {
 								if !bundle || offset == token.bytes.len() { return None; }
 								let start = offset;
 								let remaining = &token.bytes[start..];
@@ -646,7 +648,7 @@ fn long_parse(interp: &mut Interp<'_>, av: &Av, a: &[Sv], config: Config) -> PRe
 							for n in 0..spec.max {
 								let required = n < spec.min && (spec.optional.is_none() || spec.shape == Shape::Hash);
 								let from_inline = n == 0 && inline.is_some();
-								let candidate = if from_inline { inline.clone() }
+								let candidate = if from_inline { inline.take() }
 								else {
 									stream.front().map(|s| interp.read_sv(s).map(|v| v.to_pstr())).transpose()?.filter(|s| {
 										required || !(n == 0 && bundle && offset < token.bytes.len()) && s.bytes != b"--" &&
@@ -796,7 +798,8 @@ fn program_version(interp: &mut Interp<'_>, package: &str) -> (String, String) {
 fn version_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let package = caller(interp);
 	let (name, version) = program_version(interp, &package);
-	let message = if let Some(sv) = a.first() { interp.read_sv(sv)?.to_pstr().to_string_lossy().into_owned() } else { String::new() };
+	let text = if let Some(sv) = a.first() { interp.read_sv(sv)?.to_pstr() } else { PStr::default() };
+	let message = text.to_string_lossy();
 	let message = if message.starts_with('-') { "" } else { &message };
 	print_to(interp, "main::STDOUT", &format!("{message}{name} version {version}\n(Getopt::Long::GetOptions version 2.52; Perl version 5.34.1)\n"));
 	message_return(&a)
@@ -805,7 +808,11 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let package = caller(interp);
 	let (program, _) = program_version(interp, &package);
 	let input = message_option(&a, "-input");
-	let name = if input.is_undef() { program } else { input.to_pstr().to_string_lossy().into_owned() };
+	let input_text;
+	let name: std::borrow::Cow<str> = if input.is_undef() { program.into() } else {
+		input_text = input.to_pstr();
+		input_text.to_string_lossy()
+	};
 	let path = interp.resolve_path(name.as_bytes());
 	let bytes = match interp.host().fs().read(path) {
 		Ok(bytes) => bytes,
@@ -820,7 +827,11 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	};
 	let verbose = message_option(&a, "-verbose").to_i64();
 	let option = message_option(&a, "-message");
-	let message = if option.is_undef() && !text(&a, 0).starts_with('-') { text(&a, 0) } else { option.to_pstr().to_string_lossy().into_owned() };
+	let option_text;
+	let message: std::borrow::Cow<str> = if option.is_undef() && !text(&a, 0).starts_with('-') { text(&a, 0).into() } else {
+		option_text = option.to_pstr();
+		option_text.to_string_lossy()
+	};
 	let mut output = String::new();
 	if !message.is_empty() {
 		output.push_str(&message);
@@ -835,11 +846,14 @@ fn help_message(interp: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 			section = matches!(heading, "SYNOPSIS" | "USAGE") || verbose >= 1 && matches!(heading, "OPTIONS" | "ARGUMENTS") || verbose >= 2;
 			blank = false;
 			if section {
-				let mut chars = heading.chars();
-				let title = if matches!(heading, "SYNOPSIS" | "USAGE") { String::from("Usage") } else {
-					chars.next().map_or_else(String::new, |c| format!("{c}{}", chars.as_str().to_ascii_lowercase()))
-				};
-				output.push_str(&title);
+				if matches!(heading, "SYNOPSIS" | "USAGE") { output.push_str("Usage"); }
+				else {
+					let mut chars = heading.chars();
+					if let Some(c) = chars.next() {
+						output.push(c);
+						output.extend(chars.map(|c| c.to_ascii_lowercase()));
+					}
+				}
 				output.push_str(":\n");
 			}
 		} else if line == "=cut" { section = false; }
@@ -885,7 +899,7 @@ fn std_parse(interp: &mut Interp<'_>, a: &[Sv], checked: bool) -> PResult<Ret> {
 		_ => None,
 	};
 	let get_value = |interp: &mut Interp<'_>, name: char, value: Value| {
-		if let Some(hash) = &hash { set_hash(interp, hash, hash_key(&name.to_string()), value) }
+		if let Some(hash) = &hash { set_hash(interp, hash, hash_key(name.encode_utf8(&mut [0; 4])), value) }
 		else {
 			let slot = interp.sv(&format!("{package}::opt_{name}"));
 			interp.write_sv(&slot, value)

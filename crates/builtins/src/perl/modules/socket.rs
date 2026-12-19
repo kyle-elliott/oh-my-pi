@@ -194,7 +194,8 @@ pub(super) fn load(interp: &mut Interp<'_>, module: &str) -> PResult<()> {
 
 /// A listed constant the platform lacks: the sub's own name says which.
 fn undefined_macro(interp: &mut Interp<'_>, _: Vec<Sv>, _: Cx) -> PResult<Ret> {
-	let name = interp.current_sub_name().map_or_else(String::new, |sub| sub.rsplit("::").next().unwrap_or_default().to_owned());
+	let sub = interp.current_sub_name();
+	let name = sub.as_deref().map_or("", |s| s.rsplit("::").next().unwrap_or_default());
 	Err(interp.die_msg(format!("Your vendor has not defined Socket macro {name}, used")))
 }
 
@@ -251,7 +252,7 @@ fn resolve(interp: &mut Interp<'_>, host: &str) -> PResult<Vec<IpAddr>> {
 
 fn inet_aton(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let host = bytes_arg(interp, &args, 0, "inet_aton")?;
-	let host = String::from_utf8_lossy(&host).into_owned();
+	let host = String::from_utf8_lossy(&host);
 	if let Some(ip) = parse_inet_aton(&host) { return one(packed(&ip.octets())); }
 	let ip = resolve(interp, &host)?.into_iter().find_map(|ip| match ip { IpAddr::V4(v4) => Some(v4), IpAddr::V6(_) => None });
 	one(ip.map_or(Value::Undef, |ip| packed(&ip.octets())))
@@ -267,10 +268,10 @@ fn inet_pton(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let af = arg(&args, 0).to_i64();
 	let host = bytes_arg(interp, &args, 1, "inet_pton")?;
 	let host = String::from_utf8_lossy(&host);
-	let result = if af == i64::from(libc::AF_INET) { host.parse::<Ipv4Addr>().ok().map(|ip| ip.octets().to_vec()) }
-		else if af == i64::from(libc::AF_INET6) { host.parse::<Ipv6Addr>().ok().map(|ip| ip.octets().to_vec()) }
+	let result = if af == i64::from(libc::AF_INET) { host.parse::<Ipv4Addr>().ok().map(|ip| packed(&ip.octets())) }
+		else if af == i64::from(libc::AF_INET6) { host.parse::<Ipv6Addr>().ok().map(|ip| packed(&ip.octets())) }
 		else { return Err(interp.die_msg(format!("Bad address family for Socket::inet_pton, got {af}, should be either AF_INET or AF_INET6"))); };
-	one(result.map_or(Value::Undef, |bytes| packed(&bytes)))
+	one(result.unwrap_or(Value::Undef))
 }
 
 fn inet_ntop(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
@@ -323,8 +324,12 @@ fn unpack_in(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 fn sockaddr_in(interp: &mut Interp<'_>, args: Vec<Sv>, cx: Cx) -> PResult<Ret> {
 	if args.len() == 6 && cx != Cx::List {
 		interp.warn_category("deprecated", "6-ARG sockaddr_in call is deprecated");
-		let quad: Vec<String> = args[2..].iter().map(|sv| sv.get().to_pstr().to_string_lossy().into_owned()).collect();
-		let Some(ip) = parse_inet_aton(&quad.join(".")) else { return one(Value::Undef) };
+		let mut quad = String::new();
+		for (n, sv) in args[2..].iter().enumerate() {
+			if n != 0 { quad.push('.'); }
+			quad.push_str(&sv.get().to_pstr().to_string_lossy());
+		}
+		let Some(ip) = parse_inet_aton(&quad) else { return one(Value::Undef) };
 		return one(packed(&pack_sockaddr(&SockAddr::from(SocketAddrV4::new(ip, port_arg(&args, 1))))));
 	}
 	if cx == Cx::List {
@@ -478,9 +483,13 @@ fn hint(interp: &mut Interp<'_>, hints: Option<&crate::perl::value::Hv>, name: &
 fn getaddrinfo(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	if args.len() > 3 { return Err(interp.die_msg("Usage: Socket::getaddrinfo(host, service, hints)")); }
 	let host_value = arg(&args, 0);
-	let host = if host_value.is_undef() { String::new() } else { String::from_utf8_lossy(&bytes_arg(interp, &args, 0, "getaddrinfo")?).into_owned() };
+	let host = if host_value.is_undef() { String::new() } else {
+		String::from_utf8(bytes_arg(interp, &args, 0, "getaddrinfo")?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+	};
 	let service_value = arg(&args, 1);
-	let service = if service_value.is_undef() { String::new() } else { String::from_utf8_lossy(&bytes_arg(interp, &args, 1, "getaddrinfo")?).into_owned() };
+	let service = if service_value.is_undef() { String::new() } else {
+		String::from_utf8(bytes_arg(interp, &args, 1, "getaddrinfo")?).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+	};
 	let hints = match arg(&args, 2) { Value::Ref(Ref::Hash(hv)) => Some(hv), _ => None };
 	let flags = hint(interp, hints.as_ref(), "flags")?;
 	let family = hint(interp, hints.as_ref(), "family")?;
@@ -514,7 +523,7 @@ fn getaddrinfo(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	} else {
 		vec![(i64::from(libc::SOCK_STREAM), i64::from(libc::IPPROTO_TCP)), (i64::from(libc::SOCK_DGRAM), i64::from(libc::IPPROTO_UDP))]
 	};
-	let canonical = (flags & i64::from(libc::AI_CANONNAME) != 0 && !host.is_empty()).then(|| host.clone());
+	let canonical = (flags & i64::from(libc::AI_CANONNAME) != 0 && !host.is_empty()).then_some(host);
 	let mut out = vec![gai_status(0, "")];
 	for (index, ip) in addresses.iter().enumerate() {
 		for (kind_index, &(kind, proto)) in kinds.iter().enumerate() {
@@ -572,7 +581,7 @@ fn getnameinfo(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 		let wanted: &[u8] = if flags & i64::from(libc::NI_DGRAM) != 0 { b"udp" } else { b"tcp" };
 		let named = (flags & i64::from(libc::NI_NUMERICSERV) == 0)
 			.then(|| services(interp).into_iter().find(|(_, p, proto, _)| *p == port && proto == wanted).map(|(name, ..)| name)).flatten();
-		named.map_or_else(|| Value::str(&port.to_string()), |name| packed(&name))
+		named.map_or_else(|| Value::Str(PStr::new(port.to_string().into_bytes(), false)), |name| packed(&name))
 	};
 	Ok(Ret::Many(vec![gai_status(0, ""), host, service]))
 }

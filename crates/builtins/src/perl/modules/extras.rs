@@ -291,10 +291,11 @@ fn config_vars(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let mut out = PStr::default();
 	for arg in args {
 		let value = interp.read_sv(&arg)?;
-		let name = interp.stringify(&value)?;
+		let mut name = interp.stringify(&value)?;
 		let prefix = name.bytes.first() == Some(&b':');
 		let suffix = name.bytes.last() == Some(&b':') && name.bytes.len() > usize::from(prefix);
-		let name = PStr::new(name.bytes[usize::from(prefix)..name.bytes.len() - usize::from(suffix)].to_vec(), name.utf8);
+		if suffix { name.bytes.pop(); }
+		if prefix { name.bytes.remove(0); }
 		let exact = hv.entries().get(&HKey::new(&name)).map(config_value);
 		let mut emit = |name: PStr, value: Option<&PStr>| {
 			out.push(&config_line(if prefix { PStr::default() } else { name }, value, !suffix));
@@ -326,10 +327,10 @@ fn config_vars(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 fn myconfig(interp: &mut Interp<'_>, _: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let hv = interp.hv("Config::Config");
 	let map = hv.entries();
-	let prop = |name: &str| map.get(&key(name)).map_or_else(String::new, |s| config_value(s).to_string_lossy().into_owned());
+	let prop = |name: &str| map.get(&key(name)).map_or_else(PStr::default, config_value);
 	Ok(Ret::One(Value::str(&format!("Summary of my perl5 (revision 5 version 34 subversion 1) configuration:\n  Platform:\n    osname={}, osvers={}, archname={}\n    interpreter=omp, useithreads={}, usemultiplicity={}\n  Compiler:\n    cc='{}', ptrsize={}, ivsize={}, nvsize={}, byteorder={}\n",
-		prop("osname"), prop("osvers"), prop("archname"), prop("useithreads"), prop("usemultiplicity"),
-		prop("cc"), prop("ptrsize"), prop("ivsize"), prop("nvsize"), prop("byteorder")))))
+		prop("osname").to_string_lossy(), prop("osvers").to_string_lossy(), prop("archname").to_string_lossy(), prop("useithreads").to_string_lossy(), prop("usemultiplicity").to_string_lossy(),
+		prop("cc").to_string_lossy(), prop("ptrsize").to_string_lossy(), prop("ivsize").to_string_lossy(), prop("nvsize").to_string_lossy(), prop("byteorder").to_string_lossy()))))
 }
 
 fn compile_date(_: &mut Interp<'_>, _: Vec<Sv>, _: Cx) -> PResult<Ret> {
@@ -634,17 +635,17 @@ impl HashLocks {
 /// Reject illegal reads, writes, and deletion of restricted hash entries.
 pub(in crate::perl) fn check_hash_access(interp: &mut Interp<'_>, hv: &Hv, key: &HKey, access: HashAccess) -> PResult<()> {
 	let Some(lock) = interp.modules.hash_locks.get(hv) else { return Ok(()); };
-	let error = if !matches!(access, HashAccess::Read) && let Some(message) = lock.read_only_container {
-		Some(message.to_owned())
+	let error: Option<std::borrow::Cow<'static, str>> = if !matches!(access, HashAccess::Read) && let Some(message) = lock.read_only_container {
+		Some(message.into())
 	} else if lock.restricted && !lock.legal.contains(key) {
 		let key = key.to_pstr();
 		let key = key.to_string_lossy();
 		Some(if matches!(access, HashAccess::Delete) { format!("Attempt to delete disallowed key '{key}' from a restricted hash") }
-			else { format!("Attempt to access disallowed key '{key}' in a restricted hash") })
+			else { format!("Attempt to access disallowed key '{key}' in a restricted hash") }.into())
 	} else if lock.readonly.contains(key) {
 		match access {
 			HashAccess::Write => Some("Modification of a read-only value attempted".into()),
-			HashAccess::Delete if lock.restricted => Some(format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy())),
+			HashAccess::Delete if lock.restricted => Some(format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()).into()),
 			_ => None,
 		}
 	} else { None };
@@ -654,10 +655,10 @@ pub(in crate::perl) fn check_hash_access(interp: &mut Interp<'_>, hv: &Hv, key: 
 /// A wholesale replacement cannot remove a restricted hash's readonly values.
 pub(in crate::perl) fn check_hash_clear(interp: &mut Interp<'_>, hv: &Hv) -> PResult<()> {
 	let Some(lock) = interp.modules.hash_locks.get(hv) else { return Ok(()); };
-	let message = if let Some(message) = lock.read_only_container { Some(message.to_owned()) }
+	let message: Option<std::borrow::Cow<'static, str>> = if let Some(message) = lock.read_only_container { Some(message.into()) }
 	else if lock.restricted {
 		hv.entries().keys().find(|key| lock.readonly.contains(*key))
-			.map(|key| format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()))
+			.map(|key| format!("Attempt to delete readonly key '{}' from a restricted hash", key.to_pstr().to_string_lossy()).into())
 	} else { None };
 	match message { Some(message) => Err(interp.die_msg(message)), None => Ok(()) }
 }
