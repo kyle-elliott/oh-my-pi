@@ -312,14 +312,13 @@ fn looks_like_eslint_header(line: &str) -> bool {
 	if line.is_empty() || !looks_like_path(line) {
 		return false;
 	}
-	let lower = line.to_ascii_lowercase();
 	// Drop summary noise that also "looks like a path" (contains a dot) such as
 	// `✖ 3 problems (2 errors, 1 warning)`.
 	!line.starts_with('✖')
 		&& !line.starts_with('×')
-		&& !lower.contains("problem")
-		&& !lower.contains(" error")
-		&& !lower.contains(" warning")
+		&& !primitives::with_ascii_lowercase(line, |lower| {
+			lower.contains("problem") || lower.contains(" error") || lower.contains(" warning")
+		})
 }
 
 /// Parse an eslint stylish diagnostic row (already trimmed of indentation):
