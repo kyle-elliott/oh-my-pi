@@ -643,12 +643,13 @@ fn format_code_summary(counts: &BTreeMap<String, usize>) -> String {
 }
 
 fn contains_diagnostic_signal(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.contains("error")
-		|| lower.contains("warning")
-		|| lower.contains("failed")
-		|| lower.contains("panic")
-		|| lower.contains("exception")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.contains("error")
+			|| lower.contains("warning")
+			|| lower.contains("failed")
+			|| lower.contains("panic")
+			|| lower.contains("exception")
+	})
 }
 
 #[cfg(test)]
