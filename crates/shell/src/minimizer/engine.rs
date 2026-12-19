@@ -1,6 +1,7 @@
 //! Minimizer pipeline: detect, dispatch, and fail-safe filter execution.
 
 use std::{
+	borrow::Cow,
 	panic::{AssertUnwindSafe, catch_unwind},
 	sync::{
 		LazyLock,
@@ -84,12 +85,13 @@ pub fn should_minimize(command: &str, config: &MinimizerConfig) -> bool {
 /// minimizer itself never formats the reference — ids are assigned by the
 /// session store, not content-addressed, and only the JS layer spells the URL.
 #[must_use]
-pub fn apply(
+pub fn apply<'a>(
 	command: &str,
-	captured: &str,
+	captured: impl Into<Cow<'a, str>>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {
+	let captured = captured.into();
 	let input_bytes = captured.len();
 
 	if input_bytes > config.max_capture_bytes as usize {
@@ -151,7 +153,7 @@ pub fn apply(
 fn apply_chain(
 	command: &str,
 	segments: &[plan::ChainSegment<'_>],
-	captured: &str,
+	captured: Cow<'_, str>,
 	_exit_code: i32,
 	_config: &MinimizerConfig,
 ) -> MinimizerOutput {
@@ -303,7 +305,7 @@ fn is_common_chain_utility(program: &str) -> bool {
 fn apply_identity(
 	identity: &detect::CommandIdentity,
 	command: &str,
-	captured: &str,
+	captured: Cow<'_, str>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {
@@ -314,16 +316,14 @@ fn apply_identity(
 	let subcommand = identity.subcommand.as_deref();
 
 	if filters::supports(&identity.program, subcommand) {
-		if is_below_minimize_threshold(captured) {
+		if is_below_minimize_threshold(&captured) {
 			return MinimizerOutput::passthrough(captured).labeled("too-short");
 		}
 		let ctx = MinimizerCtx { program: &identity.program, subcommand, command, config };
 		let Ok(rust_output) =
-			catch_unwind(AssertUnwindSafe(|| filters::filter(&ctx, captured, exit_code)))
+			catch_unwind(AssertUnwindSafe(|| filters::filter(&ctx, &captured, exit_code)))
 		else {
-			return MinimizerOutput::passthrough(captured)
-				.labeled(program_label(&identity.program))
-				.with_original(captured);
+			return MinimizerOutput::passthrough(captured).labeled(program_label(&identity.program));
 		};
 		let label = program_label(&identity.program);
 		let overlaid = apply_pipeline_overlay(
@@ -341,12 +341,12 @@ fn apply_identity(
 		if pipeline.skipped_by_exit(exit_code) {
 			return MinimizerOutput::passthrough(captured).labeled("exit-skip");
 		}
-		if is_below_minimize_threshold(captured) || pipeline.skipped_by_size(captured.len()) {
+		if is_below_minimize_threshold(&captured) || pipeline.skipped_by_size(captured.len()) {
 			return MinimizerOutput::passthrough(captured).labeled("too-short");
 		}
-		let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(captured).into_owned()))
+		let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(&captured).into_owned()))
 			.unwrap_or_else(|_| captured.to_string());
-		if text == captured {
+		if text == *captured {
 			return MinimizerOutput::passthrough(captured).labeled("pipeline-noop");
 		}
 		return ensure_success_visible(

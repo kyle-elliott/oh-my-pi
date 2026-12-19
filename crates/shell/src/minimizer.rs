@@ -141,11 +141,13 @@ pub(crate) fn chain_output(
 }
 /// Apply the configured filter pipeline to a captured buffer.
 /// Returns the original text unchanged when minimization is disabled, no
-/// filter matches, or a filter panics.
+/// filter matches, or a filter panics. An owned `captured` is moved into the
+/// output (its text when passed through, its `original_text` when rewritten)
+/// rather than copied.
 #[must_use]
-pub fn apply(
+pub fn apply<'a>(
 	command: &str,
-	captured: &str,
+	captured: impl Into<Cow<'a, str>>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {

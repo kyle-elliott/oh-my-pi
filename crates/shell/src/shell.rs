@@ -1656,13 +1656,13 @@ async fn run_shell_command_single(
 		if !buffered.exceeded && !command_run.reported_error {
 			let minimized = match minimizer_mode {
 				minimizer::engine::MinimizerMode::WholeCommand => {
-					minimizer::apply(&options.command, &buffered.text, status, config)
+					minimizer::apply(&options.command, buffered.text, status, config)
 				},
 				minimizer::engine::MinimizerMode::None => {
-					minimizer::MinimizerOutput::passthrough(&buffered.text)
+					minimizer::MinimizerOutput::passthrough(buffered.text)
 				},
 				minimizer::engine::MinimizerMode::SegmentedChain => {
-					minimizer::MinimizerOutput::passthrough(&buffered.text)
+					minimizer::MinimizerOutput::passthrough(buffered.text)
 				},
 			};
 			// Surface telemetry only when the filter actually rewrote the output
