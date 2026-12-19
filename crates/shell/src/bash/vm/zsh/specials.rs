@@ -1145,8 +1145,9 @@ pub fn get(ex: &mut Expander<'_, '_>, sp: Special) -> X<Option<PValue>> {
 		Special::Functrace | Special::Funcsourcetrace | Special::Funcfiletrace => {
 			let levels = funcstack_levels(ex);
 			let pair = |mut name: BString, line: u32| {
+				use std::io::Write as _;
 				name.push(b':');
-				name.extend_from_slice(line.to_string().as_bytes());
+				let _ = write!(name, "{line}");
 				name
 			};
 			let mut out = Vec::with_capacity(levels.len());
