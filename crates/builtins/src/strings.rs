@@ -22,6 +22,7 @@
 //! bug 34902); every other `-U` mode reproduces GNU's output, offsets included.
 
 use std::{
+	borrow::Cow,
 	ffi::{OsStr, OsString},
 	io::{self, Read, Write},
 	sync::atomic::{AtomicBool, Ordering},
@@ -412,7 +413,7 @@ struct Config {
 	graphic: [bool; 256],
 	unicode: Unicode,
 	radix: Option<Radix>,
-	separator: Vec<u8>,
+	separator: Cow<'static, [u8]>,
 	file_names: bool,
 }
 
@@ -507,7 +508,7 @@ impl Config {
 		let separator = matches
 			.get_many::<OsString>(SEPARATOR)
 			.and_then(Iterator::last)
-			.map_or_else(|| b"\n".to_vec(), |separator| os_bytes_lossy(separator).into_owned());
+			.map_or(Cow::Borrowed(&b"\n"[..]), |separator| Cow::Owned(os_bytes_lossy(separator).into_owned()));
 		Ok(Self {
 			min,
 			encoding,
