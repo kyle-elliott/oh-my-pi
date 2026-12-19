@@ -2885,7 +2885,10 @@ fn copy_named_files(dir: &Path, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> 
 	};
 	for entry in entries {
 		let entry = entry?;
-		let name = entry.file_name().to_string_lossy().into_owned();
+		let name = entry
+			.file_name()
+			.into_string()
+			.unwrap_or_else(|name| name.to_string_lossy().into_owned());
 		if name.starts_with(prefix) {
 			out.push((name, fs::read(entry.path())?));
 		}
