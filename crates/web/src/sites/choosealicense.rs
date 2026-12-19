@@ -99,14 +99,14 @@ fn parse_frontmatter(content: &str) -> (Frontmatter, String) {
 	let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
 	let mut frontmatter = Frontmatter::default();
 	let Some(rest) = normalized.strip_prefix("---") else {
-		return (frontmatter, normalized.trim().to_owned());
+		return (frontmatter, crate::trimmed(normalized));
 	};
 	let (metadata, body) = if let Some(end) = rest.find("\n---\n") {
 		(&rest[..end], rest[end + 5..].trim().to_owned())
 	} else if let Some(metadata) = rest.strip_suffix("\n---") {
 		(metadata, String::new())
 	} else {
-		return (frontmatter, normalized.trim().to_owned());
+		return (frontmatter, crate::trimmed(normalized));
 	};
 	let mut key: Option<String> = None;
 	for line in metadata.lines() {
