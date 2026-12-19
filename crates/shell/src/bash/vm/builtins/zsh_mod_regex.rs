@@ -99,8 +99,11 @@ pub fn cond_regex_match(
 		let (before, inside) = char_span(l, &whole, utf8);
 		let mbegin = before + ksh;
 		let mend = before + inside + ksh - 1;
-		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), mbegin.to_string().as_bytes(), 10)?;
-		params::setnparam(ex, b"MEND", Number::Int(mend), mend.to_string().as_bytes(), 10)?;
+		let mut buf = std::fmt::NumBuffer::new();
+		let text = mbegin.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), text, 10)?;
+		let text = mend.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MEND", Number::Int(mend), text, 10)?;
 		let subs = groups.get(1..).unwrap_or_default();
 		if !subs.is_empty() {
 			let arr = subs.iter().map(|g| group_text(l, g.as_ref())).collect();
