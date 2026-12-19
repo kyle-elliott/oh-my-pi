@@ -150,9 +150,9 @@ fn update_config<'a>(interp: &mut Interp<'_>, mut config: Config, args: impl Int
 		}
 		let string = arg.to_pstr();
 		let original = string.to_string_lossy();
-		let lower = original.to_ascii_lowercase();
 		if let Some((key, raw)) = original.split_once('=') {
-			let value = match key.to_ascii_lowercase().replace('_', "").as_str() {
+			let key: String = key.chars().filter(|&c| c != '_').map(|c| c.to_ascii_lowercase()).collect();
+			let value = match key.as_str() {
 				"prefix" => {
 					let mut quoted = String::new();
 					for ch in raw.chars() {
@@ -173,9 +173,10 @@ fn update_config<'a>(interp: &mut Interp<'_>, mut config: Config, args: impl Int
 			*value = Some(pattern);
 			continue;
 		}
-		let (name, on) = lower.strip_prefix("no_").or_else(|| lower.strip_prefix("no"))
-			.map_or((lower.as_str(), true), |name| (name, false));
-		let name = name.replace('_', "");
+		let negated = ["no_", "no"].into_iter()
+			.find_map(|prefix| original.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &original[prefix.len()..]));
+		let (name, on) = negated.map_or((&*original, true), |name| (name, false));
+		let name: String = name.chars().filter(|&c| c != '_').map(|c| c.to_ascii_lowercase()).collect();
 		let flags = &mut config.flags;
 		let bit = match name.as_str() {
 			"default" if on => { config = default_config(interp); continue; }
