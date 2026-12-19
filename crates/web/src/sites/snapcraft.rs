@@ -1,7 +1,7 @@
 //! Snapcraft (`snapcraft.io/<snap>`, `/install/<snap>`). One request to the
 //! Snap Store API carries the snap, its publisher and its channel map.
 
-use std::fmt::Write as _;
+use std::{borrow::Cow, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -127,14 +127,16 @@ fn opt_str<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 	value.get(key)?.as_str()
 }
 
-fn format_publisher(publisher: &Value) -> Option<String> {
+fn format_publisher(publisher: &Value) -> Option<Cow<'_, str>> {
 	let display_name = opt_str(publisher, "display-name")
 		.or_else(|| opt_str(publisher, "username"))
 		.or_else(|| opt_str(publisher, "id"))
 		.filter(|name| !name.is_empty())?;
 	match opt_str(publisher, "username") {
-		Some(username) if username != display_name => Some(format!("{display_name} (@{username})")),
-		_ => Some(display_name.to_owned()),
+		Some(username) if username != display_name => {
+			Some(Cow::Owned(format!("{display_name} (@{username})")))
+		},
+		_ => Some(Cow::Borrowed(display_name)),
 	}
 }
 
