@@ -369,23 +369,24 @@ fn is_go_location_line(line: &str) -> bool {
 }
 
 fn looks_like_go_error(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.starts_with("undefined: ")
-		|| lower.starts_with("cannot use ")
-		|| lower.starts_with("cannot find package ")
-		|| lower.starts_with("no required module provides package ")
-		|| lower.starts_with("missing go.sum entry")
-		|| lower.starts_with("found packages ")
-		|| lower.starts_with("pattern ")
-		|| lower.starts_with("no go files in ")
-		|| lower.starts_with("go: cannot load module ")
-		|| lower.starts_with("go: updates to go.mod needed")
-		|| lower.starts_with("go: inconsistent vendoring")
-		|| lower.starts_with("go: ")
-			&& (lower.contains("error") || lower.contains("failed") || lower.contains("not found"))
-		|| lower.contains("import cycle not allowed")
-		|| lower.contains("build constraints exclude all go files")
-		|| lower.contains("function main is undeclared in the main package")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.starts_with("undefined: ")
+			|| lower.starts_with("cannot use ")
+			|| lower.starts_with("cannot find package ")
+			|| lower.starts_with("no required module provides package ")
+			|| lower.starts_with("missing go.sum entry")
+			|| lower.starts_with("found packages ")
+			|| lower.starts_with("pattern ")
+			|| lower.starts_with("no go files in ")
+			|| lower.starts_with("go: cannot load module ")
+			|| lower.starts_with("go: updates to go.mod needed")
+			|| lower.starts_with("go: inconsistent vendoring")
+			|| lower.starts_with("go: ")
+				&& (lower.contains("error") || lower.contains("failed") || lower.contains("not found"))
+			|| lower.contains("import cycle not allowed")
+			|| lower.contains("build constraints exclude all go files")
+			|| lower.contains("function main is undeclared in the main package")
+	})
 }
 
 fn is_go_noise(line: &str) -> bool {
