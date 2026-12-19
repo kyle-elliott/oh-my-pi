@@ -8,6 +8,7 @@ use std::{
 	borrow::Cow,
 	collections::BTreeSet,
 	ffi::{OsStr, OsString},
+	fmt,
 	io::{Read, Write},
 	ops::Range,
 	path::{Path, PathBuf},
@@ -680,12 +681,24 @@ fn group_padding(ops: &[LineEdit], first: usize, last: usize, context: usize) ->
 
 /// `@@` hunk range: `S,N` with 1-based start (the preceding line for an empty
 /// range); a count of 1 omits `,N`.
-fn unified_range(start: usize, count: usize) -> String {
-	match count {
-		0 => format!("{start},0"),
-		1 => (start + 1).to_string(),
-		_ => format!("{},{count}", start + 1),
+struct UnifiedRange {
+	start: usize,
+	count: usize,
+}
+
+impl fmt::Display for UnifiedRange {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let Self { start, count } = *self;
+		match count {
+			0 => write!(f, "{start},0"),
+			1 => write!(f, "{}", start + 1),
+			_ => write!(f, "{},{count}", start + 1),
+		}
 	}
+}
+
+fn unified_range(start: usize, count: usize) -> UnifiedRange {
+	UnifiedRange { start, count }
 }
 
 fn write_unified(
@@ -729,12 +742,24 @@ fn write_unified(
 }
 
 /// Context-format range: 1-based inclusive `S,E`; single line shows `S` only.
-fn context_range(start: usize, count: usize) -> String {
-	match count {
-		0 => start.to_string(),
-		1 => (start + 1).to_string(),
-		_ => format!("{},{}", start + 1, start + count),
+struct ContextRange {
+	start: usize,
+	count: usize,
+}
+
+impl fmt::Display for ContextRange {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let Self { start, count } = *self;
+		match count {
+			0 => write!(f, "{start}"),
+			1 => write!(f, "{}", start + 1),
+			_ => write!(f, "{},{}", start + 1, start + count),
+		}
 	}
+}
+
+fn context_range(start: usize, count: usize) -> ContextRange {
+	ContextRange { start, count }
 }
 
 fn write_context_format(
