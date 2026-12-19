@@ -232,16 +232,14 @@ pub fn pcre_match(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		ctx.usage("no pattern has been compiled");
 		return done(1);
 	};
-	let receptacle = BString::from(
-		ops.arg(b'a')
-			.filter(|_| ops.hasarg(b'a'))
-			.unwrap_or(&b"match"[..]),
-	);
-	let matched = BString::from(
-		ops.arg(b'v')
-			.filter(|_| ops.hasarg(b'v'))
-			.unwrap_or(&b"MATCH"[..]),
-	);
+	let receptacle: &[u8] = ops
+		.arg(b'a')
+		.filter(|_| ops.hasarg(b'a'))
+		.unwrap_or(b"match");
+	let matched: &[u8] = ops
+		.arg(b'v')
+		.filter(|_| ops.hasarg(b'v'))
+		.unwrap_or(b"MATCH");
 	let start = if ops.hasarg(b'n') {
 		let n = ops.arg(b'n').unwrap_or_default();
 		let Some(n) = getposint(n) else {
@@ -279,8 +277,8 @@ pub fn pcre_match(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	let ksh = i64::from(!ctx.zsh_option(ZshOpt::Ksharrays)?);
 	let utf8 = utf8_enabled(ctx)?;
 	let s = Substrings {
-		matchvar: Some(matched.as_slice()),
-		substravar: Some(receptacle.as_slice()),
+		matchvar: Some(matched),
+		substravar: Some(receptacle),
 		want_offset,
 		matched_in_arr: false,
 		want_begin_end: false,

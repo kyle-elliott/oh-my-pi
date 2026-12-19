@@ -41,8 +41,7 @@ pub fn run(ctx: &mut Ctx<'_, '_>, id: IntrinsicId, ops: &Ops, args: &[BString]) 
 				},
 				Ok(value) => {
 					if let Some(p) = param {
-						let value = value.clone();
-						return match zx(ctx, |ex| params::assignsparam(ex, p, &value, ASSPM_WARN))? {
+						return match zx(ctx, |ex| params::assignsparam(ex, p, value, ASSPM_WARN))? {
 							Ok(()) => done(0),
 							Err(d) => zerr(ctx, d),
 						};

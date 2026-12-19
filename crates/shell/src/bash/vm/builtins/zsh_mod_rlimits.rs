@@ -19,7 +19,7 @@
 //! Ported from zsh 5.9 `Src/Builtins/rlimits.c` (MIT-style licence,
 //! Copyright (c) 1992-1997 Paul Falstad and the zsh development group).
 
-use std::{fmt::Write as _, io};
+use std::{borrow::Cow, fmt::Write as _, io};
 
 use bstr::{BStr, BString, ByteSlice};
 
@@ -312,10 +312,10 @@ fn zstrtorlimt(s: &[u8]) -> (u64, &[u8]) {
 fn show_value(out: &mut Vec<u8>, lim: usize, val: u64) {
 	let r = &RESINFO[lim];
 	out.extend_from_slice(format!("{:<16}", r.name).as_bytes());
-	let text = if val == INF {
-		"unlimited\n".to_owned()
+	let text: Cow<'static, str> = if val == INF {
+		Cow::Borrowed("unlimited\n")
 	} else {
-		match r.kind {
+		Cow::Owned(match r.kind {
 			// `(int)(val / 3600)`, `(int)(val / 60) % 60`, `(int)(val % 60)`.
 			#[allow(clippy::cast_possible_truncation, reason = "zsh's int casts")]
 			Kind::Time => format!(
@@ -328,7 +328,7 @@ fn show_value(out: &mut Vec<u8>, lim: usize, val: u64) {
 			Kind::Number => format!("{val}\n"),
 			Kind::Memory if val >= 1024 * 1024 => format!("{}MB\n", val / (1024 * 1024)),
 			Kind::Memory => format!("{}kB\n", val / 1024),
-		}
+		})
 	};
 	out.extend_from_slice(text.as_bytes());
 }
