@@ -844,23 +844,25 @@ impl Attributes {
 	/// Tries to match string containing a parameter to preserve with the
 	/// corresponding entry in the Attributes struct.
 	fn parse_single_string(value: &str) -> CopyResult<Self> {
-		let value = value.to_lowercase();
-
-		if value == "all" {
+		if value.eq_ignore_ascii_case("all") {
 			return Ok(Self::ALL);
 		}
 
 		let mut new = Self::NONE;
-		let attribute = match value.as_ref() {
-			"mode" => &mut new.mode,
-			"ownership" => &mut new.ownership,
-			"timestamps" => &mut new.timestamps,
-			"context" => &mut new.context,
-			"link" | "links" => &mut new.links,
-			"xattr" => &mut new.xattr,
-			_ => {
-				return Err(CpError::Usage(format!("invalid attribute {}", value.quote())));
-			},
+		let attribute = if value.eq_ignore_ascii_case("mode") {
+			&mut new.mode
+		} else if value.eq_ignore_ascii_case("ownership") {
+			&mut new.ownership
+		} else if value.eq_ignore_ascii_case("timestamps") {
+			&mut new.timestamps
+		} else if value.eq_ignore_ascii_case("context") {
+			&mut new.context
+		} else if value.eq_ignore_ascii_case("link") || value.eq_ignore_ascii_case("links") {
+			&mut new.links
+		} else if value.eq_ignore_ascii_case("xattr") {
+			&mut new.xattr
+		} else {
+			return Err(CpError::Usage(format!("invalid attribute {}", value.to_lowercase().quote())));
 		};
 
 		*attribute = Preserve::Yes { required: true };
