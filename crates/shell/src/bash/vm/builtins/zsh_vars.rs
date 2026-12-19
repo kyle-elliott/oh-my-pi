@@ -14,7 +14,7 @@
 
 use std::borrow::Cow;
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	super::jobctl,
@@ -673,7 +673,7 @@ fn read_input(
 			// Input past `EngineConfig::input_limit`: reported, and nothing is
 			// kept.
 			ProbeResult::Bytes(Err(msg)) => {
-				ctx.diag(Diag::Usage { msg: msg.to_string().into() });
+				ctx.diag(Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 				return Ok((Vec::new(), true, false));
 			},
 			_ => return Ok((data, true, false)),

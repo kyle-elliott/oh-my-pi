@@ -1,6 +1,6 @@
 //! `echo`, `read` and the `select` query.
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteSlice, ByteVec};
 
 use super::{
 	Ctx, Need, R, done, number, opts,
@@ -595,7 +595,7 @@ fn read_line(
 			// Input past `EngineConfig::input_limit`, the earlier parts
 			// counted: nothing is kept, not even those parts.
 			ProbeResult::Bytes(Err(msg)) => {
-				ctx.err(Diag::Usage { msg: msg.to_string().into() });
+				ctx.err(Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 				return Ok((LineState::default().finish(), Ended::Eof));
 			},
 			_ => return Ok((st.finish(), Ended::Eof)),

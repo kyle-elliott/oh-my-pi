@@ -8,7 +8,7 @@ use std::{
 	task::{Context, Poll},
 };
 
-use bstr::{BStr, BString, ByteSlice};
+use bstr::{BStr, BString, ByteSlice, ByteVec};
 
 use super::{
 	Cx, Kernel, assign_scope, builtins, command,
@@ -1671,7 +1671,7 @@ fn read_script_line(
 		// A script line past `EngineConfig::input_limit`: reported, and the
 		// script ends there with status 1.
 		ProbeResult::Bytes(Err(msg)) => {
-			k.diag(cx, vp, 0, Diag::Usage { msg: msg.to_string().into() });
+			k.diag(cx, vp, 0, Diag::Usage { msg: Vec::from(msg).into_string_lossy().into() });
 			vp.status = 1;
 			if let FrameKind::Script { src, pos, aux, stdin, .. } = &mut top_frame(vp).kind {
 				// An input error is not EOF: don't let the parser finish a
