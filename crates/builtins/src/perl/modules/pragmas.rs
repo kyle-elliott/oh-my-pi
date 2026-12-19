@@ -649,9 +649,13 @@ fn deprecate(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let dir = dir.trim_end_matches('/');
 	let overrides = i.hv("deprecate::Config");
 	let config = if overrides.entries().is_empty() { i.hv("Config::Config") } else { overrides };
-	let lookup = |name: &str| config.entries().get(&HKey::new(&PStr::from_str(name)))
-		.map(|sv| sv.get().to_pstr().to_string_lossy().trim_end_matches('/').to_owned());
-	let is = |names: &[&str]| names.iter().any(|name| lookup(name).is_some_and(|d| !d.is_empty() && d == dir));
+	let is_dir = |name: &str| config.entries().get(&HKey::new(&PStr::from_str(name))).is_some_and(|sv| {
+		let path = sv.get().to_pstr();
+		let path = path.to_string_lossy();
+		let path = path.trim_end_matches('/');
+		!path.is_empty() && path == dir
+	});
+	let is = |names: &[&str]| names.iter().any(|name| is_dir(name));
 	if !is(&["privlibexp", "archlibexp"][..]) || is(&["sitelibexp", "sitearchexp"][..]) { return Ok(Ret::empty()); }
 	let site = (0..).map_while(|level| i.caller_frame(level)).find(|frame| frame.is_require);
 	let mut msg = format!("{module} will be removed from the Perl core distribution in the next major release. Please install it from CPAN.");
