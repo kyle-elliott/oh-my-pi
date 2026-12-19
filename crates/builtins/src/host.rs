@@ -3101,6 +3101,10 @@ macro_rules! matches_parser {
 				Ok(Self { matches: matches.clone() })
 			}
 
+			fn from_arg_matches_mut(matches: &mut clap::ArgMatches) -> Result<Self, clap::Error> {
+				Ok(Self { matches: std::mem::take(matches) })
+			}
+
 			fn update_from_arg_matches(
 				&mut self,
 				matches: &clap::ArgMatches,
