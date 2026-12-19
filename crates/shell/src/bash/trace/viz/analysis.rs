@@ -1147,7 +1147,8 @@ fn effects(call: &Call<'_>, references: &[Reference], tainted: &HashSet<String>)
 						| RedirOp::AppendErrClobber
 				) =>
 			{
-				let target = literal(word).unwrap_or_else(|| "dynamic target".to_owned());
+				let target = literal(word);
+				let target = target.as_deref().unwrap_or("dynamic target");
 				if !target.starts_with("/dev/") {
 					add(EffectKind::Write, "✎", "write", format!("writes {target}"));
 				}
