@@ -4,6 +4,7 @@
 //! `--exclude` matched against every trailing part of a path, and `--time` styles.
 
 use std::{
+	borrow::Cow,
 	collections::HashSet,
 	ffi::{OsStr, OsString},
 	fmt::NumBuffer,
@@ -270,10 +271,10 @@ fn last_given<'a>(matches: &ArgMatches, ids: &[&'a str]) -> Option<&'a str> {
 		.map(|(_, id)| id)
 }
 
-fn bytes_to_os(bytes: &[u8]) -> OsString {
+fn bytes_to_os(bytes: &[u8]) -> Cow<'_, OsStr> {
 	match uucore::os_str_from_bytes(bytes) {
-		Ok(value) => value.into_owned(),
-		Err(_) => OsString::from(String::from_utf8_lossy(bytes).into_owned()),
+		Ok(value) => value,
+		Err(_) => Cow::Owned(OsString::from(String::from_utf8_lossy(bytes).into_owned())),
 	}
 }
 
