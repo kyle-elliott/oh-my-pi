@@ -1393,13 +1393,19 @@ fn prototype_problems(proto: &PStr, name: &str) -> Vec<String> {
 		}
 		after_slash = b == b'\\';
 	}
+	if !(after_greedy || in_brackets || bad || bad_after_underscore) { return Vec::new(); }
 	// pv_pretty / sv_uni_display: backslashes doubled in byte strings, other bytes escaped.
-	let shown: String = if proto.utf8 { proto.to_string_lossy().into_owned() } else {
-		proto.bytes.iter().map(|&b| match b {
-			b'\\' => "\\\\".to_owned(),
-			b' '..=b'~' => char::from(b).to_string(),
-			_ => format!("\\x{{{b:x}}}"),
-		}).collect()
+	let shown: std::borrow::Cow<str> = if proto.utf8 { proto.to_string_lossy() } else {
+		use std::fmt::Write as _;
+		let mut shown = String::with_capacity(proto.bytes.len());
+		for &b in &proto.bytes {
+			match b {
+				b'\\' => shown.push_str("\\\\"),
+				b' '..=b'~' => shown.push(char::from(b)),
+				_ => { let _ = write!(shown, "\\x{{{b:x}}}"); }
+			}
+		}
+		shown.into()
 	};
 	let mut problems = Vec::new();
 	if after_greedy { problems.push(format!("Prototype after '{greedy}' for {name} : {shown}")); }
