@@ -1,6 +1,10 @@
 //! Cloud and data command output filters.
 
-use std::{collections::HashSet, fmt::Write as _};
+use std::{
+	borrow::{Borrow, Cow},
+	collections::HashSet,
+	fmt::Write as _,
+};
 
 use serde_json::{Map, Value};
 
@@ -216,13 +220,15 @@ fn compact_aws_service_json(ctx: &MinimizerCtx<'_>, root: &Value) -> Option<Stri
 					.iter()
 					.map(|item| {
 						vec![
-							string_field_map(item, &["DBInstanceIdentifier"]),
-							string_field_map(item, &["Engine"]),
-							string_field_map(item, &["DBInstanceStatus"]),
+							Cow::Owned(string_field_map(item, &["DBInstanceIdentifier"])),
+							Cow::Owned(string_field_map(item, &["Engine"])),
+							Cow::Owned(string_field_map(item, &["DBInstanceStatus"])),
 							item
 								.get("Endpoint")
 								.and_then(Value::as_object)
-								.map_or_else(|| "-".to_string(), |ep| string_field_map(ep, &["Address"])),
+								.map_or(Cow::Borrowed("-"), |ep| {
+									Cow::Owned(string_field_map(ep, &["Address"]))
+								}),
 						]
 					})
 					.collect::<Vec<_>>(),
@@ -566,7 +572,7 @@ fn generic_columns(rows: &[Map<String, Value>]) -> Vec<String> {
 	columns
 }
 
-fn compact_named_rows(headers: &[&str], rows: &[Vec<String>]) -> String {
+fn compact_named_rows<S: Borrow<str>>(headers: &[&str], rows: &[Vec<S>]) -> String {
 	let mut out = String::new();
 	out.push_str(&headers.join("\t"));
 	out.push('\n');
