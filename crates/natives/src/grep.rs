@@ -560,11 +560,13 @@ pub fn grep<'env>(
 		path,
 		ignore_case: ignore_case.unwrap_or(false),
 		multiline: multiline.unwrap_or(false),
-		glob: glob
-			.as_deref()
-			.map(str::trim)
-			.filter(|value| !value.is_empty())
-			.map(str::to_owned),
+		glob: glob.filter(|value| !value.trim().is_empty()).map(|value| {
+			if value.trim().len() == value.len() {
+				value
+			} else {
+				value.trim().to_owned()
+			}
+		}),
 		exclude: exclude.unwrap_or_default(),
 		recursive: recursive.unwrap_or(true),
 		file_type: r#type,
