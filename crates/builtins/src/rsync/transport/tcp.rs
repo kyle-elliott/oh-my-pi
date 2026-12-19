@@ -56,7 +56,7 @@ pub(crate) struct TcpConfig<'a> {
 
 /// The resolver's text for an unknown host or service (`EAI_NONAME`).
 pub(crate) fn unknown_name_text() -> String {
-	sock::gai_text(sock::EAI_NONAME)
+	sock::gai_text(sock::EAI_NONAME).into_owned()
 }
 
 fn socket_failure() -> RsyncError {

@@ -49,8 +49,8 @@ fn startup() {
 }
 
 /// The system message for a WinSock error code.
-pub(super) fn gai_text(code: i32) -> String {
-	crate::host::strip_errno(&io::Error::from_raw_os_error(code))
+pub(super) fn gai_text(code: i32) -> std::borrow::Cow<'static, str> {
+	crate::host::strip_errno(&io::Error::from_raw_os_error(code)).into()
 }
 
 /// Address family for `-4`/`-6`.

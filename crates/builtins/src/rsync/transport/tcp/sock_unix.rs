@@ -33,14 +33,14 @@ pub(super) mod opt {
 }
 
 /// `gai_strerror(code)`.
-pub(super) fn gai_text(code: i32) -> String {
+pub(super) fn gai_text(code: i32) -> std::borrow::Cow<'static, str> {
 	// SAFETY: gai_strerror returns a pointer to a static NUL-terminated string.
 	let text = unsafe { libc::gai_strerror(code) };
 	if text.is_null() {
-		return format!("Unknown error {code}");
+		return format!("Unknown error {code}").into();
 	}
 	// SAFETY: non-null, NUL-terminated, static.
-	unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+	unsafe { CStr::from_ptr(text) }.to_string_lossy()
 }
 
 /// Address family for `-4`/`-6`.
