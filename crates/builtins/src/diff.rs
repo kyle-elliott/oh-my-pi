@@ -560,23 +560,56 @@ fn display_label(label: Option<&OsString>, name: &Path) -> String {
 
 /// Unified/context header field: the label verbatim when given, otherwise
 /// `NAME<TAB>TIMESTAMP` with the GNU timestamp format.
-fn header(label: Option<&OsString>, name: &Path, mtime: Option<SystemTime>, time_zone: &TimeZone) -> String {
+fn header<'a>(
+	label: Option<&'a OsString>,
+	name: &'a Path,
+	mtime: Option<SystemTime>,
+	time_zone: &TimeZone,
+) -> Header<'a> {
 	match label {
-		Some(label) => label.to_string_lossy().into_owned(),
-		None => format!("{}\t{}", name.display(), timestamp(mtime, time_zone)),
+		Some(label) => Header::Label(label),
+		None => Header::Named(name, timestamp(mtime, time_zone)),
+	}
+}
+
+/// A header field, formatted when written.
+enum Header<'a> {
+	Label(&'a OsString),
+	Named(&'a Path, Stamp),
+}
+
+impl fmt::Display for Header<'_> {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Label(label) => f.write_str(&label.to_string_lossy()),
+			Self::Named(name, stamp) => write!(f, "{}\t{stamp}", name.display()),
+		}
 	}
 }
 
 /// GNU header timestamp: `%Y-%m-%d %H:%M:%S.%N %z` in the shell's time zone.
 /// Stdin has no mtime and uses the current time, like GNU. Outside jiff's
 /// range, retain chrono's calendar format and nanoseconds in UTC.
-fn timestamp(mtime: Option<SystemTime>, time_zone: &TimeZone) -> String {
+fn timestamp(mtime: Option<SystemTime>, time_zone: &TimeZone) -> Stamp {
 	let time = mtime.unwrap_or_else(SystemTime::now);
 	match Timestamp::try_from(time) {
-		Ok(timestamp) => timestamp.to_zoned(time_zone.clone()).strftime("%Y-%m-%d %H:%M:%S.%N %z").to_string(),
-		Err(_) => chrono::DateTime::<chrono::Utc>::from(time)
-			.format("%Y-%m-%d %H:%M:%S%.9f %z")
-			.to_string(),
+		Ok(timestamp) => Stamp::Zoned(timestamp.to_zoned(time_zone.clone())),
+		Err(_) => Stamp::Utc(chrono::DateTime::<chrono::Utc>::from(time)),
+	}
+}
+
+/// A header timestamp, formatted when written.
+enum Stamp {
+	Zoned(jiff::Zoned),
+	Utc(chrono::DateTime<chrono::Utc>),
+}
+
+impl fmt::Display for Stamp {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Zoned(zoned) => write!(f, "{}", zoned.strftime("%Y-%m-%d %H:%M:%S.%N %z")),
+			Self::Utc(time) => write!(f, "{}", time.format("%Y-%m-%d %H:%M:%S%.9f %z")),
+		}
 	}
 }
 
