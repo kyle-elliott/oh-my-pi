@@ -9,6 +9,7 @@
 //! no-activation launch API.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	env, fs,
 	os::unix::fs::PermissionsExt,
@@ -257,9 +258,10 @@ fn executable_path(executable: &str, working_directory: Option<&Path>) -> Option
 	if executable.components().count() != 1 {
 		return None;
 	}
-	let cwd = working_directory
-		.map(Path::to_owned)
-		.or_else(|| env::current_dir().ok())?;
+	let cwd: Cow<'_, Path> = match working_directory {
+		Some(directory) => Cow::Borrowed(directory),
+		None => Cow::Owned(env::current_dir().ok()?),
+	};
 	env::split_paths(&env::var_os("PATH")?).find_map(|directory| {
 		usable(if directory.is_absolute() {
 			directory.join(executable)
