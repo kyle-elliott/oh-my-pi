@@ -782,8 +782,9 @@ fn coloralias(interp: &mut Interp<'_>, args: Vec<Sv>, _: Cx) -> PResult<Ret> {
 	let name = text(&args, 0);
 	let aliases = interp.hv(ANSI_ALIASES);
 	if args.len() < 2 {
-		let key = HKey::new(&PStr::from_str(&name.to_ascii_lowercase()));
-		return Ok(Ret::One(aliases.entries().get(&key).map_or(Value::Undef, |v| v.get())));
+		let mut probe = PStr::from_str(&name);
+		probe.bytes.make_ascii_lowercase();
+		return Ok(Ret::One(aliases.entries().get(&probe).map_or(Value::Undef, |v| v.get())));
 	}
 	set_alias(&aliases, &name, &text(&args, 1)).map(Ret::One).map_err(|e| interp.die_msg(e))
 }
