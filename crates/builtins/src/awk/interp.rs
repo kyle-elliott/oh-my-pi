@@ -1640,7 +1640,8 @@ impl<'a> Interp<'a> {
 				self.fnr = Value::Num(0.0);
 				return Ok(true);
 			}
-			let key = self.argv_index.to_string();
+			let mut digits = std::fmt::NumBuffer::new();
+			let key = self.argv_index.format_into(&mut digits);
 			self.argv_index += 1;
 			let Some(arg) = argv.and_then(|argv| self.arrays[argv].get(key.as_bytes()).cloned()) else {
 				continue;
