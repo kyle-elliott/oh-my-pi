@@ -1409,13 +1409,13 @@ fn all_vars(ctx: &mut Ctx<'_, '_>, declared: bool) -> Result<Vec<(BString, Var)>
 
 /// Every function visible to the vproc, sorted by name: `(name, source,
 /// attrs)`.
-pub fn all_functions(ctx: &mut Ctx<'_, '_>) -> Result<Vec<(BString, BString, Attrs)>, Need> {
+pub fn all_functions(
+	ctx: &mut Ctx<'_, '_>,
+) -> Result<Vec<(BString, crate::bash::ir::FuncText, Attrs)>, Need> {
 	Ok(state::scan(&ctx.k.root, ctx.cx.store, ctx.vp, Table::Func)?
 		.into_iter()
 		.filter_map(|(k, r)| match (k, r) {
-			(KeyBuf::Func(n), Record::Func { source, attrs, .. }) => {
-				Some((n, (*source).clone(), attrs))
-			},
+			(KeyBuf::Func(n), Record::Func { source, attrs, .. }) => Some((n, source, attrs)),
 			_ => None,
 		})
 		.collect())
