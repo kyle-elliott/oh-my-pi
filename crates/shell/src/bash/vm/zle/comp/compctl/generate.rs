@@ -392,7 +392,9 @@ const DUMMY: Id = 3;
 /// by position.
 #[derive(Clone, Debug)]
 struct Node {
-	cc:   Cc,
+	/// Shared with the generation's working copy (`makecomplistflags`);
+	/// `DUMMY`'s is written copy-on-write.
+	cc:   Arc<Cc>,
 	ext:  Vec<Id>,
 	xor:  Option<Id>,
 	cond: Vec<Vec<Cond>>,
@@ -411,8 +413,12 @@ impl Arena {
 		for c in [&st.compos, &st.default, &st.first] {
 			a.add(c);
 		}
-		a.nodes
-			.push(Node { cc: Cc::zero(), ext: Vec::new(), xor: None, cond: Vec::new() });
+		a.nodes.push(Node {
+			cc:   Arc::new(Cc::zero()),
+			ext:  Vec::new(),
+			xor:  None,
+			cond: Vec::new(),
+		});
 		for (name, c) in &st.tab {
 			let id = a.add(c);
 			a.tab.insert(name.clone(), id);
@@ -432,7 +438,7 @@ impl Arena {
 		let cond = std::mem::take(&mut flat.cond);
 		self
 			.nodes
-			.push(Node { cc: flat, ext: Vec::new(), xor: None, cond });
+			.push(Node { cc: Arc::new(flat), ext: Vec::new(), xor: None, cond });
 		let ext: Vec<Id> = c.ext.iter().map(|e| self.add(e)).collect();
 		let xor = match &c.xor {
 			None => None,
@@ -1361,7 +1367,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 	/// zsh `makecomplistglobal`.
 	fn makecomplistglobal(&mut self, os: &[u8], incmd: i32, flags: i32) -> G<i32> {
 		self.ccont = cc2::CCCONT;
-		self.ar.nodes[DUMMY].cc.suffix = None;
+		Arc::make_mut(&mut self.ar.nodes[DUMMY].cc).suffix = None;
 		let linwhat = self.c.core.linwhat;
 		let mut cc = None;
 		if linwhat == IN_ENV {
@@ -1372,7 +1378,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		} else if linwhat == IN_MATH {
 			if flags & CFN_DEFAULT == 0 {
 				let insubscr = self.c.tricky.insubscr;
-				let d = &mut self.ar.nodes[DUMMY].cc;
+				let d = Arc::make_mut(&mut self.ar.nodes[DUMMY].cc);
 				if insubscr >= 2 {
 					d.mask = 0;
 					d.suffix = Some(BString::from(if insubscr == 2 { "]" } else { "" }));
@@ -1404,7 +1410,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				} else {
 					cc::FILES | cc::PARAMS
 				};
-				self.ar.nodes[DUMMY].cc.mask = mask;
+				Arc::make_mut(&mut self.ar.nodes[DUMMY].cc).mask = mask;
 				cc = Some(DUMMY);
 				self.c.tricky.keypm = None;
 			}
@@ -2218,9 +2224,9 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		{
 			s.drain(..p.min(s.len()));
 			cc = DUMMY;
-			self.ar.nodes[DUMMY].cc.mask = cc::PARAMS | cc::ENVVARS;
+			Arc::make_mut(&mut self.ar.nodes[DUMMY].cc).mask = cc::PARAMS | cc::ENVVARS;
 		}
-		let n = self.ar.nodes[cc].cc.clone();
+		let n = Arc::clone(&self.ar.nodes[cc].cc);
 		let ooffs = self.c.tricky.offs;
 		if n.mask & cc::DELETE != 0 {
 			delit = true;
@@ -2732,7 +2738,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				}
 			}
 			self.c.tricky.keypm = None;
-			self.ar.nodes[DUMMY].cc.suffix = None;
+			Arc::make_mut(&mut self.ar.nodes[DUMMY].cc).suffix = None;
 		}
 		if !self.errflag && n.ylist.is_some() {
 			let ylist: &[u8] = n.ylist.as_ref().map_or(&[][..], |y| y.as_slice());
