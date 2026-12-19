@@ -1459,10 +1459,9 @@ impl Unpacker<'_, '_, '_> {
 						if fresh != 0 && left != 0 {
 							let total = fresh.checked_mul(left).and_then(|more| more.checked_add(self.out.len()));
 							check_values(total.unwrap_or(usize::MAX))?;
-							let values = self.out[produced..].to_vec();
 							for _ in 0..left {
 								self.tick()?;
-								self.out.extend_from_slice(&values);
+								self.out.extend_from_within(produced..produced + fresh);
 							}
 						}
 						break;
