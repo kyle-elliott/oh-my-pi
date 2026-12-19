@@ -1209,11 +1209,11 @@ fn fork_redirs(
 				Place::Inherit => {},
 			}
 			if libc::chdir(exec.cwd()) != 0 {
-				child_fail(&exec_diag, errno(), 126, texts);
+				child_fail(exec_diag, errno(), 126, texts);
 			}
 			for &(target, src) in &raw {
 				if libc::dup2(src, target) < 0 {
-					child_fail(&exec_diag, errno(), 126, texts);
+					child_fail(exec_diag, errno(), 126, texts);
 				}
 			}
 			for &target in closed {
@@ -1233,7 +1233,7 @@ fn fork_redirs(
 			libc::sigprocmask(libc::SIG_SETMASK, &raw const empty, std::ptr::null_mut());
 			for (res, lim) in &limits {
 				if libc::setrlimit(*res, lim) != 0 {
-					child_fail(&exec_diag, errno(), 126, texts);
+					child_fail(exec_diag, errno(), 126, texts);
 				}
 			}
 			for step in &steps {
@@ -1268,7 +1268,7 @@ fn fork_redirs(
 			}
 			libc::execve(exec.path(), exec.argv.as_ptr().cast(), exec.env.ptrs.as_ptr().cast());
 			let e = errno();
-			child_fail(&exec_diag, e, if e == libc::ENOENT { 127 } else { 126 }, texts);
+			child_fail(exec_diag, e, if e == libc::ENOENT { 127 } else { 126 }, texts);
 		}
 	}
 	// The parent places the child too, so a signal to its group cannot
