@@ -173,6 +173,7 @@ use std::{
 	sync::{Arc, LazyLock, Mutex, PoisonError},
 };
 
+use serde::Serialize;
 use serde_json::Value;
 use url::Url;
 
@@ -538,8 +539,9 @@ impl Fetch {
 	}
 
 	/// A POST request with a JSON body.
-	pub fn post_json(url: impl Into<String>, body: &Value) -> Self {
-		Self { method: "POST", body: Some(body.to_string().into_bytes()), ..Self::get(url) }
+	pub fn post_json(url: impl Into<String>, body: &(impl Serialize + ?Sized)) -> Self {
+		let body = serde_json::to_vec(body).expect("a JSON request body serializes");
+		Self { method: "POST", body: Some(body), ..Self::get(url) }
 			.header("Content-Type", "application/json")
 			.accept_json()
 	}

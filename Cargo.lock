@@ -6295,6 +6295,7 @@ dependencies = [
  "memchr",
  "quick-xml",
  "regex",
+ "serde",
  "serde_json",
  "smallvec",
  "url",

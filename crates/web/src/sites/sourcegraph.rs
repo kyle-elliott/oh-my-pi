@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use url::Url;
 
 use super::{Action, Context, Done, Fetch, Site, arr_of, decode_segment, fetch, str_of};
@@ -63,7 +64,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		if query.is_empty() {
 			return None;
 		}
-		let request = graphql(SEARCH_QUERY, json!({ "query": query }));
+		let request = graphql(SEARCH_QUERY, SearchVariables { query });
 		let query = query.to_owned();
 		return fetch(request, move |reply, _| {
 			let data = reply.json_value()?;
@@ -97,7 +98,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 			return None;
 		}
 		let rev = if rev.is_empty() { "HEAD" } else { rev };
-		let request = graphql(FILE_QUERY, json!({ "name": name, "path": path, "rev": rev }));
+		let request = graphql(FILE_QUERY, FileVariables { name: &name, path: &path, rev });
 		let rev = rev.to_owned();
 		return fetch(request, move |reply, _| {
 			let data = reply.json_value()?;
@@ -115,7 +116,7 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 		});
 	}
 
-	fetch(graphql(REPO_QUERY, json!({ "name": name })), |reply, _| {
+	fetch(graphql(REPO_QUERY, RepoVariables { name: &name }), |reply, _| {
 		let data = reply.json_value()?;
 		let (title, md) = repo_markdown(&data_field(&data)?["repository"])?;
 		Done::new(md, "sourcegraph-repo")
@@ -125,8 +126,32 @@ fn open(url: &Url, _: &Context) -> Option<Action> {
 	})
 }
 
-fn graphql(query: &str, variables: Value) -> Fetch {
-	Fetch::post_json(GRAPHQL, &json!({ "query": query, "variables": variables }))
+/// A GraphQL request body, serialized from borrowed fields.
+#[derive(Serialize)]
+struct Graphql<'a, V> {
+	query:     &'a str,
+	variables: V,
+}
+
+#[derive(Serialize)]
+struct SearchVariables<'a> {
+	query: &'a str,
+}
+
+#[derive(Serialize)]
+struct RepoVariables<'a> {
+	name: &'a str,
+}
+
+#[derive(Serialize)]
+struct FileVariables<'a> {
+	name: &'a str,
+	path: &'a str,
+	rev:  &'a str,
+}
+
+fn graphql(query: &str, variables: impl Serialize) -> Fetch {
+	Fetch::post_json(GRAPHQL, &Graphql { query, variables })
 }
 
 fn data_field(reply: &Value) -> Option<&Value> {
@@ -225,6 +250,8 @@ fn write_file_match(md: &mut String, result: &Value) {
 
 #[cfg(test)]
 mod tests {
+	use serde_json::json;
+
 	use super::{
 		super::{Fetched, testing::run},
 		*,
