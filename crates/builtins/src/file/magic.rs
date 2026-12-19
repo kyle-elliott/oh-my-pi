@@ -1708,11 +1708,13 @@ fn format_general(value: f64, precision: usize, alt: bool) -> String {
 		let rounded = format!("{value:.digits$e}");
 		rounded.split_once('e').and_then(|(_, e)| e.parse::<i32>().ok()).unwrap_or(0)
 	};
-	let strip = |text: String| {
+	let strip = |mut text: String| {
 		if alt || !text.contains('.') {
 			return text;
 		}
-		text.trim_end_matches('0').trim_end_matches('.').to_owned()
+		let len = text.trim_end_matches('0').trim_end_matches('.').len();
+		text.truncate(len);
+		text
 	};
 	if exponent < -4 || exponent >= precision as i32 {
 		let text = format_exp(value, precision - 1, false);
