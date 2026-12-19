@@ -1000,6 +1000,11 @@ impl Host {
 		self.sigpipe.ignored.store(true, Ordering::Relaxed);
 	}
 
+	/// Writes `<name>: <message>` to stderr, leaving the exit status alone.
+	pub fn warn(&mut self, message: impl std::fmt::Display) {
+		let _ = writeln!(self.stderr, "{}: {message}", self.name);
+	}
+
 	/// Writes `<name>: <message>` to stderr and records exit status `code`.
 	pub fn error(&mut self, message: impl std::fmt::Display, code: i32) {
 		let _ = writeln!(self.stderr, "{}: {message}", self.name);
