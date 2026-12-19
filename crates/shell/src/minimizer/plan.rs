@@ -41,9 +41,9 @@ use crate::bash::syntax::{
 
 /// One segment of a safe `&&` / `;` chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChainSegment {
+pub struct ChainSegment<'a> {
 	/// The segment's pipeline verbatim from the source, redirections included.
-	pub command:                   String,
+	pub command:                   &'a str,
 	/// First byte of the pipeline in the original command, before any run
 	/// wrapper.
 	pub source_at:                 u32,
@@ -51,7 +51,7 @@ pub struct ChainSegment {
 	/// wrappers.
 	pub source_len:                u32,
 	/// Leading command word of the segment's first stage, as written.
-	pub program:                   String,
+	pub program:                   &'a str,
 	/// The segment follows `&&`: it runs only when the previous one succeeded.
 	pub run_if_previous_succeeded: bool,
 	/// The segment is followed by `&&`, so its failure must not trip `errexit`.
@@ -60,12 +60,12 @@ pub struct ChainSegment {
 
 /// Outcome of analyzing a raw command string.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommandPlan {
+pub enum CommandPlan<'a> {
 	/// Exactly one simple command. `program` is the leading word (without
 	/// arguments), verbatim from the source.
 	Single {
 		/// Leading command word as written.
-		program: String,
+		program: &'a str,
 	},
 	/// The command contains at least one `|` pipeline. We intentionally do
 	/// NOT identify upstream / downstream programs here — any pipe defeats
@@ -75,7 +75,7 @@ pub enum CommandPlan {
 	/// minimized segment-by-segment, but not as one combined buffer.
 	Chain {
 		/// The segments in execution order.
-		segments: Vec<ChainSegment>,
+		segments: Vec<ChainSegment<'a>>,
 	},
 	/// The command has multiple segments joined by `||`, `&`, or other
 	/// unsupported shell syntax. This shape is left unchanged; the minimizer
@@ -88,7 +88,7 @@ pub enum CommandPlan {
 
 /// Parse `command` with the engine's bash parser and classify its structure.
 #[must_use]
-pub fn analyze(command: &str) -> CommandPlan {
+pub fn analyze(command: &str) -> CommandPlan<'_> {
 	if command.trim().is_empty() {
 		return CommandPlan::Unsupported;
 	}
@@ -116,7 +116,7 @@ const fn is_async(sep: Sep) -> bool {
 	matches!(sep, Sep::Amp | Sep::Disown)
 }
 
-fn classify(program: &Program, src: &str) -> CommandPlan {
+fn classify<'s>(program: &Program, src: &'s str) -> CommandPlan<'s> {
 	// Separator-separated top-level items across all complete commands.
 	let items: Vec<ListItem<'_>> = program
 		.commands
@@ -147,7 +147,14 @@ fn classify(program: &Program, src: &str) -> CommandPlan {
 	classify_pipeline(item.and_or().first(), src).unwrap_or(CommandPlan::Unsupported)
 }
 
-fn classify_chain(items: &[ListItem<'_>], src: &str) -> Option<CommandPlan> {
+fn classify_chain<'s>(items: &[ListItem<'_>], src: &'s str) -> Option<CommandPlan<'s>> {
+	// One item without `&&` / `||` continuations is a single pipeline, never
+	// the two segments a chain needs.
+	if let [item] = items
+		&& item.and_or().rest().len() == 0
+	{
+		return None;
+	}
 	let mut segments = Vec::new();
 
 	for item in items {
@@ -282,7 +289,7 @@ fn safe_simple(command: Command<'_>) -> Option<Simple<'_>> {
 	safe.then_some(simple)
 }
 
-fn simple_segment(pipeline: Pipeline<'_>, src: &str) -> Option<(String, String)> {
+fn simple_segment<'s>(pipeline: Pipeline<'_>, src: &'s str) -> Option<(&'s str, &'s str)> {
 	if pipeline.time().is_some() || pipeline.bang() {
 		return None;
 	}
@@ -313,10 +320,10 @@ fn simple_segment(pipeline: Pipeline<'_>, src: &str) -> Option<(String, String)>
 	if command.trim().is_empty() {
 		return None;
 	}
-	Some((command.to_owned(), program.to_owned()))
+	Some((command, program))
 }
 
-fn classify_pipeline(pipeline: Pipeline<'_>, src: &str) -> Option<CommandPlan> {
+fn classify_pipeline<'s>(pipeline: Pipeline<'_>, src: &'s str) -> Option<CommandPlan<'s>> {
 	let stages = pipeline.stages();
 	if stages.len() > 1 {
 		return Some(CommandPlan::Piped);
@@ -327,7 +334,7 @@ fn classify_pipeline(pipeline: Pipeline<'_>, src: &str) -> Option<CommandPlan> {
 			if program.trim().is_empty() {
 				return None;
 			}
-			Some(CommandPlan::Single { program: program.to_owned() })
+			Some(CommandPlan::Single { program })
 		},
 		// Compound shell syntax (if / for / while / subshell / { ... }) is
 		// not something the minimizer should touch.
@@ -353,14 +360,14 @@ fn classify_pipeline(pipeline: Pipeline<'_>, src: &str) -> Option<CommandPlan> {
 mod tests {
 	use super::*;
 
-	fn program_of(plan: CommandPlan) -> Option<String> {
+	fn program_of(plan: CommandPlan<'_>) -> Option<&str> {
 		match plan {
 			CommandPlan::Single { program } => Some(program),
 			_ => None,
 		}
 	}
 
-	fn chain_of(plan: CommandPlan) -> Option<Vec<ChainSegment>> {
+	fn chain_of(plan: CommandPlan<'_>) -> Option<Vec<ChainSegment<'_>>> {
 		match plan {
 			CommandPlan::Chain { segments } => Some(segments),
 			_ => None,
@@ -377,7 +384,7 @@ mod tests {
 	#[test]
 	fn single_simple_command() {
 		let plan = analyze("git status --short");
-		assert_eq!(program_of(plan), Some("git".to_string()));
+		assert_eq!(program_of(plan), Some("git"));
 	}
 
 	#[test]
@@ -394,18 +401,18 @@ mod tests {
 			chain_of(plan),
 			Some(vec![
 				ChainSegment {
-					command:                   "git diff --stat".to_string(),
+					command:                   "git diff --stat",
 					source_at:                 0,
 					source_len:                15,
-					program:                   "git".to_string(),
+					program:                   "git",
 					run_if_previous_succeeded: false,
 					suppress_errexit:          true,
 				},
 				ChainSegment {
-					command:                   "git diff --name-only".to_string(),
+					command:                   "git diff --name-only",
 					source_at:                 19,
 					source_len:                20,
-					program:                   "git".to_string(),
+					program:                   "git",
 					run_if_previous_succeeded: true,
 					suppress_errexit:          false,
 				},
@@ -420,18 +427,18 @@ mod tests {
 			chain_of(plan),
 			Some(vec![
 				ChainSegment {
-					command:                   "git status".to_string(),
+					command:                   "git status",
 					source_at:                 0,
 					source_len:                10,
-					program:                   "git".to_string(),
+					program:                   "git",
 					run_if_previous_succeeded: false,
 					suppress_errexit:          false,
 				},
 				ChainSegment {
-					command:                   "bun test".to_string(),
+					command:                   "bun test",
 					source_at:                 13,
 					source_len:                8,
-					program:                   "bun".to_string(),
+					program:                   "bun",
 					run_if_previous_succeeded: false,
 					suppress_errexit:          false,
 				},
@@ -446,26 +453,26 @@ mod tests {
 			chain_of(plan),
 			Some(vec![
 				ChainSegment {
-					command:                   "false".to_string(),
+					command:                   "false",
 					source_at:                 0,
 					source_len:                5,
-					program:                   "false".to_string(),
+					program:                   "false",
 					run_if_previous_succeeded: false,
 					suppress_errexit:          true,
 				},
 				ChainSegment {
-					command:                   "echo no".to_string(),
+					command:                   "echo no",
 					source_at:                 9,
 					source_len:                7,
-					program:                   "echo".to_string(),
+					program:                   "echo",
 					run_if_previous_succeeded: true,
 					suppress_errexit:          false,
 				},
 				ChainSegment {
-					command:                   "echo yes".to_string(),
+					command:                   "echo yes",
 					source_at:                 19,
 					source_len:                8,
-					program:                   "echo".to_string(),
+					program:                   "echo",
 					run_if_previous_succeeded: false,
 					suppress_errexit:          false,
 				},

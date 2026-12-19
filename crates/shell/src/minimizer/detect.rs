@@ -404,9 +404,11 @@ fn detect_subcommand(program: &str, args: &[String]) -> Option<String> {
 		// @scope/pkg@1.0 → @scope/pkg). The idx > 0 guard preserves the leading
 		// `@` on scoped packages. This keeps version-pinned invocations routed to
 		// the same filter as their unpinned equivalents.
-		.map(|s| match s.rfind('@') {
-			Some(idx) if idx > 0 => s[..idx].to_string(),
-			_ => s,
+		.map(|mut s| {
+			if let Some(idx) = s.rfind('@').filter(|&idx| idx > 0) {
+				s.truncate(idx);
+			}
+			s
 		}),
 		"pnpm" => first_non_global_arg(
 			args,

@@ -147,20 +147,23 @@ fn is_lint_noise(program: &str, line: &str, exit_code: i32) -> bool {
 	if exit_code != 0 && contains_diagnostic_signal(line) {
 		return false;
 	}
-	let lower = line.to_ascii_lowercase();
-	lower.starts_with("checked ")
-		|| lower.starts_with("found 0")
-		|| lower.starts_with("success:")
-		|| lower.starts_with("all matched files")
-		|| lower.starts_with("done in ")
-		|| matches!(program, "eslint" | "biome") && lower.starts_with("warning: react version")
-		|| matches!(program, "ruff") && lower.starts_with("all checks passed")
-		|| matches!(program, "mypy") && lower.starts_with("success: no issues found")
-		|| matches!(program, "pyright" | "basedpyright") && lower.starts_with("0 errors, 0 warnings")
+	use primitives::starts_with_ignore_ascii_case as starts_with;
+	starts_with(line, "checked ")
+		|| starts_with(line, "found 0")
+		|| starts_with(line, "success:")
+		|| starts_with(line, "all matched files")
+		|| starts_with(line, "done in ")
+		|| matches!(program, "eslint" | "biome") && starts_with(line, "warning: react version")
+		|| matches!(program, "ruff") && starts_with(line, "all checks passed")
+		|| matches!(program, "mypy") && starts_with(line, "success: no issues found")
+		|| matches!(program, "pyright" | "basedpyright") && starts_with(line, "0 errors, 0 warnings")
 		|| matches!(program, "rubocop")
-			&& (lower.starts_with("inspecting ")
-				|| lower == "offenses:"
-				|| lower.ends_with(" files inspected, no offenses detected"))
+			&& (starts_with(line, "inspecting ")
+				|| line.eq_ignore_ascii_case("offenses:")
+				|| primitives::ends_with_ignore_ascii_case(
+					line,
+					" files inspected, no offenses detected",
+				))
 }
 
 /// pyright/basedpyright banner/progress noise: the version banner and the
@@ -309,14 +312,13 @@ fn looks_like_eslint_header(line: &str) -> bool {
 	if line.is_empty() || !looks_like_path(line) {
 		return false;
 	}
-	let lower = line.to_ascii_lowercase();
 	// Drop summary noise that also "looks like a path" (contains a dot) such as
 	// `✖ 3 problems (2 errors, 1 warning)`.
 	!line.starts_with('✖')
 		&& !line.starts_with('×')
-		&& !lower.contains("problem")
-		&& !lower.contains(" error")
-		&& !lower.contains(" warning")
+		&& !primitives::with_ascii_lowercase(line, |lower| {
+			lower.contains("problem") || lower.contains(" error") || lower.contains(" warning")
+		})
 }
 
 /// Parse an eslint stylish diagnostic row (already trimmed of indentation):
@@ -447,7 +449,7 @@ fn is_js_frame_noise(program: &str, trimmed: &str) -> bool {
 			// `│ ...` continuation rows (no leading number) and the post-fix
 			// success summary. `Checked N files` is already covered by the
 			// lowercase `checked ` rule in is_lint_noise.
-			trimmed.starts_with('│') || trimmed.to_ascii_lowercase().starts_with("fixed ")
+			trimmed.starts_with('│') || primitives::starts_with_ignore_ascii_case(trimmed, "fixed ")
 		},
 		"oxlint" => {
 			// Box-drawing closers and progress/summary chatter that carries no
@@ -641,12 +643,13 @@ fn format_code_summary(counts: &BTreeMap<String, usize>) -> String {
 }
 
 fn contains_diagnostic_signal(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.contains("error")
-		|| lower.contains("warning")
-		|| lower.contains("failed")
-		|| lower.contains("panic")
-		|| lower.contains("exception")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.contains("error")
+			|| lower.contains("warning")
+			|| lower.contains("failed")
+			|| lower.contains("panic")
+			|| lower.contains("exception")
+	})
 }
 
 #[cfg(test)]

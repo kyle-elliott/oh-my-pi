@@ -1656,13 +1656,13 @@ async fn run_shell_command_single(
 		if !buffered.exceeded && !command_run.reported_error {
 			let minimized = match minimizer_mode {
 				minimizer::engine::MinimizerMode::WholeCommand => {
-					minimizer::apply(&options.command, &buffered.text, status, config)
+					minimizer::apply(&options.command, buffered.text, status, config)
 				},
 				minimizer::engine::MinimizerMode::None => {
-					minimizer::MinimizerOutput::passthrough(&buffered.text)
+					minimizer::MinimizerOutput::passthrough(buffered.text)
 				},
 				minimizer::engine::MinimizerMode::SegmentedChain => {
-					minimizer::MinimizerOutput::passthrough(&buffered.text)
+					minimizer::MinimizerOutput::passthrough(buffered.text)
 				},
 			};
 			// Surface telemetry only when the filter actually rewrote the output
@@ -1676,7 +1676,7 @@ async fn run_shell_command_single(
 				let output_bytes = u32::try_from(minimized.text.len()).unwrap_or(u32::MAX);
 				minimized_out = Some(MinimizerResult {
 					filter: minimized.filter.to_string(),
-					text: minimized.text,
+					text: minimized.text.into_owned(),
 					original_text,
 					input_bytes: u32::try_from(minimized.input_bytes).unwrap_or(u32::MAX),
 					output_bytes,
@@ -1737,9 +1737,9 @@ async fn run_shell_command_segmented_chain(
 			CommandCaptureMode::Streaming
 		};
 		let source = if segment.suppress_errexit {
-			errexit_suppressed(&segment.command)
+			errexit_suppressed(segment.command)
 		} else {
-			segment.command.clone()
+			segment.command.to_owned()
 		};
 
 		// Only the first segment moves the shell; later ones start wherever
@@ -1780,7 +1780,7 @@ async fn run_shell_command_segmented_chain(
 					let minimized = if command_run.reported_error {
 						minimizer::MinimizerOutput::passthrough(&buffered.text)
 					} else {
-						minimizer::apply(&segment.command, &buffered.text, exit, config)
+						minimizer::apply(segment.command, &buffered.text, exit, config)
 					};
 					capture.push(
 						&buffered.text,
@@ -1827,7 +1827,7 @@ async fn run_shell_command_segmented_chain(
 			);
 			MinimizerResult {
 				filter:        minimized.filter.to_string(),
-				text:          minimized.text,
+				text:          minimized.text.into_owned(),
 				original_text: minimized.original_text.unwrap_or_default(),
 				input_bytes:   u32::try_from(minimized.input_bytes).unwrap_or(u32::MAX),
 				output_bytes:  u32::try_from(minimized.output_bytes).unwrap_or(u32::MAX),

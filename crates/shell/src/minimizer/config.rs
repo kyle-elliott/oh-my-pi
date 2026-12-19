@@ -6,6 +6,7 @@
 //! file.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	fs,
 	path::{Path, PathBuf},
@@ -31,10 +32,13 @@ pub enum OutlineLevel {
 
 impl OutlineLevel {
 	fn parse(raw: &str) -> Option<Self> {
-		match raw.trim().to_ascii_lowercase().as_str() {
-			"default" | "" => Some(Self::Default),
-			"aggressive" => Some(Self::Aggressive),
-			_ => None,
+		let raw = raw.trim();
+		if raw.is_empty() || raw.eq_ignore_ascii_case("default") {
+			Some(Self::Default)
+		} else if raw.eq_ignore_ascii_case("aggressive") {
+			Some(Self::Aggressive)
+		} else {
+			None
 		}
 	}
 }
@@ -191,11 +195,11 @@ impl MinimizerConfig {
 		if !self.enabled {
 			return false;
 		}
-		let key = program.to_lowercase();
-		if self.except.contains(&key) {
+		let key = lowercase_key(program);
+		if self.except.contains(&*key) {
 			return false;
 		}
-		if !self.only.is_empty() && !self.only.contains(&key) {
+		if !self.only.is_empty() && !self.only.contains(&*key) {
 			return false;
 		}
 		true
@@ -204,7 +208,7 @@ impl MinimizerConfig {
 	/// Fetch a per-command TOML table, if any.
 	#[must_use]
 	pub fn per_command(&self, program: &str) -> Option<&toml::Value> {
-		self.per_command.get(&program.to_lowercase())
+		self.per_command.get(&*lowercase_key(program))
 	}
 
 	/// Whether opted-in filters should fall back to pre-PR legacy behavior.
@@ -243,10 +247,10 @@ impl SettingsFile {
 			cfg.enabled = v;
 		}
 		if let Some(list) = self.only {
-			cfg.only = list.into_iter().map(|s| s.to_lowercase()).collect();
+			cfg.only = list.into_iter().map(into_lowercase).collect();
 		}
 		if let Some(list) = self.except {
-			cfg.except = list.into_iter().map(|s| s.to_lowercase()).collect();
+			cfg.except = list.into_iter().map(into_lowercase).collect();
 		}
 		if let Some(n) = self.max_capture_bytes {
 			cfg.max_capture_bytes = n.max(1024);
@@ -261,7 +265,7 @@ impl SettingsFile {
 		}
 		for (k, v) in self.tables {
 			if v.is_table() && k != "filters" && k != "tests" {
-				cfg.per_command.insert(k.to_lowercase(), v);
+				cfg.per_command.insert(into_lowercase(k), v);
 			}
 		}
 	}
@@ -278,8 +282,34 @@ fn resolve_legacy_filters(option: Option<bool>, env_value: Option<&str>) -> bool
 	match option {
 		Some(v) => v,
 		None => env_value.is_some_and(|raw| {
-			matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+			let raw = raw.trim();
+			["1", "true", "yes"]
+				.iter()
+				.any(|truthy| raw.eq_ignore_ascii_case(truthy))
 		}),
+	}
+}
+
+/// `program.to_lowercase()`, borrowed when `program` is already lowercase
+/// ASCII.
+fn lowercase_key(program: &str) -> Cow<'_, str> {
+	if program
+		.bytes()
+		.any(|byte| !byte.is_ascii() || byte.is_ascii_uppercase())
+	{
+		Cow::Owned(program.to_lowercase())
+	} else {
+		Cow::Borrowed(program)
+	}
+}
+
+/// `s.to_lowercase()`, lowering ASCII text in place.
+fn into_lowercase(mut s: String) -> String {
+	if s.is_ascii() {
+		s.make_ascii_lowercase();
+		s
+	} else {
+		s.to_lowercase()
 	}
 }
 

@@ -67,7 +67,12 @@ fn invocation_tool(command: &str) -> Option<CppTool> {
 }
 
 fn token_tool(token: &str) -> Option<CppTool> {
-	direct_tool(&crate::minimizer::detect::program_name(token).to_ascii_lowercase())
+	let name = crate::minimizer::detect::program_name(token);
+	if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+		direct_tool(&name.to_ascii_lowercase())
+	} else {
+		direct_tool(name)
+	}
 }
 
 fn command_tokens(command: &str) -> impl Iterator<Item = &str> {
@@ -238,14 +243,15 @@ fn finish_filtered(input: &str, out: String, exit_code: i32, success_message: &s
 }
 
 fn is_important(line: &str) -> bool {
-	let lower = line.to_ascii_lowercase();
-	lower.contains("error")
-		|| lower.contains("failed")
-		|| lower.contains("failure")
-		|| lower.contains("warning")
-		|| lower.contains("undefined reference")
-		|| lower.contains("build stopped")
-		|| lower.contains("fatal")
+	primitives::with_ascii_lowercase(line, |lower| {
+		lower.contains("error")
+			|| lower.contains("failed")
+			|| lower.contains("failure")
+			|| lower.contains("warning")
+			|| lower.contains("undefined reference")
+			|| lower.contains("build stopped")
+			|| lower.contains("fatal")
+	})
 }
 
 #[cfg(test)]

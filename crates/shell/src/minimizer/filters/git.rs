@@ -77,7 +77,7 @@ pub(crate) fn filter_for(
 		{
 			compact_diff_listing(&cleaned, mode)
 		},
-		Some("diff") => compact_diff_output(&cleaned),
+		Some("diff") => compact_diff_output(&cleaned).unwrap_or(cleaned),
 		Some("show") if is_show_custom_format(ctx.command) => cleaned,
 		Some("show") if keeps_patch_whole(ctx, overlay_program, input, &cleaned, exit_code) => {
 			cleaned
@@ -649,10 +649,10 @@ fn condense_log(input: &str, head: usize, tail: usize) -> String {
 	primitives::head_tail_lines(&out, head, tail)
 }
 
-struct LogEntry {
+struct LogEntry<'a> {
 	hash:    String,
 	subject: String,
-	body:    Vec<String>,
+	body:    Vec<&'a str>,
 	/// Body lines dropped past the per-commit body cap, surfaced as an explicit
 	/// `[…Nln elided…]` marker instead of being silently lost.
 	elided:  usize,
@@ -663,7 +663,7 @@ struct LogEntry {
 /// dropped-char marker so the elision is visible rather than silent.
 const LOG_LINE_WIDTH: usize = 160;
 
-fn push_log_entry(out: &mut String, entry: &LogEntry) {
+fn push_log_entry(out: &mut String, entry: &LogEntry<'_>) {
 	out.push_str(&entry.hash);
 	if !entry.subject.is_empty() {
 		out.push(' ');
@@ -680,9 +680,9 @@ fn push_log_entry(out: &mut String, entry: &LogEntry) {
 	}
 }
 
-fn parse_log_entries(input: &str) -> Vec<LogEntry> {
+fn parse_log_entries(input: &str) -> Vec<LogEntry<'_>> {
 	let mut entries = Vec::new();
-	let mut current: Option<LogEntry> = None;
+	let mut current: Option<LogEntry<'_>> = None;
 
 	for line in input.lines() {
 		if let Some(rest) = line.strip_prefix("commit ") {
@@ -716,7 +716,7 @@ fn parse_log_entries(input: &str) -> Vec<LogEntry> {
 			// `push_log_entry` can emit an explicit `[…Nln elided…]` marker
 			// rather than dropping them silently.
 			if entry.body.len() < 3 {
-				entry.body.push(trimmed.to_string());
+				entry.body.push(trimmed);
 			} else {
 				entry.elided += 1;
 			}
@@ -776,10 +776,9 @@ fn condense_show(input: &str) -> String {
 	};
 	let prelude = &input[..diff_start];
 	let diff = &input[diff_start + 1..];
-	let diff_summary = compact_diff_output(diff);
-	if diff_summary == diff {
+	let Some(diff_summary) = compact_diff_output(diff).filter(|summary| summary != diff) else {
 		return primitives::head_tail_lines(input, 80, 40);
-	}
+	};
 
 	let mut out = String::new();
 	push_show_commit_summary(&mut out, prelude);
@@ -986,8 +985,8 @@ fn has_local_tracking_branch(remote: &str, current: Option<&str>, local: &[Strin
 	current == Some(branch) || local.iter().any(|local| local == branch)
 }
 
-struct DiffFile {
-	path:    String,
+struct DiffFile<'a> {
+	path:    &'a str,
 	added:   usize,
 	removed: usize,
 	hunks:   Vec<DiffHunk>,
@@ -995,7 +994,7 @@ struct DiffFile {
 	binary:  bool,
 }
 
-impl DiffFile {
+impl DiffFile<'_> {
 	/// Nothing recorded since its header, so a following header names it.
 	const fn is_blank(&self) -> bool {
 		self.added == 0 && self.removed == 0 && self.hunks.is_empty() && !self.binary
@@ -1007,21 +1006,23 @@ struct DiffHunk {
 	lines:  Vec<String>,
 }
 
-pub(crate) fn compact_diff_output(input: &str) -> String {
+/// Stat-style summary of a unified diff; `None` when `input` holds no counted
+/// change, so the caller keeps it as is.
+pub(crate) fn compact_diff_output(input: &str) -> Option<String> {
 	let files = parse_unified_diff(input);
 	if files.is_empty() {
-		return input.to_string();
+		return None;
 	}
 
 	let total_added: usize = files.iter().map(|file| file.added).sum();
 	let total_removed: usize = files.iter().map(|file| file.removed).sum();
 	if total_added == 0 && total_removed == 0 {
-		return input.to_string();
+		return None;
 	}
 
 	let mut out = String::new();
 	for file in files.iter().take(20) {
-		out.push_str(&file.path);
+		out.push_str(file.path);
 		out.push_str(" | ");
 		if file.binary {
 			out.push_str("Bin");
@@ -1048,7 +1049,7 @@ pub(crate) fn compact_diff_output(input: &str) -> String {
 	for file in files.iter().take(12) {
 		out.push('\n');
 		out.push_str("File: ");
-		out.push_str(&file.path);
+		out.push_str(file.path);
 		out.push('\n');
 		if file.binary {
 			out.push_str("  Binary files differ\n");
@@ -1073,14 +1074,14 @@ pub(crate) fn compact_diff_output(input: &str) -> String {
 	if files.len() > 12 {
 		let _ = writeln!(out, "\n[…{} files from changes elided…]", files.len() - 12);
 	}
-	out
+	Some(out)
 }
 
-fn parse_unified_diff(input: &str) -> Vec<DiffFile> {
+fn parse_unified_diff(input: &str) -> Vec<DiffFile<'_>> {
 	let mut files = Vec::new();
-	let mut current: Option<DiffFile> = None;
+	let mut current: Option<DiffFile<'_>> = None;
 	let mut current_hunk: Option<DiffHunk> = None;
-	let mut pending_old_path: Option<String> = None;
+	let mut pending_old_path: Option<&str> = None;
 	// Old and new lines still owed by the current `@@ -a,b +c,d @@` header.
 	// While either is nonzero, a line is hunk content classified by its first
 	// byte, so a removed `-- comment` or added `++ item` (shown as `--- …` /
@@ -1132,13 +1133,13 @@ fn parse_unified_diff(input: &str) -> Vec<DiffFile> {
 			continue;
 		}
 		if let Some(path) = line.strip_prefix("--- ") {
-			pending_old_path = Some(path.strip_prefix("a/").unwrap_or(path).to_string());
+			pending_old_path = Some(path.strip_prefix("a/").unwrap_or(path));
 			continue;
 		}
 		if let Some(path) = line.strip_prefix("+++ ") {
 			let path = path.strip_prefix("b/").unwrap_or(path);
 			let path = if path == "/dev/null" {
-				pending_old_path.as_deref().unwrap_or(path)
+				pending_old_path.unwrap_or(path)
 			} else {
 				path
 			};
@@ -1146,25 +1147,15 @@ fn parse_unified_diff(input: &str) -> Vec<DiffFile> {
 			let update_current_path = current.as_ref().is_some_and(DiffFile::is_blank);
 			if update_current_path {
 				if let Some(file) = current.as_mut() {
-					file.path = path.to_string();
+					file.path = path;
 				}
 			} else if let Some(file) = current.take() {
 				files.push(file);
-				current = Some(DiffFile {
-					path:    path.to_string(),
-					added:   0,
-					removed: 0,
-					hunks:   Vec::new(),
-					binary:  false,
-				});
+				current =
+					Some(DiffFile { path, added: 0, removed: 0, hunks: Vec::new(), binary: false });
 			} else {
-				current = Some(DiffFile {
-					path:    path.to_string(),
-					added:   0,
-					removed: 0,
-					hunks:   Vec::new(),
-					binary:  false,
-				});
+				current =
+					Some(DiffFile { path, added: 0, removed: 0, hunks: Vec::new(), binary: false });
 			}
 			pending_old_path = None;
 			continue;
@@ -1198,7 +1189,7 @@ fn parse_unified_diff(input: &str) -> Vec<DiffFile> {
 						files.push(file);
 					}
 					current = Some(DiffFile {
-						path:    binary_diff_path(names).to_string(),
+						path:    binary_diff_path(names),
 						added:   0,
 						removed: 0,
 						hunks:   Vec::new(),
@@ -1216,7 +1207,7 @@ fn parse_unified_diff(input: &str) -> Vec<DiffFile> {
 			&& let Some(file) = current.as_mut()
 			&& file.is_blank()
 		{
-			file.path = unquote_path(path).to_string();
+			file.path = unquote_path(path);
 			continue;
 		}
 		let Some(file) = current.as_mut() else {
@@ -1261,7 +1252,7 @@ fn binary_diff_path(names: &str) -> &str {
 /// The new path of a `diff --git a/<old> b/<new>` header. Unquoted paths may
 /// hold spaces, so a header naming one path twice is split at its middle; a
 /// rename falls back to the second word until its `rename to` line.
-fn parse_diff_git_path(line: &str) -> Option<String> {
+fn parse_diff_git_path(line: &str) -> Option<&str> {
 	let rest = line.strip_prefix("diff --git ")?;
 	let mid = rest.len() / 2;
 	if rest.as_bytes().get(mid) == Some(&b' ')
@@ -1269,12 +1260,12 @@ fn parse_diff_git_path(line: &str) -> Option<String> {
 		&& let Some(new) = unquote_path(&rest[mid + 1..]).strip_prefix("b/")
 		&& old == new
 	{
-		return Some(new.to_string());
+		return Some(new);
 	}
 	let mut parts = rest.split_whitespace();
 	let _old = parts.next()?;
 	let new = parts.next()?;
-	Some(new.strip_prefix("b/").map_or(new, |path| path).to_string())
+	Some(new.strip_prefix("b/").map_or(new, |path| path))
 }
 
 /// A path git printed in C-style quotes (it holds a tab, quote or non-ASCII
@@ -1303,7 +1294,7 @@ fn parse_hunk_counts(line: &str) -> Option<(usize, usize)> {
 	Some((count(old)?, count(new)?))
 }
 
-fn flush_hunk(file: &mut Option<DiffFile>, hunk: &mut Option<DiffHunk>) {
+fn flush_hunk(file: &mut Option<DiffFile<'_>>, hunk: &mut Option<DiffHunk>) {
 	let Some(hunk) = hunk.take() else {
 		return;
 	};
@@ -1316,7 +1307,9 @@ fn push_diff_line(hunk: &mut Option<DiffHunk>, line: &str) {
 	let Some(hunk) = hunk.as_mut() else {
 		return;
 	};
-	hunk.lines.push(primitives::truncate_line(line, 160));
+	hunk
+		.lines
+		.push(primitives::truncate_line(line, 160).into_owned());
 }
 
 fn diff_bar(added: usize, removed: usize) -> String {
@@ -1544,7 +1537,7 @@ fn condense_diff_stat(input: &str) -> String {
 			continue;
 		}
 		if trimmed.contains('|') {
-			entries.push(primitives::truncate_line(trimmed, 140));
+			entries.push(primitives::truncate_line(trimmed, 140).into_owned());
 		}
 	}
 
@@ -1739,21 +1732,20 @@ fn condense_stash_list(input: &str) -> String {
 		// Strip the "WIP on "/"On " prefix but KEEP <branch> — it's the primary
 		// thing users scan a stash list for ("which branch is this stash from?").
 		// Re-emit it compactly as `[branch] <message>` instead of dropping it.
-		let compact = match after_stash
-			.strip_prefix("WIP on ")
-			.or_else(|| after_stash.strip_prefix("On "))
-		{
-			Some(rest) => rest.split_once(": ").map_or_else(
-				|| after_stash.to_string(),
-				|(branch, msg)| format!("[{}] {}", branch.trim(), msg.trim()),
-			),
-			None => after_stash.to_string(),
-		};
 		if !stash_ref.is_empty() {
 			out.push_str(stash_ref);
 			out.push_str(": ");
 		}
-		out.push_str(&compact);
+		match after_stash
+			.strip_prefix("WIP on ")
+			.or_else(|| after_stash.strip_prefix("On "))
+			.and_then(|rest| rest.split_once(": "))
+		{
+			Some((branch, msg)) => {
+				let _ = write!(out, "[{}] {}", branch.trim(), msg.trim());
+			},
+			None => out.push_str(after_stash),
+		}
 		out.push('\n');
 	}
 	if count == 0 {

@@ -79,7 +79,7 @@ fn minimizer_fixtures_clear_savings_gate() {
 /// excerpt) on any violation so the caller can collect every failure.
 fn check_fixture(fixture: &Fixture, cfg: &MinimizerConfig) -> Result<(), String> {
 	let out = minimizer::apply(&fixture.command, &fixture.raw, fixture.exit, cfg);
-	let minimized = out.text.as_str();
+	let minimized: &str = &out.text;
 	let raw_chars = fixture.raw.chars().count();
 	let raw_len = fixture.raw.len();
 	let min_len = minimized.len();

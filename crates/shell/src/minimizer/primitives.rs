@@ -1,6 +1,6 @@
 //! Reusable text transforms shared by minimizer filters.
 
-use std::{collections::BTreeMap, fmt::NumBuffer};
+use std::{borrow::Cow, collections::BTreeMap, fmt::NumBuffer};
 
 use xutf::{LineEnds, Text};
 
@@ -37,6 +37,55 @@ pub const fn reduced(cap: usize, by: usize) -> usize {
 /// context: in recorded sessions, nearly half of the summarized `jq` results
 /// and `git diff`/`git show` patches were followed by a read of the raw output.
 pub const WHOLE_OUTPUT_BYTES: usize = 16 * 1024;
+
+/// Longest text [`with_ascii_lowercase`] lowers on the stack; longer text is
+/// lowered into a heap buffer.
+const STACK_LOWER_BYTES: usize = 256;
+
+/// Call `f` with the ASCII-lowercased `text`, lowered into a stack buffer when
+/// it fits, so per-line case-insensitive checks need no heap allocation.
+#[inline]
+pub fn with_ascii_lowercase<R>(text: &str, f: impl FnOnce(&str) -> R) -> R {
+	let bytes = text.as_bytes();
+	if bytes.len() > STACK_LOWER_BYTES {
+		return f(&text.to_ascii_lowercase());
+	}
+	let mut buf = [std::mem::MaybeUninit::<u8>::uninit(); STACK_LOWER_BYTES];
+	for (slot, byte) in buf.iter_mut().zip(bytes) {
+		slot.write(byte.to_ascii_lowercase());
+	}
+	// SAFETY: the loop initialized the first `bytes.len()` slots with the ASCII
+	// lowercase of valid UTF-8, which turns only ASCII bytes into other ASCII
+	// bytes and so is still valid UTF-8.
+	let lower = unsafe {
+		std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+			buf.as_ptr().cast::<u8>(),
+			bytes.len(),
+		))
+	};
+	f(lower)
+}
+
+/// `text.to_ascii_lowercase().starts_with(prefix)` for an ASCII-lowercase
+/// `prefix`, without lowering `text`.
+#[inline]
+#[must_use]
+pub fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
+	text
+		.as_bytes()
+		.get(..prefix.len())
+		.is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// `text.to_ascii_lowercase().ends_with(suffix)` for an ASCII-lowercase
+/// `suffix`, without lowering `text`.
+#[inline]
+#[must_use]
+pub fn ends_with_ignore_ascii_case(text: &str, suffix: &str) -> bool {
+	let bytes = text.as_bytes();
+	bytes.len() >= suffix.len()
+		&& bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+}
 
 /// Remove ANSI CSI escape sequences while preserving line endings verbatim.
 #[must_use]
@@ -313,12 +362,12 @@ pub fn compact_listing(input: &str, max_lines: usize) -> String {
 /// `max_chars == 0` is treated as "drop the line"; no marker is emitted in
 /// that case since the caller asked for an empty result.
 #[must_use]
-pub fn truncate_line(line: &str, max_chars: usize) -> String {
+pub fn truncate_line(line: &str, max_chars: usize) -> Cow<'_, str> {
 	if max_chars == 0 {
-		return String::new();
+		return Cow::Borrowed("");
 	}
 	if line.len() <= max_chars {
-		return line.to_owned();
+		return Cow::Borrowed(line);
 	}
 	let end = if line.len() < 64 {
 		line
@@ -328,18 +377,19 @@ pub fn truncate_line(line: &str, max_chars: usize) -> String {
 	} else {
 		line.unit_offset::<u32>(max_chars)
 	};
-	let mut out = line[..end].to_owned();
 	let dropped = if line.len() < 64 {
 		line[end..].chars().count()
 	} else {
 		line[end..].transcoded_len::<u32>()
 	};
-	if dropped > 0 {
-		use std::fmt::Write as _;
-		// 5–6 bytes typical; this avoids pulling `itoa` for a marker tally.
-		let _ = write!(out, "…[+{dropped}]");
+	if dropped == 0 {
+		return Cow::Borrowed(line);
 	}
-	out
+	use std::fmt::Write as _;
+	let mut out = line[..end].to_owned();
+	// 5–6 bytes typical; this avoids pulling `itoa` for a marker tally.
+	let _ = write!(out, "…[+{dropped}]");
+	Cow::Owned(out)
 }
 
 /// Keep only the first `head` lines; append a summary marker when truncated.

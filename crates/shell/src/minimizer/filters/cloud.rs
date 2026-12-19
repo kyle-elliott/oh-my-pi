@@ -1,6 +1,10 @@
 //! Cloud and data command output filters.
 
-use std::{collections::HashSet, fmt::Write as _};
+use std::{
+	borrow::{Borrow, Cow},
+	collections::HashSet,
+	fmt::Write as _,
+};
 
 use serde_json::{Map, Value};
 
@@ -216,13 +220,15 @@ fn compact_aws_service_json(ctx: &MinimizerCtx<'_>, root: &Value) -> Option<Stri
 					.iter()
 					.map(|item| {
 						vec![
-							string_field_map(item, &["DBInstanceIdentifier"]),
-							string_field_map(item, &["Engine"]),
-							string_field_map(item, &["DBInstanceStatus"]),
+							Cow::Owned(string_field_map(item, &["DBInstanceIdentifier"])),
+							Cow::Owned(string_field_map(item, &["Engine"])),
+							Cow::Owned(string_field_map(item, &["DBInstanceStatus"])),
 							item
 								.get("Endpoint")
 								.and_then(Value::as_object)
-								.map_or_else(|| "-".to_string(), |ep| string_field_map(ep, &["Address"])),
+								.map_or(Cow::Borrowed("-"), |ep| {
+									Cow::Owned(string_field_map(ep, &["Address"]))
+								}),
 						]
 					})
 					.collect::<Vec<_>>(),
@@ -324,10 +330,9 @@ fn compact_aws_s3_ls_text(input: &str) -> Option<String> {
 			if prefix.is_empty() {
 				passthrough_lines.push(line);
 			} else {
-				rows.push(vec![
-					prefix.join(" ").trim_end_matches('/').to_string(),
-					"prefix".to_string(),
-				]);
+				let mut name = prefix.join(" ");
+				name.truncate(name.trim_end_matches('/').len());
+				rows.push(vec![name, "prefix".to_string()]);
 			}
 			continue;
 		}
@@ -395,7 +400,7 @@ fn compact_aws_logs_events(rows: Vec<&Map<String, Value>>) -> String {
 				vec![
 					string_field_map(event, &["timestamp", "eventTimestamp"]),
 					infer_level(&msg).to_string(),
-					primitives::truncate_line(&msg, MAX_LINE_CHARS),
+					primitives::truncate_line(&msg, MAX_LINE_CHARS).into_owned(),
 				]
 			})
 			.collect::<Vec<_>>(),
@@ -535,28 +540,28 @@ fn generic_columns(rows: &[Map<String, Value>]) -> Vec<String> {
 	let mut columns = Vec::new();
 	for row in rows {
 		for key in row.keys() {
-			let lower = key.to_ascii_lowercase();
-			if (matches!(
-				lower.as_str(),
-				"id"
-					| "name"
-					| "arn"
-					| "status"
-					| "state"
-					| "created"
-					| "modified"
-					| "type"
-					| "engine"
-					| "version"
-			) || lower.ends_with("id")
-				|| lower.ends_with("name")
-				|| lower.ends_with("arn")
-				|| lower.ends_with("status")
-				|| lower.ends_with("state")
-				|| lower.contains("created")
-				|| lower.contains("modified"))
-				&& !columns.contains(key)
-			{
+			let is_column = primitives::with_ascii_lowercase(key, |lower| {
+				matches!(
+					lower,
+					"id"
+						| "name"
+						| "arn"
+						| "status"
+						| "state"
+						| "created"
+						| "modified"
+						| "type"
+						| "engine"
+						| "version"
+				) || lower.ends_with("id")
+					|| lower.ends_with("name")
+					|| lower.ends_with("arn")
+					|| lower.ends_with("status")
+					|| lower.ends_with("state")
+					|| lower.contains("created")
+					|| lower.contains("modified")
+			});
+			if is_column && !columns.contains(key) {
 				columns.push(key.clone());
 			}
 			if columns.len() >= 6 {
@@ -567,7 +572,7 @@ fn generic_columns(rows: &[Map<String, Value>]) -> Vec<String> {
 	columns
 }
 
-fn compact_named_rows(headers: &[&str], rows: &[Vec<String>]) -> String {
+fn compact_named_rows<S: Borrow<str>>(headers: &[&str], rows: &[Vec<S>]) -> String {
 	let mut out = String::new();
 	out.push_str(&headers.join("\t"));
 	out.push('\n');
@@ -725,14 +730,13 @@ fn compact_aws_cloudwatch_events(events: &[&Value]) -> String {
 	let mut out = String::new();
 	let mut count = 0usize;
 	for event in events {
-		let ts = event
-			.get("timestamp")
-			.and_then(serde_json::Value::as_i64)
-			.map_or_else(|| "?".to_string(), epoch_ms_to_iso);
+		match event.get("timestamp").and_then(serde_json::Value::as_i64) {
+			Some(ms) => out.push_str(&epoch_ms_to_iso(ms)),
+			None => out.push('?'),
+		}
 		let msg = event.get("message").and_then(|v| v.as_str()).unwrap_or("?");
 		// Truncate long messages
 		let msg = primitives::truncate_line(msg, MAX_LINE_CHARS);
-		out.push_str(&ts);
 		out.push('\t');
 		out.push_str(&msg);
 		out.push('\n');

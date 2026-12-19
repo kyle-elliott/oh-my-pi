@@ -36,7 +36,7 @@ pub struct MinimizerCtx<'a> {
 #[derive(Debug, Clone)]
 pub struct MinimizerOutput {
 	/// Rewritten output.
-	pub text:          String,
+	pub text:          Cow<'static, str>,
 	/// Whether the filter modified the input at all.
 	pub changed:       bool,
 	/// Byte length of the captured buffer before minimization.
@@ -64,11 +64,11 @@ impl MinimizerOutput {
 		let text = text.into().into_owned();
 		let bytes = text.len();
 		Self {
-			text,
-			changed: false,
-			input_bytes: bytes,
-			output_bytes: bytes,
-			filter: "passthrough",
+			text:          Cow::Owned(text),
+			changed:       false,
+			input_bytes:   bytes,
+			output_bytes:  bytes,
+			filter:        "passthrough",
 			original_text: None,
 		}
 	}
@@ -76,7 +76,8 @@ impl MinimizerOutput {
 	/// Transformed output. Caller-supplied `input_bytes` lets the savings
 	/// metric compare pre- and post-filter sizes.
 	#[must_use]
-	pub const fn transformed(text: String, input_bytes: usize) -> Self {
+	pub fn transformed(text: impl Into<Cow<'static, str>>, input_bytes: usize) -> Self {
+		let text = text.into();
 		let output_bytes = text.len();
 		Self { text, changed: true, input_bytes, output_bytes, filter: "", original_text: None }
 	}
@@ -105,7 +106,7 @@ impl MinimizerOutput {
 	#[must_use]
 	pub fn with_text(mut self, text: String) -> Self {
 		self.output_bytes = text.len();
-		self.text = text;
+		self.text = Cow::Owned(text);
 		self
 	}
 
@@ -130,7 +131,7 @@ pub(crate) fn chain_output(
 	let filter = if changed { "chain" } else { "chain-noop" };
 	let output_bytes = text.len();
 	MinimizerOutput {
-		text,
+		text: Cow::Owned(text),
 		changed,
 		input_bytes,
 		output_bytes,
@@ -139,12 +140,15 @@ pub(crate) fn chain_output(
 	}
 }
 /// Apply the configured filter pipeline to a captured buffer.
+///
 /// Returns the original text unchanged when minimization is disabled, no
-/// filter matches, or a filter panics.
+/// filter matches, or a filter panics. An owned `captured` is moved into the
+/// output (its text when passed through, its `original_text` when rewritten)
+/// rather than copied.
 #[must_use]
-pub fn apply(
+pub fn apply<'a>(
 	command: &str,
-	captured: &str,
+	captured: impl Into<Cow<'a, str>>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {

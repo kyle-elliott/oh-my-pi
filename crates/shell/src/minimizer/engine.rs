@@ -1,6 +1,7 @@
 //! Minimizer pipeline: detect, dispatch, and fail-safe filter execution.
 
 use std::{
+	borrow::Cow,
 	panic::{AssertUnwindSafe, catch_unwind},
 	sync::{
 		LazyLock,
@@ -84,12 +85,13 @@ pub fn should_minimize(command: &str, config: &MinimizerConfig) -> bool {
 /// minimizer itself never formats the reference — ids are assigned by the
 /// session store, not content-addressed, and only the JS layer spells the URL.
 #[must_use]
-pub fn apply(
+pub fn apply<'a>(
 	command: &str,
-	captured: &str,
+	captured: impl Into<Cow<'a, str>>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {
+	let captured = captured.into();
 	let input_bytes = captured.len();
 
 	if input_bytes > config.max_capture_bytes as usize {
@@ -150,8 +152,8 @@ pub fn apply(
 /// passthrough so callers can rollback without recompile.
 fn apply_chain(
 	command: &str,
-	segments: &[plan::ChainSegment],
-	captured: &str,
+	segments: &[plan::ChainSegment<'_>],
+	captured: Cow<'_, str>,
 	_exit_code: i32,
 	_config: &MinimizerConfig,
 ) -> MinimizerOutput {
@@ -169,11 +171,13 @@ fn identity_has_filter(identity: &detect::CommandIdentity, config: &MinimizerCon
 		|| resolve_pipeline(config, &identity.program, subcommand).is_some()
 }
 
-fn chain_has_eligible_segment(segments: &[plan::ChainSegment], config: &MinimizerConfig) -> bool {
+fn chain_has_eligible_segment(
+	segments: &[plan::ChainSegment<'_>],
+	config: &MinimizerConfig,
+) -> bool {
 	segments.iter().any(|segment| {
-		detect::detect(&segment.command)
-			.is_some_and(|identity| identity_has_filter(&identity, config))
-			|| is_common_chain_utility(&segment.program)
+		detect::detect(segment.command).is_some_and(|identity| identity_has_filter(&identity, config))
+			|| is_common_chain_utility(segment.program)
 	})
 }
 
@@ -185,7 +189,7 @@ fn chain_has_eligible_segment(segments: &[plan::ChainSegment], config: &Minimize
 /// and returned to the caller. When such a segment is present we refuse to
 /// segment and leave the chain opaque (passthrough), preserving the original
 /// redirection semantics.
-fn chain_mutates_shell_fds(segments: &[plan::ChainSegment]) -> bool {
+fn chain_mutates_shell_fds(segments: &[plan::ChainSegment<'_>]) -> bool {
 	segments.iter().any(is_shell_fd_mutating_segment)
 }
 
@@ -197,13 +201,11 @@ fn chain_mutates_shell_fds(segments: &[plan::ChainSegment]) -> bool {
 /// are expanded. Resolves the simple direct case from the parsed program word
 /// first so quoted assignments such as `FOO="a b" exec >out` cannot fool the
 /// fallback whitespace scan.
-fn is_shell_fd_mutating_segment(segment: &plan::ChainSegment) -> bool {
-	if is_shell_state_mutating_program(&segment.program) {
+fn is_shell_fd_mutating_segment(segment: &plan::ChainSegment<'_>) -> bool {
+	if is_shell_state_mutating_program(segment.program) {
 		return true;
 	}
-	if matches!(segment.program.as_str(), "command" | "builtin")
-		&& command_wrapper_invokes_mutator(segment)
-	{
+	if matches!(segment.program, "command" | "builtin") && command_wrapper_invokes_mutator(segment) {
 		return true;
 	}
 	false
@@ -213,7 +215,7 @@ fn is_shell_state_mutating_program(program: &str) -> bool {
 	matches!(program, "exec" | "eval" | "source" | "." | "alias" | "unalias")
 }
 
-fn command_wrapper_invokes_mutator(segment: &plan::ChainSegment) -> bool {
+fn command_wrapper_invokes_mutator(segment: &plan::ChainSegment<'_>) -> bool {
 	for word in segment.command.split_whitespace() {
 		if is_shell_state_mutating_program(word) {
 			return true;
@@ -303,7 +305,7 @@ fn is_common_chain_utility(program: &str) -> bool {
 fn apply_identity(
 	identity: &detect::CommandIdentity,
 	command: &str,
-	captured: &str,
+	captured: Cow<'_, str>,
 	exit_code: i32,
 	config: &MinimizerConfig,
 ) -> MinimizerOutput {
@@ -314,16 +316,14 @@ fn apply_identity(
 	let subcommand = identity.subcommand.as_deref();
 
 	if filters::supports(&identity.program, subcommand) {
-		if is_below_minimize_threshold(captured) {
+		if is_below_minimize_threshold(&captured) {
 			return MinimizerOutput::passthrough(captured).labeled("too-short");
 		}
 		let ctx = MinimizerCtx { program: &identity.program, subcommand, command, config };
 		let Ok(rust_output) =
-			catch_unwind(AssertUnwindSafe(|| filters::filter(&ctx, captured, exit_code)))
+			catch_unwind(AssertUnwindSafe(|| filters::filter(&ctx, &captured, exit_code)))
 		else {
-			return MinimizerOutput::passthrough(captured)
-				.labeled(program_label(&identity.program))
-				.with_original(captured);
+			return MinimizerOutput::passthrough(captured).labeled(program_label(&identity.program));
 		};
 		let label = program_label(&identity.program);
 		let overlaid = apply_pipeline_overlay(
@@ -341,12 +341,12 @@ fn apply_identity(
 		if pipeline.skipped_by_exit(exit_code) {
 			return MinimizerOutput::passthrough(captured).labeled("exit-skip");
 		}
-		if is_below_minimize_threshold(captured) || pipeline.skipped_by_size(captured.len()) {
+		if is_below_minimize_threshold(&captured) || pipeline.skipped_by_size(captured.len()) {
 			return MinimizerOutput::passthrough(captured).labeled("too-short");
 		}
-		let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(captured).into_owned()))
+		let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(&captured).into_owned()))
 			.unwrap_or_else(|_| captured.to_string());
-		if text == captured {
+		if text == *captured {
 			return MinimizerOutput::passthrough(captured).labeled("pipeline-noop");
 		}
 		return ensure_success_visible(
@@ -460,13 +460,13 @@ fn apply_pipeline_overlay(
 		return inner.labeled(primary_label);
 	}
 	let text = catch_unwind(AssertUnwindSafe(|| pipeline.apply(&inner.text).into_owned()))
-		.unwrap_or_else(|_| inner.text.clone());
+		.unwrap_or_else(|_| inner.text.to_string());
 	if text == inner.text {
 		return inner.labeled(primary_label);
 	}
 	let output_bytes = text.len();
 	MinimizerOutput {
-		text,
+		text: text.into(),
 		changed: true,
 		input_bytes: inner.input_bytes,
 		output_bytes,
