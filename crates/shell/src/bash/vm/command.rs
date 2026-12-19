@@ -1630,9 +1630,8 @@ fn trace_zsh(
 		}
 		out.push(b' ');
 	}
-	let argv = s.argv.clone();
-	let compound = s.compound.clone();
 	let prefixed = !s.values.is_empty();
+	let argv = current_argv(vp);
 	if argv.is_empty() {
 		out.push(b'\n');
 		xtrace::write(k, cx, vp, out);
@@ -1675,6 +1674,8 @@ fn trace_zsh(
 	if callable {
 		out.extend_from_slice(&xtrace::ps4(k, cx, vp, line));
 	}
+	let s = current_exec(vp).expect("Exec state is created first");
+	let (words, compound) = (&s.argv[first..], &s.compound);
 	for (i, w) in words.iter().enumerate() {
 		if i > 0 {
 			out.push(b' ');
