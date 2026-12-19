@@ -200,8 +200,8 @@ pub(crate) fn parse_operands(
 		} else {
 			None
 		};
-		let probe = dest_arg.clone().unwrap_or_else(|| OsString::from("."));
-		match hostspec(&probe, Some(&mut rsync_port), vfs) {
+		let probe = dest_arg.as_deref().unwrap_or(OsStr::new("."));
+		match hostspec(probe, Some(&mut rsync_port), vfs) {
 			Some(found) => {
 				if let Some(ff) = cfg.files_from_host
 					&& !ff.is_empty()

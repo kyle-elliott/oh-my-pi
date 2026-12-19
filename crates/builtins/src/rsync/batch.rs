@@ -193,12 +193,12 @@ pub(crate) fn open_batch_files(
 	stdin: &mut dyn FnMut() -> Box<dyn Read + Send>,
 ) -> Result<BatchFiles, RsyncError> {
 	let name = opts.batch_name.clone().unwrap_or_default();
-	let name_bytes = os_bytes_lossy(&name).into_owned();
+	let name_bytes = os_bytes_lossy(&name);
 	let operator = OperatorOpts { insecure: opts.insecure_links, confine: None };
 	if opts.write_batch != 0 {
 		let mut sh = name.clone();
 		sh.push(".sh");
-		let sh_bytes = os_bytes_lossy(&sh).into_owned();
+		let sh_bytes = os_bytes_lossy(&sh);
 		let script = resolve(Path::new(&sh));
 		paths::create_operator_file_with(fs, &script, false, 0o700, &operator)
 			.map_err(|e| open_error(cwd, &sh_bytes, &e, RERR_FILESELECT, 257))?;
@@ -209,7 +209,7 @@ pub(crate) fn open_batch_files(
 		let data: Box<dyn Write + Send> = Box::new(io::BufWriter::new(file));
 		return Ok(BatchFiles::Write { data: Arc::new(Mutex::new(data)), script });
 	}
-	let mut data: Box<dyn Read + Send> = if name_bytes == b"-" {
+	let mut data: Box<dyn Read + Send> = if *name_bytes == *b"-" {
 		stdin()
 	} else {
 		let path = resolve(Path::new(&name));
@@ -307,7 +307,7 @@ pub(crate) fn shell_script(
 	}
 	let mut i = 1;
 	while i < raw.len() {
-		let Some(p) = raw[i].clone() else {
+		let Some(p) = raw[i].as_deref() else {
 			i += 1;
 			continue;
 		};

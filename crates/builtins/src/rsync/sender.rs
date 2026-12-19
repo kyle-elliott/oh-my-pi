@@ -211,7 +211,7 @@ pub(crate) fn run_with(
 	if opts.do_compression_threads > 0 {
 		enc.set_threads(opts.do_compression_threads as u32);
 	}
-	let skip = opts.skip_compress.as_ref().map(|s| s.to_string_lossy().into_owned());
+	let skip = opts.skip_compress.as_ref().map(|s| s.to_string_lossy());
 	let mut sender = Sender {
 		ctx,
 		flists,

@@ -213,7 +213,7 @@ impl FlistReceiver {
 		let logger = ctx.logger.clone();
 		let proto = ctx.proto;
 		let inc = ctx.inc_recurse;
-		let fo = ctx.flist_opts.clone();
+		let fo = &ctx.flist_opts;
 		let show_progress = shows_filelist_progress(&ctx);
 		self.install_checks();
 
@@ -234,7 +234,7 @@ impl FlistReceiver {
 				None => None,
 			};
 			if usermap.is_some() || groupmap.is_some() {
-				self.ids.set_maps(proto, &fo, usermap, groupmap);
+				self.ids.set_maps(proto, fo, usermap, groupmap);
 			}
 		}
 
@@ -409,7 +409,7 @@ impl FlistReceiver {
 		};
 
 		if !inc {
-			self.ids.recv_lists(r, proto, &fo)?;
+			self.ids.recv_lists(r, proto, fo)?;
 			self.ids.map_entries(&mut list);
 			if fo.preserve_acls && !fo.numeric_ids {
 				lock(&self.acls).remap_ids(&mut self.ids);
