@@ -1087,10 +1087,22 @@ fn run_pty_sync(
 	let (program, args) = match config.command {
 		PtyCommand::Shell { command, shell } => {
 			let shell = shell.unwrap_or_else(|| "sh".to_owned());
-			let lower = shell.to_lowercase();
-			let flag = if lower.ends_with("cmd.exe") || lower.ends_with("cmd") {
+			// A non-ASCII character lowercases to ASCII only as KELVIN SIGN (`k`,
+			// in none of these names) or as `i` plus a combining dot, so ASCII
+			// case folding matches them exactly.
+			let bytes = shell.as_bytes();
+			let ends_with = |suffix: &[u8]| {
+				bytes.len() >= suffix.len()
+					&& bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+			};
+			let contains = |needle: &[u8]| {
+				bytes
+					.windows(needle.len())
+					.any(|w| w.eq_ignore_ascii_case(needle))
+			};
+			let flag = if ends_with(b"cmd.exe") || ends_with(b"cmd") {
 				"/c"
-			} else if lower.contains("powershell") || lower.contains("pwsh") {
+			} else if contains(b"powershell") || contains(b"pwsh") {
 				"-Command"
 			} else {
 				"-lc"
