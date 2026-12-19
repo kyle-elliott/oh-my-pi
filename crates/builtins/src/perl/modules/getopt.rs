@@ -899,7 +899,7 @@ fn std_parse(interp: &mut Interp<'_>, a: &[Sv], checked: bool) -> PResult<Ret> {
 		_ => None,
 	};
 	let get_value = |interp: &mut Interp<'_>, name: char, value: Value| {
-		if let Some(hash) = &hash { set_hash(interp, hash, hash_key(&name.to_string()), value) }
+		if let Some(hash) = &hash { set_hash(interp, hash, hash_key(name.encode_utf8(&mut [0; 4])), value) }
 		else {
 			let slot = interp.sv(&format!("{package}::opt_{name}"));
 			interp.write_sv(&slot, value)
