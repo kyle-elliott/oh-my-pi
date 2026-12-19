@@ -51,7 +51,7 @@ fn parse_with_range_diagnostics(
 		Ok(parsed) => Ok(parsed),
 		Err(ParseFailure::InvalidAbsoluteRange(error)) => {
 			let enriched = files.read(&section.path).ok().and_then(|read| {
-				super::block::native_block_resolver(&section.path, &read.text, error.start_line)
+				super::block::native_block_resolver(&section.path, read.text(), error.start_line)
 					.filter(|span| span.start == error.start_line && span.end > span.start)
 					.map(|span| error.with_block(span))
 			});
@@ -225,7 +225,7 @@ pub fn header_only_error(path: &str, files: &mut dyn FileSource) -> EditError {
 	match files.try_read(&resolved) {
 		Ok(Some(read)) => EditError::rejected(
 			Rejection::HeaderOnly,
-			format_header_only_message(path, &file_hash(&read.text)),
+			format_header_only_message(path, &file_hash(read.text())),
 		),
 		Ok(None) => EditError::rejected(
 			Rejection::FileNotFound,
@@ -1058,7 +1058,7 @@ fn stage_section(
 	// A section with no tag (missing, or a placeholder like `#AUTO`) never
 	// applies; like an unknown tag, it gets the current tag and context.
 	let Some(tag) = tag else {
-		return Err(mismatch(section, &read.canonical, &read.text, "", store));
+		return Err(mismatch(section, &read.canonical, read.text(), "", store));
 	};
 	if let Some(previous) = canonical_paths.insert(read.canonical.clone(), original.path.clone()) {
 		return Err(EditError::apply(format!(
@@ -1077,7 +1077,7 @@ fn stage_section(
 	let mut apply = apply_with_recovery(
 		section,
 		&read.canonical,
-		&read.text,
+		read.text(),
 		edits,
 		clipboard,
 		store,
@@ -1085,7 +1085,7 @@ fn stage_section(
 	)?;
 	// A REM section's cuts only fill registers; the file is deleted whole.
 	if matches!(parsed.file_op, Some(FileOp::Rem)) {
-		apply.text.clone_from(&read.text);
+		read.text().clone_into(&mut apply.text);
 		apply.first_changed_line = None;
 	}
 	let mut warnings = parsed.warnings.clone();
@@ -1095,10 +1095,10 @@ fn stage_section(
 	warnings.extend(apply.warnings.clone());
 	let engine_op = match parsed.file_op {
 		Some(FileOp::Rem) => EngineFileOp::Delete,
-		_ if apply.text == read.text && parsed.file_op.is_none() => EngineFileOp::Noop,
+		_ if apply.text == read.text() && parsed.file_op.is_none() => EngineFileOp::Noop,
 		_ => EngineFileOp::Update,
 	};
-	let diff = generate_diff_string(&read.text, &apply.text, None, &BlockContextSource {
+	let diff = generate_diff_string(read.text(), &apply.text, None, &BlockContextSource {
 		path:      Some(&section.path),
 		lang:      None,
 		streaming: false,
@@ -1116,7 +1116,7 @@ fn stage_section(
 	let mut item = StagedFile::new(section.path.clone(), read.resolved.location.clone(), engine_op);
 	item.move_to = move_to;
 	item.before_raw = Some(read.raw.clone());
-	item.before.clone_from(&read.text);
+	read.text().clone_into(&mut item.before);
 	item.after = Some(apply.text);
 	item.persisted = persisted;
 	item.diff = diff.diff;

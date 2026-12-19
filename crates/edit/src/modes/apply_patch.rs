@@ -395,7 +395,7 @@ impl FileSource for VirtualFiles<'_> {
 				} else {
 					detect_line_ending(body)
 				};
-				let (bom, text) = if is_notebook {
+				let (bom, lf) = if is_notebook {
 					let text = notebook_to_editable_text(&raw, &resolved.display)
 						.map_err(|error| EditError::apply(error.to_string()))?;
 					// A notebook's editable text is already LF unless a cell
@@ -405,9 +405,16 @@ impl FileSource for VirtualFiles<'_> {
 					} else {
 						text
 					};
-					("", text)
+					("", Some(text))
 				} else {
-					(bom, normalize_to_lf(body).into_owned())
+					(
+						bom,
+						if let Cow::Owned(lf) = normalize_to_lf(body) {
+							Some(lf)
+						} else {
+							None
+						},
+					)
 				};
 				Arc::new(FileRead {
 					resolved: resolved.clone(),
@@ -415,7 +422,7 @@ impl FileSource for VirtualFiles<'_> {
 					raw,
 					bom,
 					ending,
-					text,
+					lf,
 					is_notebook,
 				})
 			},

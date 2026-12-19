@@ -162,7 +162,7 @@ fn preview_section(
 			Err(err) => return Err(err),
 		};
 		if streaming {
-			let (diff, first, file_op) = streaming_diff(target, &read.text, clipboard)
+			let (diff, first, file_op) = streaming_diff(target, read.text(), clipboard)
 				.map_err(crate::error::EditError::apply)?;
 			result.diff = Some(diff);
 			result.first_changed_line = first;
@@ -175,13 +175,13 @@ fn preview_section(
 		}
 		let parsed = target.parse()?;
 		if target.file_hash.is_none() {
-			return Err(mismatch(target, &read.canonical, &read.text, "", store));
+			return Err(mismatch(target, &read.canonical, read.text(), "", store));
 		}
 		// A `REM` section holds only bodyless `CUT`s, which still fill registers.
 		let applied = apply_with_recovery(
 			target,
 			&read.canonical,
-			&read.text,
+			read.text(),
 			&parsed.edits,
 			clipboard,
 			store,
@@ -196,7 +196,7 @@ fn preview_section(
 			Some(FileOp::Move { dest }) => Some(dest.clone()),
 			_ => None,
 		};
-		if applied.text == read.text || matches!(parsed.file_op, Some(FileOp::Rem)) {
+		if applied.text == read.text() || matches!(parsed.file_op, Some(FileOp::Rem)) {
 			if parsed.file_op.is_some() {
 				result.diff = Some(String::new());
 				return Ok(());
@@ -206,7 +206,7 @@ fn preview_section(
 				target.path
 			)));
 		}
-		let diff = generate_diff_string(&read.text, &applied.text, None, &BlockContextSource {
+		let diff = generate_diff_string(read.text(), &applied.text, None, &BlockContextSource {
 			path:      Some(&target.path),
 			lang:      None,
 			streaming: false,
