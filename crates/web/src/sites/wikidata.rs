@@ -2,7 +2,7 @@
 //! claims and notable Wikipedia sitelinks from the `EntityData` API, with the
 //! referenced entities' labels resolved in one `wbgetentities` query.
 
-use std::{cmp::Ordering, collections::HashMap, fmt::Write as _};
+use std::{borrow::Cow, cmp::Ordering, collections::HashMap, fmt::Write as _};
 
 use serde_json::Value;
 use url::Url;
@@ -240,7 +240,7 @@ fn render(qid: &str, entity: &Value, labels: &HashMap<&str, &str>) -> String {
 		md.push_str("## Properties\n\n");
 		let mut lines = Vec::new();
 		for (property, claims) in claims {
-			let mut values: Vec<String> = Vec::new();
+			let mut values: Vec<Cow<'_, str>> = Vec::new();
 			for claim in claims.as_array().into_iter().flatten() {
 				if claim.get("rank").and_then(Value::as_str) == Some("deprecated") {
 					continue;
@@ -255,12 +255,7 @@ fn render(qid: &str, entity: &Value, labels: &HashMap<&str, &str>) -> String {
 			if values.is_empty() {
 				continue;
 			}
-			let shown = values
-				.iter()
-				.take(VALUES_PER_PROPERTY)
-				.cloned()
-				.collect::<Vec<_>>()
-				.join(", ");
+			let shown = values[..values.len().min(VALUES_PER_PROPERTY)].join(", ");
 			let overflow = if values.len() > VALUES_PER_PROPERTY {
 				format!(" […{} values elided…]", values.len() - VALUES_PER_PROPERTY)
 			} else {
@@ -307,7 +302,7 @@ fn render(qid: &str, entity: &Value, labels: &HashMap<&str, &str>) -> String {
 }
 
 /// A claim's main snak as display text.
-fn claim_value(claim: &Value, labels: &HashMap<&str, &str>) -> Option<String> {
+fn claim_value<'a>(claim: &'a Value, labels: &HashMap<&'a str, &'a str>) -> Option<Cow<'a, str>> {
 	let snak = claim.get("mainsnak")?;
 	if snak.get("snaktype")?.as_str()? != "value" {
 		return None;
@@ -317,12 +312,12 @@ fn claim_value(claim: &Value, labels: &HashMap<&str, &str>) -> Option<String> {
 	match datavalue.get("type")?.as_str()? {
 		"wikibase-entityid" => {
 			let id = value.get("id")?.as_str()?;
-			Some(labels.get(id).copied().unwrap_or(id).to_owned())
+			Some(Cow::Borrowed(labels.get(id).copied().unwrap_or(id)))
 		},
-		"string" => Some(value.as_str()?.to_owned()),
+		"string" => Some(Cow::Borrowed(value.as_str()?)),
 		"time" => {
 			let time = value.get("time")?.as_str()?;
-			Some(time_text(time, u64_of(value, "precision").unwrap_or(0)))
+			Some(Cow::Owned(time_text(time, u64_of(value, "precision").unwrap_or(0))))
 		},
 		"quantity" => {
 			let amount = value.get("amount")?.as_str()?;
@@ -333,14 +328,16 @@ fn claim_value(claim: &Value, labels: &HashMap<&str, &str>) -> Option<String> {
 				.and_then(unit_id)
 				.and_then(|id| labels.get(id));
 			Some(match unit {
-				Some(unit) => format!("{amount} {unit}"),
-				None => amount.to_owned(),
+				Some(unit) => Cow::Owned(format!("{amount} {unit}")),
+				None => Cow::Borrowed(amount),
 			})
 		},
-		"monolingualtext" => Some(value.get("text")?.as_str()?.to_owned()),
-		"globecoordinate" => {
-			Some(format!("{:.4}, {:.4}", f64_of(value, "latitude")?, f64_of(value, "longitude")?))
-		},
+		"monolingualtext" => Some(Cow::Borrowed(value.get("text")?.as_str()?)),
+		"globecoordinate" => Some(Cow::Owned(format!(
+			"{:.4}, {:.4}",
+			f64_of(value, "latitude")?,
+			f64_of(value, "longitude")?
+		))),
 		_ => None,
 	}
 }
