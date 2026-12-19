@@ -1859,7 +1859,8 @@ fn filter_gradle_dependencies(input: &str) -> String {
 		}
 	}
 
-	result.trim_end().to_string()
+	result.truncate(result.trim_end().len());
+	result
 }
 
 // ── Other-task filter (light Build-style strip) ──────────────────────────────

@@ -324,10 +324,9 @@ fn compact_aws_s3_ls_text(input: &str) -> Option<String> {
 			if prefix.is_empty() {
 				passthrough_lines.push(line);
 			} else {
-				rows.push(vec![
-					prefix.join(" ").trim_end_matches('/').to_string(),
-					"prefix".to_string(),
-				]);
+				let mut name = prefix.join(" ");
+				name.truncate(name.trim_end_matches('/').len());
+				rows.push(vec![name, "prefix".to_string()]);
 			}
 			continue;
 		}
@@ -725,14 +724,13 @@ fn compact_aws_cloudwatch_events(events: &[&Value]) -> String {
 	let mut out = String::new();
 	let mut count = 0usize;
 	for event in events {
-		let ts = event
-			.get("timestamp")
-			.and_then(serde_json::Value::as_i64)
-			.map_or_else(|| "?".to_string(), epoch_ms_to_iso);
+		match event.get("timestamp").and_then(serde_json::Value::as_i64) {
+			Some(ms) => out.push_str(&epoch_ms_to_iso(ms)),
+			None => out.push('?'),
+		}
 		let msg = event.get("message").and_then(|v| v.as_str()).unwrap_or("?");
 		// Truncate long messages
 		let msg = primitives::truncate_line(msg, MAX_LINE_CHARS);
-		out.push_str(&ts);
 		out.push('\t');
 		out.push_str(&msg);
 		out.push('\n');

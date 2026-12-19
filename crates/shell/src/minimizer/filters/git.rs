@@ -1739,21 +1739,20 @@ fn condense_stash_list(input: &str) -> String {
 		// Strip the "WIP on "/"On " prefix but KEEP <branch> — it's the primary
 		// thing users scan a stash list for ("which branch is this stash from?").
 		// Re-emit it compactly as `[branch] <message>` instead of dropping it.
-		let compact = match after_stash
-			.strip_prefix("WIP on ")
-			.or_else(|| after_stash.strip_prefix("On "))
-		{
-			Some(rest) => rest.split_once(": ").map_or_else(
-				|| after_stash.to_string(),
-				|(branch, msg)| format!("[{}] {}", branch.trim(), msg.trim()),
-			),
-			None => after_stash.to_string(),
-		};
 		if !stash_ref.is_empty() {
 			out.push_str(stash_ref);
 			out.push_str(": ");
 		}
-		out.push_str(&compact);
+		match after_stash
+			.strip_prefix("WIP on ")
+			.or_else(|| after_stash.strip_prefix("On "))
+			.and_then(|rest| rest.split_once(": "))
+		{
+			Some((branch, msg)) => {
+				let _ = write!(out, "[{}] {}", branch.trim(), msg.trim());
+			},
+			None => out.push_str(after_stash),
+		}
 		out.push('\n');
 	}
 	if count == 0 {

@@ -344,13 +344,11 @@ fn compact_kubectl_services(items: &[Value]) -> String {
 		// Ports
 		let ports = format_k8s_ports(spec.get("ports").and_then(|v| v.as_array()));
 
-		let display = if namespace == "default" {
-			name.to_string()
-		} else {
-			format!("{namespace}/{name}")
-		};
-
-		let _ = writeln!(out, "{display}\t{svc_type}\t{cluster_ip}\t{external_ip}\t{ports}");
+		if namespace != "default" {
+			out.push_str(namespace);
+			out.push('/');
+		}
+		let _ = writeln!(out, "{name}\t{svc_type}\t{cluster_ip}\t{external_ip}\t{ports}");
 		count += 1;
 	}
 	out.push('\n');
