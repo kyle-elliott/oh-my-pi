@@ -205,8 +205,11 @@ fn get_substrings(
 		let before = count(0..whole.start);
 		let mbegin = before + ksh;
 		let mend = before + count(whole) + ksh - 1;
-		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), mbegin.to_string().as_bytes(), 10)?;
-		params::setnparam(ex, b"MEND", Number::Int(mend), mend.to_string().as_bytes(), 10)?;
+		let mut buf = std::fmt::NumBuffer::new();
+		let text = mbegin.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MBEGIN", Number::Int(mbegin), text, 10)?;
+		let text = mend.format_into(&mut buf).as_bytes();
+		params::setnparam(ex, b"MEND", Number::Int(mend), text, 10)?;
 		if nelem > 0 {
 			let mut mbegin = Vec::with_capacity(nelem);
 			let mut mend = Vec::with_capacity(nelem);
