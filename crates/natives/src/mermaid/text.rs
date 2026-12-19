@@ -159,13 +159,21 @@ pub fn normalize_label(label: &str) -> String {
 	let text = replace_tags(&text, &["b", "strong", "i", "em", "u", "s", "del"], false, "");
 	let text = strip_paired_marker(&text, "**");
 	let text = strip_single_star_emphasis(&text);
-	let text = strip_paired_marker(&text, "~~");
-	let text = mermaid_codes_to_html(&text);
-	let text = remap_c1_controls(omp_web::entities::decode_html_entities(&text));
-	let text = if text.contains(['\t', '\r', '\u{c}']) {
-		text.replace(['\t', '\r', '\u{c}'], " ")
+	let stripped = strip_paired_marker(&text, "~~");
+	let html = mermaid_codes_to_html(&stripped);
+	let decoded = remap_c1_controls(omp_web::entities::decode_html_entities(&html));
+	let text = if decoded.contains(['\t', '\r', '\u{c}']) {
+		decoded.replace(['\t', '\r', '\u{c}'], " ")
 	} else {
-		text.into_owned()
+		// A borrowed result is the unchanged `html` (or `stripped` under it):
+		// hand back that owned buffer instead of copying it.
+		match decoded {
+			Cow::Owned(text) => text,
+			Cow::Borrowed(_) => match html {
+				Cow::Owned(text) => text,
+				Cow::Borrowed(_) => stripped,
+			},
+		}
 	};
 	if text.is_ascii() {
 		return text;

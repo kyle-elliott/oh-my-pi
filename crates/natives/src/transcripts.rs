@@ -18,7 +18,7 @@ use std::{
 };
 
 use grep_matcher::{Match, Matcher};
-use jiff::{Timestamp, tz::TimeZone};
+use jiff::{Timestamp, civil, tz::TimeZone};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use omp_xfs::grep::Engine;
@@ -469,17 +469,25 @@ pub fn transcript_stats<'env>(
 			ct,
 			move |file, records| {
 				let paired = pair_calls(records);
-				let mut buckets: HashMap<Option<String>, (u32, u32)> = HashMap::new();
+				let mut buckets: HashMap<StatKey<'_>, (u32, u32)> = HashMap::new();
 				for row in paired.calls.iter().filter(|row| matcher.matches(row)) {
 					let key = match by {
-						TranscriptStatsKey::Tool => Some(row.call.tool.to_string()),
-						TranscriptStatsKey::Model => row.call.model.as_deref().map(str::to_owned),
-						TranscriptStatsKey::Version => row.call.version.as_deref().map(str::to_owned),
+						TranscriptStatsKey::Tool => StatKey::Text(&row.call.tool),
+						TranscriptStatsKey::Model => row
+							.call
+							.model
+							.as_deref()
+							.map_or(StatKey::None, StatKey::Text),
+						TranscriptStatsKey::Version => row
+							.call
+							.version
+							.as_deref()
+							.map_or(StatKey::None, StatKey::Text),
 						TranscriptStatsKey::Day => Timestamp::from_millisecond(row.call.at)
 							.ok()
 							.filter(|_| row.call.at > 0)
-							.map(|at| at.to_zoned(zone.clone()).date().to_string()),
-						TranscriptStatsKey::PerTranscript => None,
+							.map_or(StatKey::None, |at| StatKey::Day(at.to_zoned(zone.clone()).date())),
+						TranscriptStatsKey::PerTranscript => StatKey::None,
 					};
 					let bucket = buckets.entry(key).or_default();
 					bucket.0 += 1;
@@ -489,7 +497,12 @@ pub fn transcript_stats<'env>(
 				}
 				buckets
 					.into_iter()
-					.map(|(key, (calls, errors))| TranscriptStat { file, key, calls, errors })
+					.map(|(key, (calls, errors))| TranscriptStat {
+						file,
+						key: key.into_string(),
+						calls,
+						errors,
+					})
 					.collect()
 			},
 			|_| 0.0,
@@ -538,6 +551,25 @@ pub fn transcript_messages(
 // ─────────────────────────────────────────────────────────────────────────────
 // Scanning
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// A [`transcript_stats`] bucket, borrowed from the transcript's calls and
+/// stringified once per bucket.
+#[derive(PartialEq, Eq, Hash)]
+enum StatKey<'a> {
+	Text(&'a str),
+	Day(civil::Date),
+	None,
+}
+
+impl StatKey<'_> {
+	fn into_string(self) -> Option<String> {
+		match self {
+			Self::Text(text) => Some(text.to_owned()),
+			Self::Day(day) => Some(day.to_string()),
+			Self::None => None,
+		}
+	}
+}
 
 /// A half-open `[since, until)` span of Unix milliseconds.
 #[derive(Clone, Copy)]
@@ -1050,9 +1082,14 @@ fn call_output(file: u32, row: &CallRow<'_>, texts: &[Utterance<'_>]) -> Transcr
 		result: outcome.map(|outcome| excerpt(&outcome.text, RESULT_EDGE).into_owned()),
 		result_chars: outcome.map(|outcome| clamp_u32(outcome.text.encode_utf16().count() as u64)),
 		is_error: outcome.map(|outcome| outcome.is_error),
-		reasoning: row
-			.reasoning
-			.map(|anchor| tail(&reasoning_text(texts, anchor), REASONING_CHARS).into_owned()),
+		reasoning: row.reasoning.map(|anchor| {
+			let text = reasoning_text(texts, anchor);
+			let cut = match tail(&text, REASONING_CHARS) {
+				Cow::Owned(cut) => Some(cut),
+				Cow::Borrowed(_) => None,
+			};
+			cut.unwrap_or(text)
+		}),
 		model: row.call.model.as_deref().map(str::to_owned),
 		version: row.call.version.as_deref().map(str::to_owned),
 	}
@@ -1142,7 +1179,12 @@ fn trimmed(text: Cow<'_, str>) -> Cow<'_, str> {
 	match text {
 		Cow::Borrowed(text) => Cow::Borrowed(text.trim()),
 		Cow::Owned(text) if text.trim().len() == text.len() => Cow::Owned(text),
-		Cow::Owned(text) => Cow::Owned(text.trim().to_owned()),
+		Cow::Owned(mut text) => {
+			text.truncate(text.trim_end().len());
+			let lead = text.len() - text.trim_start().len();
+			text.drain(..lead);
+			Cow::Owned(text)
+		},
 	}
 }
 

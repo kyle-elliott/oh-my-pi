@@ -1,5 +1,7 @@
 //! Mermaid sequence-diagram parser and column-based terminal renderer.
 
+use std::borrow::Cow;
+
 use crate::mermaid::{
 	ansi::{CharRole, ColorMode, Theme},
 	canvas::{Canvas, Cell, RoleCanvas, to_cells},
@@ -493,10 +495,10 @@ pub fn render(text: &str, config: &AsciiConfig, mode: ColorMode, theme: &Theme) 
 			set_cell(&mut canvas, &mut roles, x, top, h, CharRole::Border);
 		}
 		set_cell(&mut canvas, &mut roles, right, top, tr, CharRole::Border);
-		let header = if block.label.is_empty() {
-			block.kind.keyword().to_owned()
+		let header: Cow<'_, str> = if block.label.is_empty() {
+			Cow::Borrowed(block.kind.keyword())
 		} else {
-			format!("{} [{}]", block.kind.keyword(), block.label)
+			Cow::Owned(format!("{} [{}]", block.kind.keyword(), block.label))
 		};
 		for (line_index, line) in split_lines(&header).enumerate() {
 			let y = top + line_index as i32;

@@ -235,7 +235,11 @@ fn into_iso_diff(diff: Diff) -> IsoDiff {
 			.files
 			.into_iter()
 			.map(|f| IsoFileChange {
-				path: f.path.to_string_lossy().into_owned(),
+				path: f
+					.path
+					.into_os_string()
+					.into_string()
+					.unwrap_or_else(|path| path.to_string_lossy().into_owned()),
 				op:   to_napi_change_kind(f.op),
 				diff: f.diff,
 			})

@@ -169,8 +169,8 @@ pub fn parse_key(value: &str) -> CoreResult<KeyName> {
 /// Names the closest accepted key names so a near miss (`cmdd`, `pgup`,
 /// `minsu`) is one edit away from working.
 fn unknown_key_message(value: &str) -> String {
-	let wanted = value.trim().to_ascii_lowercase();
-	if wanted == "plus" {
+	let wanted = value.trim();
+	if wanted.eq_ignore_ascii_case("plus") {
 		return format!(
 			"unsupported key `{value}`: `+` is shifted, so press `shift+equal`; `numpad_add` is the \
 			 keypad key"
@@ -178,7 +178,7 @@ fn unknown_key_message(value: &str) -> String {
 	}
 	let mut close: Vec<(usize, &str)> = KEY_NAMES
 		.iter()
-		.map(|&(name, _)| (edit_distance(&wanted, name), name))
+		.map(|&(name, _)| (edit_distance(wanted, name), name))
 		.filter(|&(distance, name)| distance <= (name.len() / 3).max(1))
 		.collect();
 	close.sort_by_key(|&(distance, _)| distance);
@@ -197,11 +197,12 @@ fn unknown_key_message(value: &str) -> String {
 	}
 }
 
-/// Levenshtein distance between two short ASCII-ish names.
+/// Levenshtein distance between two short ASCII-ish names, ASCII-case-folding
+/// `a`.
 fn edit_distance(a: &str, b: &str) -> usize {
 	let b: Vec<char> = b.chars().collect();
 	let mut row: Vec<usize> = (0..=b.len()).collect();
-	for (i, ca) in a.chars().enumerate() {
+	for (i, ca) in a.chars().map(|c| c.to_ascii_lowercase()).enumerate() {
 		let mut diagonal = row[0];
 		row[0] = i + 1;
 		for (j, &cb) in b.iter().enumerate() {

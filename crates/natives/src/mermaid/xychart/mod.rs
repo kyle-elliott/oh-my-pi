@@ -1,11 +1,13 @@
 pub mod colors;
 pub mod parser;
 
+use std::borrow::Cow;
+
 use colors::{CHART_ACCENT_FALLBACK, get_series_color};
 use parser::parse_xy_chart;
 
 use super::{
-	ansi::{CharRole, ColorMode, Theme, colorize_text},
+	ansi::{CharRole, ColorMode, Theme, push_colorized},
 	canvas::{Canvas, Cell, Grid, RoleCanvas, to_cells},
 	flowchart::AsciiConfig,
 	text::display_width,
@@ -865,7 +867,7 @@ fn colorize_row(
 			return;
 		}
 		if let Some(color) = color {
-			output.push_str(&colorize_text(buffer, color, mode));
+			push_colorized(output, buffer, color, mode);
 		} else {
 			output.push_str(buffer);
 		}
@@ -1034,10 +1036,10 @@ fn to_scientific(rendered: &str) -> String {
 	let first = digits.find(|character| character != '0').unwrap_or(0);
 	let exponent = point as i32 - first as i32 - 1;
 	let significant = digits[first..].trim_end_matches('0');
-	let mantissa = if significant.len() <= 1 {
-		significant.to_owned()
+	let mantissa: Cow<'_, str> = if significant.len() <= 1 {
+		Cow::Borrowed(significant)
 	} else {
-		format!("{}.{}", &significant[..1], &significant[1..])
+		Cow::Owned(format!("{}.{}", &significant[..1], &significant[1..]))
 	};
 	format!(
 		"{}{mantissa}e{}{exponent}",
@@ -1137,8 +1139,11 @@ mod tests {
 			);
 			let output = render(&source, &config(false), ColorMode::Html, &theme);
 			let (legend, plot) = output.split_once('\n').unwrap();
-			assert!(legend.contains(&colorize_text("─", &colors[0], ColorMode::Html)), "{legend}");
-			assert!(legend.contains(&colorize_text("─", &colors[1], ColorMode::Html)), "{legend}");
+			for color in &colors[..2] {
+				let mut swatch = String::new();
+				push_colorized(&mut swatch, "─", color, ColorMode::Html);
+				assert!(legend.contains(&swatch), "{legend}");
+			}
 			assert!(!plot.contains(&first_style), "{plot}");
 			assert!(plot.contains(&last_style), "{plot}");
 		}

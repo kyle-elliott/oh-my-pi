@@ -135,7 +135,7 @@ pub struct EditUrlResolution {
 }
 
 /// One file's streamed diff preview.
-#[napi(object)]
+#[napi(object, object_from_js = false)]
 pub struct EditFilePreview {
 	/// Display path as authored (after suffix recovery).
 	pub path:               String,
@@ -145,12 +145,12 @@ pub struct EditFilePreview {
 	/// Model-facing error text.
 	pub error:              Option<String>,
 	/// `create` | `update` | `delete`.
-	pub op:                 Option<String>,
+	pub op:                 Option<&'static str>,
 	pub rename:             Option<String>,
 }
 
 /// A batch of previews for one session generation.
-#[napi(object)]
+#[napi(object, object_from_js = false)]
 pub struct EditPreviewBatch {
 	/// Monotonically increasing per session.
 	pub generation: u32,
@@ -172,7 +172,7 @@ impl From<PreviewBatch> for EditPreviewBatch {
 					diff:               file.diff,
 					first_changed_line: file.first_changed_line,
 					error:              file.error,
-					op:                 file.op.map(|op| op.as_str().to_owned()),
+					op:                 file.op.map(|op| op.as_str()),
 					rename:             file.rename,
 				})
 				.collect(),
@@ -518,10 +518,19 @@ impl EditWriter for TsfnWriter {
 			request.op.as_str()
 		};
 		let payload = EditWriteRequest {
-			path:         request.absolute.to_string_lossy().into_owned(),
+			path:         request
+				.absolute
+				.into_os_string()
+				.into_string()
+				.unwrap_or_else(|path| path.to_string_lossy().into_owned()),
 			display_path: request.display,
 			op:           op.to_owned(),
-			move_to:      request.move_to.map(|p| p.to_string_lossy().into_owned()),
+			move_to:      request.move_to.map(|path| {
+				path
+					.into_os_string()
+					.into_string()
+					.unwrap_or_else(|path| path.to_string_lossy().into_owned())
+			}),
 			content:      request.content,
 			flush_lsp:    request.flush_lsp,
 			lsp_batch_id: request.lsp_batch_id,
@@ -769,7 +778,12 @@ impl EditSession {
 						path:               file.absolute.to_string_lossy().into_owned(),
 						display_path:       file.display,
 						op:                 file.op.as_str().to_owned(),
-						move_to:            file.move_to.map(|p| p.to_string_lossy().into_owned()),
+						move_to:            file.move_to.map(|path| {
+							path
+								.into_os_string()
+								.into_string()
+								.unwrap_or_else(|path| path.to_string_lossy().into_owned())
+						}),
 						diff:               file.diff,
 						first_changed_line: file.first_changed_line,
 						old_text:           file.old_text,

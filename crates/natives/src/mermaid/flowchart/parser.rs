@@ -818,11 +818,10 @@ fn merge_style_map<K: PartialEq + Clone>(
 }
 
 fn register_state_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], node: MermaidNode) {
-	let id = node.id.clone();
-	if graph.node(&id).is_none() {
+	track_in_subgraph(stack, &node.id);
+	if graph.node(&node.id).is_none() {
 		graph.nodes.push(node);
 	}
-	track_in_subgraph(stack, &id);
 }
 
 fn ensure_state_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], id: &str) {
@@ -864,8 +863,13 @@ fn parse_edge_line(line: &str, graph: &mut MermaidGraph, stack: &mut [MermaidSub
 		};
 		remaining = rest;
 
-		for source in &previous {
-			for target in &next {
+		// Both groups hold at least one id. The last edge from each source
+		// takes that source, and the very last edge takes the label.
+		let (last_target, targets) = next.split_last().expect("node group is never empty");
+		let last_source = previous.len() - 1;
+		let mut label = label;
+		for (index, source) in previous.into_iter().enumerate() {
+			for target in targets {
 				graph.edges.push(MermaidEdge {
 					source:          source.clone(),
 					target:          target.clone(),
@@ -875,6 +879,18 @@ fn parse_edge_line(line: &str, graph: &mut MermaidGraph, stack: &mut [MermaidSub
 					has_arrow_end:   arrow.has_arrow_end,
 				});
 			}
+			graph.edges.push(MermaidEdge {
+				source,
+				target: last_target.clone(),
+				label: if index == last_source {
+					label.take()
+				} else {
+					label.clone()
+				},
+				style: arrow.style,
+				has_arrow_start: arrow.has_arrow_start,
+				has_arrow_end: arrow.has_arrow_end,
+			});
 		}
 		previous = next;
 	}
@@ -929,11 +945,10 @@ fn consume_node<'a>(
 }
 
 fn register_node(graph: &mut MermaidGraph, stack: &mut [MermaidSubgraph], node: MermaidNode) {
-	let id = node.id.clone();
-	if graph.node(&id).is_none() {
+	track_in_subgraph(stack, &node.id);
+	if graph.node(&node.id).is_none() {
 		graph.nodes.push(node);
 	}
-	track_in_subgraph(stack, &id);
 }
 
 fn track_in_subgraph(stack: &mut [MermaidSubgraph], id: &str) {

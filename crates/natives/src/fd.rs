@@ -66,7 +66,7 @@ fn normalize_fuzzy_into<'a>(out: &'a mut String, value: &str) -> &'a str {
 
 /// Write `value.to_lowercase()` into `out`, allocating only for non-ASCII
 /// text, whose context-dependent lowering (final sigma) `str` owns.
-fn lowercase_into<'a>(out: &'a mut String, value: &str) -> &'a str {
+pub(crate) fn lowercase_into<'a>(out: &'a mut String, value: &str) -> &'a str {
 	out.clear();
 	if value.is_ascii() {
 		out.push_str(value);

@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
 	iso::{IsoBackendKind, from_napi_kind, to_napi_kind},
-	task,
+	js, task,
 };
 
 /// Build the JS `VcsError` on the JS thread and hand it to napi as the
@@ -1759,12 +1759,12 @@ pub fn vcs_git_clone<'e>(
 	})
 }
 /// Detach copied Git metadata.
-#[napi]
+#[napi(ts_return_type = "Promise<string>")]
 pub fn vcs_detach_git_dir(
 	worktree_root: String,
 	source_common_dir: String,
 	signal: Option<Unknown>,
-) -> Promise<String> {
+) -> Promise<js::StaticStr> {
 	let ct = task::CancelToken::new(None, signal);
 	task::blocking_mapped("vcs.detachGitDir", ct, rich_error, canceled_error, move |ct| {
 		if ct.heartbeat().is_err() {
@@ -1772,12 +1772,11 @@ pub fn vcs_detach_git_dir(
 		}
 		omp_vcs::git::detach_git_dir(Path::new(&worktree_root), Path::new(&source_common_dir)).map(
 			|v| {
-				match v {
+				js::StaticStr(match v {
 					core::DetachGitDirResult::NoGit => "no-git",
 					core::DetachGitDirResult::Independent => "independent",
 					core::DetachGitDirResult::Detached => "detached",
-				}
-				.into()
+				})
 			},
 		)
 	})

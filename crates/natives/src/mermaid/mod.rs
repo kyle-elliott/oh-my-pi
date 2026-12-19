@@ -90,25 +90,28 @@ pub enum DiagramKind {
 /// Anything unrecognized is treated as a flowchart (which also covers state
 /// diagrams).
 pub fn detect_diagram_kind(text: &str) -> DiagramKind {
-	let first = text
-		.trim()
-		.lines()
-		.next()
-		.unwrap_or("")
-		.trim()
-		.to_lowercase();
+	let first = text.trim().lines().next().unwrap_or("").trim();
+	// A non-ASCII character lowercases to ASCII only as KELVIN SIGN (`k`) or as
+	// `i` plus a combining dot, so ASCII case folding matches these `k`-free
+	// keywords exactly. The boundary character is lowercased to keep KELVIN
+	// SIGN a word character.
 	let starts_with_word = |prefix: &str| {
 		first
-			.strip_prefix(prefix)
-			.is_some_and(|rest| rest.chars().next().is_none_or(|c| !word_char(c)))
+			.get(..prefix.len())
+			.is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+			&& first[prefix.len()..]
+				.chars()
+				.next()
+				.and_then(|c| c.to_lowercase().next())
+				.is_none_or(|c| !word_char(c))
 	};
 	if starts_with_word("xychart-beta") || starts_with_word("xychart") {
 		DiagramKind::XyChart
-	} else if first == "sequencediagram" {
+	} else if first.eq_ignore_ascii_case("sequencediagram") {
 		DiagramKind::Sequence
-	} else if first == "classdiagram" {
+	} else if first.eq_ignore_ascii_case("classdiagram") {
 		DiagramKind::Class
-	} else if first == "erdiagram" {
+	} else if first.eq_ignore_ascii_case("erdiagram") {
 		DiagramKind::Er
 	} else {
 		DiagramKind::Flowchart

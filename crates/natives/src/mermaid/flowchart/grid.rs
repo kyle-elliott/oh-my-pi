@@ -403,8 +403,10 @@ pub fn create_mapping(graph: &mut AsciiGraph) {
 	}
 	// Label placement widens columns, so it keeps declaration order.
 	for edge in 0..graph.edges.len() {
-		let path = graph.edges[edge].path.clone();
+		// Sizing reads only the path and the grid, so lend the path out.
+		let path = std::mem::take(&mut graph.edges[edge].path);
 		increase_grid_size_for_path(graph, &path);
+		graph.edges[edge].path = path;
 		routing::determine_label_line(graph, edge);
 	}
 

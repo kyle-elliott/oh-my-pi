@@ -469,11 +469,7 @@ fn validate_snapshot(context: &Context, snapshot: &Snapshot) -> anyhow::Result<(
 }
 
 fn effective_default(context: &Context, mime_type: &str) -> anyhow::Result<String> {
-	context.run(Path::new(XDG_MIME), &[
-		"query".to_owned(),
-		"default".to_owned(),
-		mime_type.to_owned(),
-	])
+	context.run(Path::new(XDG_MIME), &["query", "default", mime_type])
 }
 
 /// Best-effort refresh of `mimeinfo.cache` for the user applications directory.
@@ -489,7 +485,7 @@ fn effective_default(context: &Context, mime_type: &str) -> anyhow::Result<Strin
 /// is non-fatal: the manual paste fallback still completes login.
 fn refresh_desktop_database(context: &Context, applications_directory: &Path) {
 	if let Some(directory) = applications_directory.to_str() {
-		let _ = context.run(Path::new(UPDATE_DESKTOP_DATABASE), &[directory.to_owned()]);
+		let _ = context.run(Path::new(UPDATE_DESKTOP_DATABASE), &[directory]);
 	}
 }
 

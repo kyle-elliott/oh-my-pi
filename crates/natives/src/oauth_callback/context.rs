@@ -7,6 +7,7 @@ use std::{
 };
 #[cfg(any(unix, test))]
 use std::{
+	ffi::OsStr,
 	fs::File,
 	io::Read,
 	process::{Command, Stdio},
@@ -100,11 +101,15 @@ impl Context {
 	/// Run one executable directly with bounded output and cooperative tree
 	/// cleanup.
 	#[cfg(any(unix, test))]
-	pub(super) fn run(&self, program: &Path, args: &[String]) -> Result<String> {
+	pub(super) fn run<A: AsRef<OsStr>>(&self, program: &Path, args: &[A]) -> Result<String> {
 		self.check()?;
 		#[cfg(test)]
 		if let Some(runner) = &self.runner {
-			return runner(program, args);
+			let args: Vec<String> = args
+				.iter()
+				.map(|arg| arg.as_ref().to_string_lossy().into_owned())
+				.collect();
+			return runner(program, &args);
 		}
 
 		ensure_private_dir(&self.directory)?;
@@ -179,7 +184,12 @@ impl Context {
 		}
 		String::from_utf8(stdout)
 			.context("native command stdout was not UTF-8")
-			.map(|output| output.trim().to_owned())
+			.map(|mut output| {
+				output.truncate(output.trim_end().len());
+				let lead = output.len() - output.trim_start().len();
+				output.drain(..lead);
+				output
+			})
 	}
 }
 

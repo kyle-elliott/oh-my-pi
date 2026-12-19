@@ -32,6 +32,7 @@ mod viewer;
 mod win32;
 
 use std::{
+	borrow::Cow,
 	collections::HashMap,
 	fmt::Write as _,
 	panic::AssertUnwindSafe,
@@ -1814,13 +1815,13 @@ impl Worker {
 			| Request::AxSnapshot { target, .. }
 			| Request::AxQuery { target, .. }
 			| Request::AxDelta { target, .. }
-			| Request::AxElementAt { target, .. } => (target.clone(), None),
-			Request::AxFocused { .. } => (Target::Desktop, None),
+			| Request::AxElementAt { target, .. } => (Cow::Borrowed(target), None),
+			Request::AxFocused { .. } => (Cow::Owned(Target::Desktop), None),
 			Request::AxNode { reference, .. }
 			| Request::AxAttributes { reference, .. }
 			| Request::AxChildren { reference, .. }
 			| Request::AxParent { reference, .. } => match self.registry.target(reference) {
-				Ok(key) => (Target::parse(&key), Some(reference.as_str())),
+				Ok(key) => (Cow::Owned(Target::parse(&key)), Some(reference.as_str())),
 				Err(_) => return,
 			},
 			// Input, and reads that show no app's own UI (listings, menus, feeds,
@@ -1840,13 +1841,15 @@ impl Worker {
 	/// its window or app first waits for it to settle.
 	fn note_sent(&mut self, request: &Request) {
 		let target = match (request, request.target(), request.reference()) {
-			(Request::RaiseWindow { id, .. }, ..) => Target::Window(id.clone()),
-			(_, Some(target), _) => target.clone(),
-			(_, None, Some(reference)) => self
-				.registry
-				.target(reference)
-				.map_or(Target::Desktop, |key| Target::parse(&key)),
-			(_, None, None) => Target::Desktop,
+			(Request::RaiseWindow { id, .. }, ..) => Cow::Owned(Target::Window(id.clone())),
+			(_, Some(target), _) => Cow::Borrowed(target),
+			(_, None, Some(reference)) => Cow::Owned(
+				self
+					.registry
+					.target(reference)
+					.map_or(Target::Desktop, |key| Target::parse(&key)),
+			),
+			(_, None, None) => Cow::Owned(Target::Desktop),
 		};
 		let (window, app) = self.input_scope(&target, request.reference());
 		self.sent.note(window, app, Instant::now());

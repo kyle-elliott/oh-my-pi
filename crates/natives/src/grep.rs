@@ -492,18 +492,13 @@ pub fn has_match(
 	};
 
 	let pattern_utf8;
-	let pattern_string;
 	let pattern_ref: &str = match &pattern {
 		Either::A(js_str) => {
 			pattern_utf8 = js_str.into_utf8()?;
 			pattern_utf8.as_str()?
 		},
-		Either::B(buf) => {
-			pattern_string = std::str::from_utf8(buf.as_ref())
-				.map_err(|err| Error::from_reason(format!("Invalid UTF-8 in pattern: {err}")))?
-				.to_owned();
-			&pattern_string
-		},
+		Either::B(buf) => std::str::from_utf8(buf.as_ref())
+			.map_err(|err| Error::from_reason(format!("Invalid UTF-8 in pattern: {err}")))?,
 	};
 
 	let engine =
@@ -565,11 +560,13 @@ pub fn grep<'env>(
 		path,
 		ignore_case: ignore_case.unwrap_or(false),
 		multiline: multiline.unwrap_or(false),
-		glob: glob
-			.as_deref()
-			.map(str::trim)
-			.filter(|value| !value.is_empty())
-			.map(str::to_owned),
+		glob: glob.filter(|value| !value.trim().is_empty()).map(|value| {
+			if value.trim().len() == value.len() {
+				value
+			} else {
+				value.trim().to_owned()
+			}
+		}),
 		exclude: exclude.unwrap_or_default(),
 		recursive: recursive.unwrap_or(true),
 		file_type: r#type,
