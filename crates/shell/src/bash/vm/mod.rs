@@ -1221,10 +1221,12 @@ impl Kernel {
 							BString::from("zsh")
 						}
 					} else {
-						let argv0 =
+						let mut argv0 =
 							state::dollar0(store, vp, &self.argv0).unwrap_or_else(|_| self.argv0.clone());
-						let base = argv0.rsplit(|&c| c == b'/').next().unwrap_or_default();
-						BString::from(base)
+						if let Some(slash) = argv0.iter().rposition(|&c| c == b'/') {
+							argv0.drain(..=slash);
+						}
+						argv0
 					};
 					return site(named, name, 0);
 				},

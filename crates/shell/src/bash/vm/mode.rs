@@ -354,7 +354,7 @@ pub fn leave_call(
 	zsh_body: bool,
 ) -> Result<(), StoreError> {
 	if saved.keep_underscore {
-		let rec = saved.underscore.clone().map(Record::Misc);
+		let rec = saved.underscore.map(Record::Misc);
 		state::store_record(root, store, vp, KeyBuf::Misc(MiscKey::LastArg), rec);
 	}
 	// zsh `endpatternscope`, before the options come back: the body's own
@@ -363,7 +363,7 @@ pub fn leave_call(
 		&& state::zsh_option(root, store, vp, ZshOpt::Localpatterns)?
 		&& pat_disables(store, vp)? != saved.pat_disables
 	{
-		let words = saved.pat_disables.clone();
+		let words = saved.pat_disables;
 		let rec = (!words.is_empty()).then_some(Record::Words(words));
 		state::store_record(root, store, vp, KeyBuf::Misc(MiscKey::ZshPatDisables), rec);
 	}

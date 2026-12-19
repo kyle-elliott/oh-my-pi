@@ -981,7 +981,7 @@ fn expand(
 			let word = &unit.words[st(vp).keywords[i - cmd.assigns.len()] as usize];
 			let res =
 				expanding(k, vp, cx, Slot::Assigns, word.parks, line, |ex| ex.scalar(unit, word));
-			let text = match res {
+			let mut text = match res {
 				Ok(v) => v,
 				Err(flow) => return Some(flow),
 			};
@@ -990,8 +990,9 @@ fn expand(
 				Some(n) => (BString::from(n), true),
 				None => (BString::from(&text[..eq]), false),
 			};
-			let value = BString::from(text.get(eq + 1..).unwrap_or_default());
-			(name, append, word.node, None, AssignValue::Scalar(value))
+			let cut = (eq + 1).min(text.len());
+			text.drain(..cut);
+			(name, append, word.node, None, AssignValue::Scalar(text))
 		};
 		scratch(vp).logs[Slot::Assigns as usize].clear();
 		// A prefix assignment through a name reference binds the target in
@@ -2065,14 +2066,16 @@ fn lookup(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, typeset: bool
 					sc.exec.as_mut().expect("exec").target = Some(Target::External(target));
 				},
 				hashed => {
-					let path = if std_path {
-						BString::from(probe::standard_path(k.engine.config().platform))
+					let path: Cow<'static, [u8]> = if std_path {
+						Cow::Borrowed(probe::standard_path(k.engine.config().platform).as_bytes())
 					} else {
-						state::lookup(&k.root, cx.store, vp, b"PATH")
-							.ok()
-							.flatten()
-							.and_then(|v| v.as_scalar().map(BString::from))
-							.unwrap_or_default()
+						Cow::Owned(
+							state::lookup(&k.root, cx.store, vp, b"PATH")
+								.ok()
+								.flatten()
+								.and_then(|v| v.as_scalar().map(<[u8]>::to_vec))
+								.unwrap_or_default(),
+						)
 					};
 					// `checkhash`: the hashed path first, if it is still an
 					// executable file.
@@ -2442,8 +2445,7 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, line: u32) 
 					},
 				};
 			}
-			let exec_as = st(vp).exec_as.clone();
-			let env = if exec_as.as_ref().is_some_and(|e| e.clear_env) {
+			let env = if st(vp).exec_as.as_ref().is_some_and(|e| e.clear_env) {
 				EnvView::new(Vec::new())
 			} else {
 				match build_env(k, cx, vp) {
@@ -2481,7 +2483,8 @@ fn dispatch(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, op: Op, line: u32) 
 			}
 			let job = k.job_id(cx.store);
 			let pgroup = super::jobctl::pgroup(k, cx, vp, job);
-			let argv = spawn_argv(&st(vp).argv, exec_as.as_deref());
+			let s = st(vp);
+			let argv = spawn_argv(&s.argv, s.exec_as.as_deref());
 			let (argv, env) = if vp.mode.dialect() == crate::bash::ids::Dialect::Zsh {
 				zsh_argv0(k, cx, vp, argv, env)
 			} else {
@@ -2664,8 +2667,7 @@ fn spawned_external(
 		Err(err) if vp.mode.dialect() == crate::bash::ids::Dialect::Zsh => {
 			// zsh `execute`: `%e: NAME` with the name as written;
 			// 126 for `EACCES` and `ENOEXEC`, else 127.
-			let name = st(vp).argv[0].clone();
-			let msg = format!("{}: {name}", super::redir::zsh_errno(&err)).into();
+			let msg = format!("{}: {}", super::redir::zsh_errno(&err), st(vp).argv[0]).into();
 			k.diag(cx, vp, line, Diag::Usage { msg });
 			let s = st(vp);
 			s.status = if err.kind() == std::io::ErrorKind::PermissionDenied
@@ -2751,8 +2753,7 @@ fn zsh_restricted_external(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, line
 		.iter()
 		.map(|(n, _)| n)
 		.find(|n| super::zsh::params::is_restricted(n))
-		.or_else(|| Some(&s.argv[0]).filter(|a| a.contains(&b'/')))
-		.cloned();
+		.or_else(|| Some(&s.argv[0]).filter(|a| a.contains(&b'/')));
 	let Some(what) = what else {
 		return false;
 	};
@@ -3435,15 +3436,16 @@ fn load_body(
 	// after it).
 	k.clock_stale();
 	let source = match state::record(cx.store, vp, Key::Func(BStr::new(name)))? {
-		Some(Record::Func { source, .. }) => (**source).clone(),
-		_ => BString::default(),
+		Some(Record::Func { source, .. }) => Some(source.clone()),
+		_ => None,
 	};
+	let source = source.as_deref().map_or(&b""[..], |s| s.as_slice());
 	let feat = if mode.dialect() == crate::bash::ids::Dialect::Zsh {
 		crate::bash::syntax::Features::ZSH
 	} else {
 		crate::bash::syntax::Features::NONE
 	};
-	let Some(f) = ir::function_from_source(&source, mode, feat) else {
+	let Some(f) = ir::function_from_source(source, mode, feat) else {
 		return Ok(None);
 	};
 	let unit = k.engine.intern(Arc::unwrap_or_clone(f.body));
@@ -4213,7 +4215,7 @@ fn builtin_zsh_stop(
 fn exec_builtin(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, line: u32) -> Option<Flow> {
 	const USAGE: &[u8] =
 		b"exec: usage: exec [-cl] [-a name] [command [argument ...]] [redirection ...]\n";
-	let argv = std::mem::take(&mut st(vp).argv);
+	let mut argv = std::mem::take(&mut st(vp).argv);
 	let mut how = ExecAs::default();
 	let mut i = 1;
 	let mut bad = None;
@@ -4264,7 +4266,7 @@ fn exec_builtin(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, line: u32) -> O
 		s.stage = Stage::Output;
 		return None;
 	}
-	let Some(name) = argv.get(i).cloned() else {
+	let Some(name) = argv.get(i) else {
 		// No command: the redirections stay in effect.
 		if let Some(io) = scratch(vp).io.as_mut() {
 			io.saved.clear();
@@ -4292,13 +4294,14 @@ fn exec_builtin(k: &mut Kernel, vp: &mut Vproc, cx: &mut Cx<'_>, line: u32) -> O
 		// (then the shell exits); only `posixbuiltins` limits it to
 		// externals.
 		None
-	} else if names_path(k, &name) {
-		Some(Target::External(absolute(&vp.cwd, &name)))
+	} else if names_path(k, name) {
+		Some(Target::External(absolute(&vp.cwd, name)))
 	} else {
 		Some(Target::Search)
 	};
+	argv.drain(..i);
 	let s = st(vp);
-	s.argv = argv[i..].to_vec();
+	s.argv = argv;
 	s.target = target;
 	s.exec_as = Some(Box::new(how));
 	s.control = Some(Transfer::Exec);
@@ -4947,8 +4950,8 @@ fn run_script_file(
 		Err(key) => return Some(Flow::Block(key)),
 		Ok(ProbeResult::Bytes(Ok(head))) => head,
 		Ok(ProbeResult::Bytes(Err(msg))) => {
-			let name = st(vp).argv[0].clone();
-			k.diag(cx, vp, line, Diag::Usage { msg: format!("{name}: {msg}").into() });
+			let msg = format!("{}: {msg}", st(vp).argv[0]).into();
+			k.diag(cx, vp, line, Diag::Usage { msg });
 			let s = st(vp);
 			s.status = 126;
 			s.stage = Stage::Finish;
@@ -5274,11 +5277,11 @@ fn zsh_refused(
 				s.target = Some(Target::Interp(run));
 				return None;
 			}
-			BString::from(prog)
+			prog
 		} else {
-			BString::from(rest)
+			rest
 		};
-		format!("{pth}: bad interpreter: {interp}: {}", super::redir::zsh_errno(&err))
+		format!("{pth}: bad interpreter: {}: {}", BStr::new(interp), super::redir::zsh_errno(&err))
 	} else if enoexec {
 		st(vp).target = Some(Target::Script(path.clone()));
 		return None;

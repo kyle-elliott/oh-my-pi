@@ -429,7 +429,7 @@ fn foreground(ctx: &mut Ctx<'_, '_>, word: Option<&BString>) -> R {
 	ctx.vp.jobs.set_current(number);
 	let job = ctx.vp.jobs.get(number).expect("movable");
 	let (text, wd, vpid) = (job.text.clone(), job.wd.clone(), job.vpid);
-	let mut line = text.to_vec();
+	let mut line: Vec<u8> = text.into();
 	line.extend_from_slice(&wd_note(ctx, &wd, b"\t")?);
 	line.push(b'\n');
 	ctx.out(&line);
@@ -459,7 +459,7 @@ fn background(ctx: &mut Ctx<'_, '_>, word: Option<&BString>) -> i32 {
 		ctx.usage(format!("job {number} already in background"));
 		return 0;
 	}
-	let (text, wd, vpid, os_pid) = (job.text.clone(), job.wd.clone(), job.vpid, job.os_pid);
+	let (wd, vpid, os_pid) = (job.wd.clone(), job.vpid, job.os_pid);
 	// POSIX: `bg` sets `$!` to the job's process group.
 	ctx.vp.last_bg = LastBg::new(vpid);
 	if let Some(pid) = os_pid {
@@ -476,7 +476,7 @@ fn background(ctx: &mut Ctx<'_, '_>, word: Option<&BString>) -> i32 {
 		" "
 	};
 	let mut line = format!("[{number}]{mark}").into_bytes();
-	line.extend_from_slice(&text);
+	line.extend_from_slice(&ctx.vp.jobs.get(number).expect("movable").text);
 	line.extend_from_slice(b" &");
 	line.extend_from_slice(&wd_note(ctx, &wd, b"\t").unwrap_or_default());
 	line.push(b'\n');

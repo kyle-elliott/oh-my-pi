@@ -16,6 +16,8 @@
 //! same way ([`start_script`]): bash's `shell_execve` reinitializes the
 //! shell from the command's environment and reads the file as its script.
 
+use std::borrow::Cow;
+
 use bstr::{BStr, BString, ByteSlice};
 
 use super::{
@@ -92,10 +94,12 @@ pub fn start(
 	line: u32,
 	env: &EnvView,
 ) -> Option<Flow> {
-	let argv = st(vp).argv.clone();
-	let args = match ShellArgs::parse(&argv) {
+	let args = match ShellArgs::parse(&st(vp).argv) {
 		Ok(args) => args,
-		Err(err) => return reply(vp, 2, err.render(&argv[0]), err.status()),
+		Err(err) => {
+			let text = err.render(&st(vp).argv[0]);
+			return reply(vp, 2, text, err.status());
+		},
 	};
 	if args.help {
 		return reply(vp, 1, args.help_text(), 0);
@@ -105,7 +109,7 @@ pub fn start(
 	}
 	if args.pretty_print {
 		let diag = crate::bash::diag::Diag::Unsupported {
-			what: std::borrow::Cow::Borrowed("--pretty-print in a nested shell"),
+			what: Cow::Borrowed("--pretty-print in a nested shell"),
 		};
 		k.diag(cx, vp, line, diag);
 		let s = st(vp);
@@ -274,9 +278,9 @@ fn launch(
 	};
 	// The startup files (`BASH_ENV` for a non-interactive bash): the first
 	// readable candidate of each.
-	let home = env
+	let home: Cow<'_, [u8]> = env
 		.get(b"HOME")
-		.map_or_else(|| cx.host.user().home, |h| BString::from(h.as_bytes()));
+		.map_or_else(|| Cow::Owned(cx.host.user().home.into()), |h| Cow::Borrowed(h.as_bytes()));
 	let mut startup = Vec::new();
 	let mut notes = Vec::new();
 	// A program's shell sets up no user completion or history: an
