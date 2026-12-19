@@ -345,19 +345,19 @@ pub fn compctlread(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString], reply: &[
 			return done(0);
 		}
 	}
-	let mut reply = BString::from(reply);
+	let mut reply: &[u8] = reply;
 	let mut i = 0;
 	let mut rest = args.iter();
 	while i < words.len() {
 		let Some(next) = rest.next() else {
 			break;
 		};
-		set(ctx, &mut failed, &reply, &words[i])?;
-		reply = next.clone();
+		set(ctx, &mut failed, reply, &words[i])?;
+		reply = next;
 		i += 1;
 	}
 	let buf: Vec<u8> = words[i..].join(&b' ');
-	set(ctx, &mut failed, &reply, &buf)?;
+	set(ctx, &mut failed, reply, &buf)?;
 	done(0)
 }
 
@@ -1268,7 +1268,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		let oisuf = c.core.isuf.clone();
 		let oqp = c.tricky.qipre.clone();
 		let oqs = c.tricky.qisuf.clone();
-		let oaq = c.tricky.autoq.clone();
+		let oaq = c.tricky.autoq.take();
 		let os = self.cmdstr.clone();
 		let qc = c
 			.complete
@@ -1289,8 +1289,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 					_ => {},
 				}
 				c.tricky.inbackt = 0;
-				let q = c.complete.compquote.clone().unwrap_or_default();
-				let buf = if qc == b'$' { &q[1..] } else { &q[..] };
+				let q = opt(c.complete.compquote.as_ref());
+				let buf = if qc == b'$' { &q[1..] } else { q };
 				c.tricky.autoq = Some(BString::from(&buf[..buf.len().min(2)]));
 			}
 		} else {
@@ -1300,11 +1300,11 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		}
 		c.tricky.qipre = Some(c.complete.compqiprefix.clone().unwrap_or_default());
 		c.tricky.qisuf = Some(c.complete.compqisuffix.clone().unwrap_or_default());
-		let mut isuf = c.complete.compisuffix.clone().unwrap_or_default().to_vec();
+		let mut isuf: Vec<u8> = c.complete.compisuffix.clone().unwrap_or_default().into();
 		compcore::ctokenize(&mut isuf);
 		remnulargs(&mut isuf);
 		c.core.isuf = Some(isuf.into());
-		let words = c.complete.compwords.clone();
+		let words = &c.complete.compwords;
 		c.tricky.clwnum = i32::try_from(words.len()).unwrap_or(0);
 		c.tricky.clwpos = i32::try_from(c.complete.compcurrent - 1).unwrap_or(-1);
 		self.cmdstr = words.first().cloned();
@@ -1765,8 +1765,10 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		let scs0 = sl + 1 + noffs_u;
 		tmp.push(b'x');
 		tmp.extend_from_slice(&s[noffs_u..]);
-		let qstack = self.c.complete.compqstack.clone().unwrap_or_default();
-		let remq = qstack.first() == Some(&qt::BACKSLASH);
+		let (remq, qstack_multi, qstack_bslash) = {
+			let q = opt(self.c.complete.compqstack.as_ref());
+			(q.first() == Some(&qt::BACKSLASH), q.len() > 1, q.contains(&qt::BACKSLASH))
+		};
 		if remq {
 			tmp = rembslash(&tmp).into();
 		}
@@ -1888,7 +1890,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				swe -= 1;
 			}
 			let q = &ts[..(tsoff + 1).min(ts.len())];
-			self.c.tricky.autoq = Some(if qstack.len() > 1 {
+			self.c.tricky.autoq = Some(if qstack_multi {
 				BString::default()
 			} else {
 				self.multiquote(q, true)?
@@ -1933,9 +1935,9 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			ii += 1;
 		}
 		let mut ns = ts;
-		if self.c.tricky.instring != i32::from(qt::NONE) && qstack.contains(&qt::BACKSLASH) {
+		if self.c.tricky.instring != i32::from(qt::NONE) && qstack_bslash {
 			let rl = ns.len();
-			let ql = self.multiquote(&ns, qstack.len() > 1)?.len();
+			let ql = self.multiquote(&ns, qstack_multi)?.len();
 			if ql > rl {
 				swb -= i32::try_from(ql - rl).unwrap_or(0);
 			}
@@ -1958,7 +1960,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			}
 		}
 		let tail = &s[usize::try_from(swe).unwrap_or(0).min(s.len())..];
-		let mut qs = self.multiquote(tail, false)?.to_vec();
+		let mut qs: Vec<u8> = self.multiquote(tail, false)?.into();
 		qs.extend_from_slice(opt(self.c.tricky.qisuf.as_ref()));
 		let nsl = i32::try_from(ns.len()).unwrap_or(0);
 		if soffs > nsl {
@@ -1981,14 +1983,13 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				u8::try_from(self.c.tricky.instring).unwrap_or(qt::BACKSLASH)
 			};
 			let mut nq = vec![newq];
-			nq.extend_from_slice(&qstack);
+			nq.extend_from_slice(opt(oqst.as_ref()));
 			self.c.complete.compqstack = Some(nq.into());
 			let words: Vec<BString> = wordlist
 				.into_iter()
-				.map(|w| {
-					let mut w = w.to_vec();
+				.map(|mut w| {
 					untokenize(&mut w);
-					BString::from(w)
+					w
 				})
 				.collect();
 			self.c.tricky.clwsize = i32::try_from(words.len()).unwrap_or(0);
@@ -2073,7 +2074,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		self.c.core.ripre = None;
 		self.curcc = cc;
 		self.c.core.mflags = 0;
-		let n = self.ar.nodes[cc].cc.clone();
+		let n = &self.ar.nodes[cc].cc;
 		let gflags = (if n.mask2 & cc2::NOSORT != 0 {
 			cgf::NOSORT
 		} else {
@@ -2278,8 +2279,12 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			}
 		}
 		ispattern |= t;
-		let comppatmatch = self.c.complete.comppatmatch.clone();
-		let cpm = comppatmatch.as_ref().and_then(|c| c.first().copied());
+		let cpm = self
+			.c
+			.complete
+			.comppatmatch
+			.as_ref()
+			.and_then(|c| c.first().copied());
 		if cpm.is_none() {
 			ispattern = 0;
 		}
@@ -2308,8 +2313,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		untokenize(&mut lpre);
 		let mut lsuf = lsuf;
 		untokenize(&mut lsuf);
-		self.lpre = lpre.clone().into();
-		self.lsuf = lsuf.clone().into();
+		self.lpre = lpre.into();
+		self.lsuf = lsuf.into();
 		self.rpre = rpre.clone().into();
 		self.rsuf = rsuf.clone().into();
 
@@ -2322,14 +2327,13 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			let s1i = s1.unwrap_or(0);
 			let s1_is_rpre = s1.is_none();
 			let s2i = s2.unwrap_or(rsuf.len());
-			let ppre: Vec<u8> = if at(&rpre, s1i) == b'/' {
-				rpre[..=s1i].to_vec()
+			let ppre: &[u8] = if at(&rpre, s1i) == b'/' {
+				&rpre[..=s1i]
 			} else {
-				Vec::new()
+				&[]
 			};
-			let psuf: Vec<u8> = rsuf[s2i..].to_vec();
-			self.ppre = Some(ppre.clone().into());
-			self.psuf = Some(psuf.clone().into());
+			self.ppre = Some(ppre.into());
+			self.psuf = Some(rsuf[s2i..].into());
 			let cs = self.c.line.cs;
 			let wb = usize::try_from(self.c.tricky.wb).unwrap_or(0);
 			let we = usize::try_from(self.c.tricky.we).unwrap_or(0);
@@ -2337,8 +2341,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				self.lppre = None;
 				self.lppl = 0;
 			} else {
-				let line = self.c.line.bytes().to_vec();
-				let qipre = opt(self.c.tricky.qipre.as_ref()).to_vec();
+				let line = self.c.line.bytes();
+				let qipre = opt(self.c.tricky.qipre.as_ref());
 				let skip = if qipre.is_empty() {
 					0
 				} else {
@@ -2362,16 +2366,16 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 					self.lppl = 0;
 				} else {
 					self.lppl = i32::try_from(ppre.len()).unwrap_or(0);
-					self.lppre = Some(ppre.clone().into());
+					self.lppre = Some(ppre.into());
 				}
 			}
 			if cs == we {
 				self.lpsuf = None;
 				self.lpsl = 0;
 			} else {
-				let line = self.c.line.bytes().to_vec();
+				let line = self.c.line.bytes();
 				let mut end = we;
-				let qisuf = opt(self.c.tricky.qisuf.as_ref()).to_vec();
+				let qisuf = opt(self.c.tricky.qisuf.as_ref());
 				if !qisuf.is_empty() {
 					let ql = qisuf.len();
 					end -= ql - usize::from(matches!(qisuf[ql - 1], b'\'' | b'"'));
@@ -2388,7 +2392,7 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				}
 				self.lpsuf = match ls.find_byte(b'/') {
 					Some(sl) => Some(ls[sl..].to_vec().into()),
-					None if sf2 != 0 => Some(psuf.into()),
+					None if sf2 != 0 => self.psuf.clone(),
 					None => None,
 				};
 				self.lpsl = self
@@ -2449,12 +2453,13 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			} else if ispattern & 1 != 0 {
 				// A pattern: glob it.
 				self.addwhat = 0;
-				let mut p = lpre.clone();
-				if at(&lsuf, 0) != b'*' && !lpre.is_empty() && lpre.last() != Some(&b'*') {
+				let mut p = self.lpre.to_vec();
+				if at(&self.lsuf, 0) != b'*' && !self.lpre.is_empty() && self.lpre.last() != Some(&b'*')
+				{
 					p.push(b'*');
 				}
-				p.extend_from_slice(&lsuf);
-				if !lsuf.is_empty() && !matches!(lsuf.last(), Some(b'*' | b')')) {
+				p.extend_from_slice(&self.lsuf);
+				if !self.lsuf.is_empty() && !matches!(self.lsuf.last(), Some(b'*' | b')')) {
 					p.push(b'*');
 				}
 				tokenize(&mut p);
@@ -2475,9 +2480,9 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 					Some(
 						pp.into_iter()
 							.map(|d| {
-								let mut tp = d.to_vec();
+								let mut tp: Vec<u8> = d.into();
 								tp.push(b'/');
-								tp.extend_from_slice(&ppre);
+								tp.extend_from_slice(ppre);
 								BString::from(tp)
 							})
 							.collect(),
@@ -2490,10 +2495,10 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 						Some(w) => {
 							let mut tp = w.to_vec();
 							tp.push(b'/');
-							tp.extend_from_slice(&ppre);
+							tp.extend_from_slice(ppre);
 							tp.into()
 						},
-						None => ppre.clone().into(),
+						None => ppre.into(),
 					}]
 				});
 				for dir in dirs {
@@ -2694,11 +2699,11 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			self.ar.nodes[DUMMY].cc.suffix = None;
 		}
 		if !self.errflag && n.ylist.is_some() {
-			let ylist = n.ylist.clone().unwrap_or_default();
-			let mut uv: Option<Vec<u8>> = None;
-			if matches!(at(&ylist, 0), b'$' | b'(') {
-				uv = Some(ylist[usize::from(ylist[0] == b'$')..].to_vec());
-			} else if self.ctx.function(&unmetafy(&ylist))?.is_some() {
+			let ylist: &[u8] = n.ylist.as_ref().map_or(&[][..], |y| y.as_slice());
+			let mut uv: Option<&[u8]> = None;
+			if matches!(at(ylist, 0), b'$' | b'(') {
+				uv = Some(&ylist[usize::from(ylist[0] == b'$')..]);
+			} else if self.ctx.function(&unmetafy(ylist))?.is_some() {
 				let mut args: Vec<BString> = Vec::new();
 				if let Some(g) = self.c.core.mgroup {
 					for m in &self.c.groups.get(g).lmatches {
@@ -2712,8 +2717,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 						args.push(unmetafy(&p).into());
 					}
 				}
-				self.call(&unmetafy(&ylist), args)?;
-				uv = Some(b"reply".to_vec());
+				self.call(&unmetafy(ylist), args)?;
+				uv = Some(b"reply");
 			}
 			let yaptr = match &uv {
 				Some(u) => self.get_user_var(u)?,
@@ -2953,8 +2958,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			}
 			n -= 1;
 			let text = metafy(h.text_at(i));
-			let words = h.words_at(i).into_owned();
-			let raw = h.text_at(i).to_vec();
+			let words = h.words_at(i);
+			let raw = h.text_at(i);
 			for w in words.chunks(2).rev() {
 				let (a, b) = (w[0] as usize, w[1] as usize);
 				let word = metafy(raw.get(a..b.min(raw.len())).unwrap_or_default());
@@ -3040,14 +3045,18 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		if pathpref.as_ref().is_some_and(|p| p.len() > 4096) {
 			return Ok(());
 		}
-		let dir: Vec<u8> = pathpref.clone().unwrap_or_else(|| b".".to_vec());
-		let Some(names) = self.readdir(&dir)? else {
+		let dir: &[u8] = pathpref.as_deref().unwrap_or(b".");
+		let Some(names) = self.readdir(dir)? else {
 			self.addwhat = aw;
 			return Ok(());
 		};
 		let globdots = self.isset(ZshOpt::Globdots)?;
-		let comppatmatch = self.c.complete.comppatmatch.clone();
-		let cpm = comppatmatch.as_ref().and_then(|c| c.first().copied());
+		let cpm = self
+			.c
+			.complete
+			.comppatmatch
+			.as_ref()
+			.and_then(|c| c.first().copied());
 		for raw in names {
 			if self.errflag {
 				break;
@@ -3223,7 +3232,14 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			}
 			isfile = cmf::FILE;
 		} else {
-			let hn = hn.cloned().unwrap_or_default();
+			let dflt;
+			let hn = match hn {
+				Some(h) => h,
+				None => {
+					dflt = Default::default();
+					&dflt
+				},
+			};
 			let pm = |b: PmFlags| hn.flags & b.bits() != 0;
 			let unset = pm(PmFlags::UNSET);
 			let aw_u = u32::try_from(aw).unwrap_or(0);
@@ -3305,19 +3321,16 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		let Some(ms) = ms else {
 			return Ok(());
 		};
-		let cur = &self.ar.nodes[self.curcc].cc;
-		let pre = cur.prefix.clone();
-		let suf = cur.suffix.clone();
-		let ipre = self.c.core.ipre.clone();
-		let ripre = self.c.core.ripre.clone();
-		let isuf = self.c.core.isuf.clone();
 		let flags = u32::try_from(self.c.core.mflags).unwrap_or(0) | isfile;
 		if flags & cmf::FILE != 0 && !s.is_empty() && s.last() != Some(&b'/') {
 			self.ztat(s)?;
 		}
-		let prpre = self.prpre.clone();
+		let cur = &self.ar.nodes[self.curcc].cc;
+		let ipre = self.c.core.ipre.clone();
+		let ripre = self.c.core.ripre.clone();
+		let isuf = self.c.core.isuf.clone();
 		let (lppre, lpsuf) = if isfile != 0 {
-			(self.lppre.clone(), self.lpsuf.clone())
+			(self.lppre.as_ref(), self.lpsuf.as_ref())
 		} else {
 			(None, None)
 		};
@@ -3330,13 +3343,13 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			sl(ipre.as_ref()),
 			sl(ripre.as_ref()),
 			sl(isuf.as_ref()),
-			sl(pre.as_ref()),
-			sl(prpre.as_ref()),
-			sl(lppre.as_ref()),
+			sl(cur.prefix.as_ref()),
+			sl(self.prpre.as_ref()),
+			sl(lppre),
 			None,
-			sl(lpsuf.as_ref()),
+			sl(lpsuf),
 			None,
-			sl(suf.as_ref()),
+			sl(cur.suffix.as_ref()),
 			flags,
 			isexact,
 		);

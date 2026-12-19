@@ -26,7 +26,7 @@ mod generate;
 
 use std::collections::BTreeMap;
 
-use bstr::{BString, ByteSlice};
+use bstr::{BString, ByteVec};
 pub use generate::{CcRun, cleanup, compcall, compctlread, loaded, make};
 use serde::{Deserialize, Serialize};
 
@@ -1027,7 +1027,7 @@ fn valid_cmatcher(ctx: &mut Ctx<'_, '_>, s: &[u8]) -> bool {
 
 /// A message argument: raw bytes for the terminal.
 fn show(s: &[u8]) -> String {
-	unmetafy(s).to_str_lossy().into_owned()
+	unmetafy(s).into_string_lossy()
 }
 
 /// zsh `compctl_name_pat`: a command name argument is a pattern
@@ -1400,17 +1400,19 @@ fn bin_compctl(ctx: &mut Ctx<'_, '_>, st: &mut State, args: &[BString]) -> R {
 					.pats
 					.iter()
 					.find(|(p, _)| *p == pat)
-					.map(|(p, c)| (p.clone(), c.clone(), true)),
-				Err(name) => st.tab.get(&name).map(|c| (name.clone(), c.clone(), false)),
+					.map(|(p, c)| (p.as_slice(), c, true)),
+				Err(name) => st
+					.tab
+					.get_key_value(&name)
+					.map(|(k, c)| (k.as_slice(), c, false)),
 			};
 			if let Some((n, c, ispat)) = found {
-				emit(ctx, &mut o, Some(n.as_slice()), &c, ispat, Which::Plain);
+				emit(ctx, &mut o, Some(n), c, ispat, Which::Plain);
 			} else {
 				let shown = match name_pat(ctx, arg)? {
-					Ok(pat) => {
-						let mut v = pat.to_vec();
-						untokenize(&mut v);
-						BString::from(v)
+					Ok(mut pat) => {
+						untokenize(&mut pat);
+						pat
 					},
 					Err(name) => name,
 				};
