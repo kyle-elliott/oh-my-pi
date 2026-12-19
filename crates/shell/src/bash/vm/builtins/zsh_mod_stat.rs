@@ -332,7 +332,9 @@ fn statprint(
 			out.extend_from_slice(format!("{:<8}", ELEMENTS[w]).as_bytes());
 		}
 	}
-	let num = |out: &mut Vec<u8>, n: u64| out.extend_from_slice(n.to_string().as_bytes());
+	let num = |out: &mut Vec<u8>, n: u64| {
+		out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
+	};
 	match w {
 		0 => num(&mut out, st.dev),
 		1 => num(&mut out, st.ino),
@@ -372,7 +374,7 @@ fn statprint(
 			let secs = ns.div_euclid(1_000_000_000);
 			let nsec = ns.rem_euclid(1_000_000_000);
 			if flags & STF_RAW != 0 {
-				out.extend_from_slice(secs.to_string().as_bytes());
+				out.extend_from_slice(secs.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 				if flags & STF_STRING != 0 {
 					out.extend_from_slice(b" (");
 				}
@@ -414,7 +416,7 @@ fn modeprint(out: &mut Vec<u8>, mode: u32, flags: u32) {
 		if flags & STF_OCTAL != 0 {
 			out.extend_from_slice(format!("0{mode:o}").as_bytes());
 		} else {
-			out.extend_from_slice(mode.to_string().as_bytes());
+			out.extend_from_slice(mode.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 		}
 		if flags & STF_STRING != 0 {
 			out.extend_from_slice(b" (");
