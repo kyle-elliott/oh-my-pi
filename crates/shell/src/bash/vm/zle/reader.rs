@@ -12,7 +12,7 @@
 //! shell functions run as frames of the root vproc: the reader returns to
 //! the VM and goes on when they have returned.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, io::Write as _};
 
 use bstr::{BString, ByteSlice, ByteVec};
 
@@ -1507,8 +1507,18 @@ pub fn adjust_winsize(k: &mut Kernel, cx: &mut Cx<'_>, vp: &mut Vproc, force: bo
 	}
 	let mut log = Vec::new();
 	let mut ex = Expander::new(k, cx, vp, &mut log, false, 0);
-	let _ = params::assignsparam(&mut ex, b"COLUMNS", size.0.to_string().as_bytes(), 0);
+	// The numbers are formatted on the stack.
+	let mut buf = [0u8; 20];
+	let _ = params::assignsparam(&mut ex, b"COLUMNS", fmt_usize(&mut buf, size.0), 0);
 	if size.1 > 0 {
-		let _ = params::assignsparam(&mut ex, b"LINES", size.1.to_string().as_bytes(), 0);
+		let _ = params::assignsparam(&mut ex, b"LINES", fmt_usize(&mut buf, size.1), 0);
 	}
+}
+
+/// `n` in decimal, written into `buf`.
+fn fmt_usize(buf: &mut [u8; 20], n: usize) -> &[u8] {
+	let mut w = &mut buf[..];
+	let _ = write!(w, "{n}");
+	let len = 20 - w.len();
+	&buf[..len]
 }
