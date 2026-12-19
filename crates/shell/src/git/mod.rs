@@ -359,8 +359,8 @@ impl AddRequest {
 				return Ok(None);
 			}
 			let preparing = match was {
-				Some(was) => Preparing::Resetting { branch: name.clone(), was },
-				None => Preparing::NewBranch(name.clone()),
+				Some(was) => Preparing::Resetting { was },
+				None => Preparing::NewBranch,
 			};
 			let reset = matches!(preparing, Preparing::Resetting { .. });
 			(Some(BranchStep { start, reset }), name, false, preparing)
@@ -371,7 +371,7 @@ impl AddRequest {
 				if checked_out(&commit_ish) {
 					return Ok(None);
 				}
-				(None, commit_ish.clone(), false, Preparing::Checkout(commit_ish))
+				(None, commit_ish, false, Preparing::Checkout)
 			} else {
 				// Not a local branch: git detaches at the commit, or DWIMs a
 				// remote-tracking branch of that name when nothing resolves.
@@ -390,7 +390,7 @@ impl AddRequest {
 				if checked_out(&name) {
 					return Ok(None);
 				}
-				(None, name.clone(), false, Preparing::Checkout(name))
+				(None, name, false, Preparing::Checkout)
 			} else {
 				if resolve_flag(&repo, self.guess_remote, "worktree.guessRemote")?
 					|| !untracked("HEAD")?
@@ -398,7 +398,7 @@ impl AddRequest {
 					return Ok(None);
 				}
 				let branch = BranchStep { start: "HEAD".to_owned(), reset: false };
-				(Some(branch), name.clone(), false, Preparing::NewBranch(name))
+				(Some(branch), name, false, Preparing::NewBranch)
 			}
 		};
 		// Covers unborn HEAD and names that are not commits (trees, blobs,
@@ -503,23 +503,27 @@ impl Plan {
 			oneline:   linked.log_onelines(1)?.pop().unwrap_or_default(),
 			hook:      linked.hook_path("post-checkout")?,
 			path:      self.path,
+			target:    self.target,
 			preparing: self.preparing,
 			quiet:     self.quiet,
 		})
 	}
 }
 
-/// Parenthesized detail of git's `Preparing worktree (…)` line.
+/// Parenthesized detail of git's `Preparing worktree (…)` line; the branch
+/// it names is the plan's target ([`Created::target`]).
 enum Preparing {
-	NewBranch(String),
-	Resetting { branch: String, was: String },
-	Checkout(String),
+	NewBranch,
+	Resetting { was: String },
+	Checkout,
 	Detached,
 }
 
 /// A worktree omp-vcs created, awaiting git's report and hook.
 pub struct Created {
 	path:      PathBuf,
+	/// The branch checked out, or the commit-ish detached at.
+	target:    String,
 	preparing: Preparing,
 	/// Full id of the new worktree's HEAD.
 	head:      String,
@@ -546,11 +550,11 @@ impl Created {
 			return Report::default();
 		}
 		let detail = match &self.preparing {
-			Preparing::NewBranch(branch) => format!("new branch '{branch}'"),
-			Preparing::Resetting { branch, was } => {
-				format!("resetting branch '{branch}'; was at {was}")
+			Preparing::NewBranch => format!("new branch '{}'", self.target),
+			Preparing::Resetting { was } => {
+				format!("resetting branch '{}'; was at {was}", self.target)
 			},
-			Preparing::Checkout(branch) => format!("checking out '{branch}'"),
+			Preparing::Checkout => format!("checking out '{}'", self.target),
 			Preparing::Detached => {
 				format!("detached HEAD {}", self.oneline.split(' ').next().unwrap_or_default())
 			},
