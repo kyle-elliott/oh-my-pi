@@ -148,14 +148,14 @@ fn format_arg(i: &mut Interp<'_>, value: &Value, limit: usize) -> PResult<String
 		Value::Ref(r) => {
 			if let Some(pkg) = r.blessed() && i.find_method(&pkg, "CARP_TRACE").is_some() {
 				let rep = i.call_method(value.clone(), "CARP_TRACE", vec![], Cx::Scalar)?.scalar();
-				return Ok(i.stringify(&rep)?.to_string_lossy().into_owned());
+				return Ok(i.stringify(&rep)?.into_string_lossy());
 			}
 			let formatter = i.sv("Carp::RefArgFormatter").get();
 			if let Value::Ref(Ref::Code(f)) = formatter {
 				let rep = i.call_sub(&f, vec![new_sv(value.clone())], Cx::Scalar)?.scalar();
-				return Ok(i.stringify(&rep)?.to_string_lossy().into_owned());
+				return Ok(i.stringify(&rep)?.into_string_lossy());
 			}
-			Ok(value.to_pstr().to_string_lossy().into_owned())
+			Ok(value.to_pstr().into_string_lossy())
 		}
 		v => Ok(v.to_pstr().to_string_lossy().into_owned()),
 	}
