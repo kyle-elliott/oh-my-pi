@@ -11,7 +11,7 @@
 //! Ported from zsh 5.9 `Src/Modules/files.c` (MIT-style licence, Copyright
 //! (c) 1996-1997 Andrew Main and the zsh development group).
 
-use std::io;
+use std::{borrow::Cow, io};
 
 use bstr::{BString, ByteSlice, ByteVec};
 
@@ -68,46 +68,53 @@ impl<'a> Fsq<'a> {
 	}
 
 	/// `stat` (`follow`) or `lstat` of `path`.
-	pub(super) fn stat(&mut self, path: &[u8], follow: bool) -> Result<Result<Stat, FsErr>, Need> {
+	pub(super) fn stat(
+		&mut self,
+		path: &[u8],
+		follow: bool,
+	) -> Result<Result<Stat, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(FsReq::Stat { path: path.into(), follow })? {
 			Ok(FsAns::Stat(st)) => Ok(*st),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// `fstat` of the engine fd `fd`.
-	pub(super) fn stat_fd(&mut self, fd: i32) -> Result<Result<Stat, FsErr>, Need> {
+	pub(super) fn stat_fd(&mut self, fd: i32) -> Result<Result<Stat, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(FsReq::FdStat { fd })? {
 			Ok(FsAns::Stat(st)) => Ok(*st),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// A request answered with success or an error.
-	pub(super) fn op(&mut self, req: FsReq) -> Result<Result<(), FsErr>, Need> {
+	pub(super) fn op(&mut self, req: FsReq) -> Result<Result<(), &'a FsErr>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(_) => Ok(()),
-			Err(e) => Err(e.clone()),
+			Err(e) => Err(e),
 		})
 	}
 
 	/// A request answered with bytes.
-	pub(super) fn bytes(&mut self, req: FsReq) -> Result<Result<&'a BString, FsErr>, Need> {
+	pub(super) fn bytes(&mut self, req: FsReq) -> Result<Result<&'a BString, Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(FsAns::Bytes(b)) => Ok(b),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
 	/// A request answered with names.
-	pub(super) fn names(&mut self, req: FsReq) -> Result<Result<&'a [BString], FsErr>, Need> {
+	pub(super) fn names(
+		&mut self,
+		req: FsReq,
+	) -> Result<Result<&'a [BString], Cow<'a, FsErr>>, Need> {
 		Ok(match self.ask(req)? {
 			Ok(FsAns::Names(n)) => Ok(n),
-			Ok(_) => Err(odd()),
-			Err(e) => Err(e.clone()),
+			Ok(_) => Err(Cow::Owned(odd())),
+			Err(e) => Err(Cow::Borrowed(e)),
 		})
 	}
 
@@ -376,18 +383,18 @@ fn domkdir(
 			Err(e) => e,
 		};
 		if !p || !e.is(eexist()) {
-			err = Some(e);
+			err = Some(Cow::Borrowed(e));
 			break;
 		}
 		match q.stat(&rpath, true)? {
-			Err(se) if se.is(enoent()) => err = Some(e),
+			Err(se) if se.is(enoent()) => err = Some(Cow::Borrowed(e)),
 			Err(se) => {
 				err = Some(se);
 				break;
 			},
 			Ok(st) if st.kind == StatKind::Dir => return Ok(0),
 			Ok(_) => {
-				err = Some(e);
+				err = Some(Cow::Borrowed(e));
 				break;
 			},
 		}
@@ -470,7 +477,7 @@ impl Recursive<'_, '_> {
 				let d = host_path(ctx, &dir);
 				let failed = match self.q.stat(&d, true)? {
 					Ok(st) if st.kind == StatKind::Dir => None,
-					Ok(_) => Some(FsErr::of(&io::ErrorKind::NotADirectory.into())),
+					Ok(_) => Some(Cow::Owned(FsErr::of(&io::ErrorKind::NotADirectory.into()))),
 					Err(e) => Some(e),
 				};
 				match failed {
@@ -966,7 +973,9 @@ fn domove(
 	if f.nodirs {
 		let failed = match q.stat(&pbuf, false)? {
 			Err(e) => Some(e),
-			Ok(st) if st.kind == StatKind::Dir => Some(FsErr::of(&io::ErrorKind::IsADirectory.into())),
+			Ok(st) if st.kind == StatKind::Dir => {
+				Some(Cow::Owned(FsErr::of(&io::ErrorKind::IsADirectory.into())))
+			},
 			Ok(_) => None,
 		};
 		if let Some(e) = failed {
