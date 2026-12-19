@@ -2049,7 +2049,7 @@ fn delete_path(host: &mut Host, state: &CopyState, path: &Path, options: &Option
 /// Zip the ancestors of a source path and destination path, outermost first,
 /// without the paths themselves: `a/b/c` and `d/a/b/c` give `(a, d/a)` and
 /// `(a/b, d/a/b)`.
-fn aligned_ancestors(source: &Path, dest: &Path) -> Vec<(PathBuf, PathBuf)> {
+fn aligned_ancestors<'a>(source: &'a Path, dest: &'a Path) -> Vec<(&'a Path, &'a Path)> {
 	let source_ancestors: Vec<&Path> = std::iter::successors(Some(source), |p| parent_path(p)).collect();
 	let dest_ancestors: Vec<&Path> = std::iter::successors(Some(dest), |p| parent_path(p)).collect();
 
@@ -2067,7 +2067,7 @@ fn aligned_ancestors(source: &Path, dest: &Path) -> Vec<(PathBuf, PathBuf)> {
 		.iter()
 		.rev()
 		.zip(dest_ancestors.iter().rev())
-		.map(|(x, y)| (x.to_path_buf(), y.to_path_buf()))
+		.map(|(x, y)| (*x, *y))
 		.collect()
 }
 
@@ -2089,7 +2089,7 @@ fn make_parent_dirs(
 				return Err(CpError::Error(format!("{} exists but is not a directory", y.quote())));
 			},
 			Err(_) => {
-				build_dir(host, &y, false, options, Some(&x))?;
+				build_dir(host, y, false, options, Some(x))?;
 				if options.verbose {
 					state.say(host, format_args!("{} -> {}", x.display(), y.display()));
 				}
