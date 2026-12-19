@@ -2680,8 +2680,8 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 				self.dumphashtable(ht, i32::try_from(t | cmds).unwrap_or(0))?;
 			}
 		}
-		if let Some(kp) = self.c.tricky.keypm.clone()
-			&& cc == DUMMY
+		if cc == DUMMY
+			&& let Some(kp) = self.c.tricky.keypm.clone()
 		{
 			// The keys of the association being subscripted.
 			let keys = self
