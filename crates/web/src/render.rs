@@ -462,7 +462,7 @@ fn merge_faq(content: String, visible: &str, entries: &[(String, String)]) -> St
 				continue;
 			}
 		}
-		missing.push((question.clone(), answer.clone()));
+		missing.push((question.as_str(), answer.as_str()));
 	}
 	if missing.is_empty() && names.iter().chain(&fills).all(Option::is_none) {
 		return content;
