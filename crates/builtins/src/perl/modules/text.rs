@@ -187,8 +187,11 @@ struct Layout {
 	break_re: Option<Regex>,
 	separator: PStr,
 	separator2: Option<PStr>,
-	huge: String,
+	huge: Huge,
 }
+
+/// What `wrap` does with a word longer than a line (`$Text::Wrap::huge`).
+enum Huge { Wrap, Overflow, Die, Other }
 
 impl Layout {
 	fn new(interp: &mut Interp<'_>, args: &[Sv]) -> PResult<Self> {
@@ -201,7 +204,12 @@ impl Layout {
 		let compress = variable(interp, "Text::Wrap::unexpand")?.truthy();
 		let separator = variable(interp, "Text::Wrap::separator")?.to_pstr();
 		let separator2 = match variable(interp, "Text::Wrap::separator2")? { Value::Undef => None, v => Some(v.to_pstr()) };
-		let huge = variable(interp, "Text::Wrap::huge")?.to_pstr().to_string_lossy().into_owned();
+		let huge = match variable(interp, "Text::Wrap::huge")?.to_pstr().bytes.as_slice() {
+			b"wrap" => Huge::Wrap,
+			b"overflow" => Huge::Overflow,
+			b"die" => Huge::Die,
+			_ => Huge::Other,
+		};
 		let delim = variable(interp, "Text::Wrap::break")?;
 		let break_re = if delim.to_pstr().bytes == br"(?=\s)\X" { None } else { Some(anchored(interp, delim)?) };
 		Ok(Self { first, next, columns, tabstop, compress, break_re, separator, separator2, huge })
@@ -264,17 +272,17 @@ impl Layout {
 			let (end, after) = if let Some(boundary) = boundary { boundary }
 			else if width == 0 { (at, at) }
 			else {
-				match self.huge.as_str() {
-					"wrap" => (edge, if edge == at { unit_end(&input, edge) } else if input.bytes.get(edge) == Some(&b'\n') { edge + 1 } else { edge }),
-					"overflow" => loop {
+				match self.huge {
+					Huge::Wrap => (edge, if edge == at { unit_end(&input, edge) } else if input.bytes.get(edge) == Some(&b'\n') { edge + 1 } else { edge }),
+					Huge::Overflow => loop {
 						if edge == len { break (edge, edge); }
 						if let Some(end) = self.break_at(interp, &input, edge)? {
 							if end > at { break (edge, end); }
 						}
 						edge = unit_end(&input, edge);
 					},
-					"die" => return Err(interp.die_msg(format!("couldn't wrap '{}'", input.to_string_lossy()))),
-					_ => return Err(interp.die_msg("This shouldn't happen")),
+					Huge::Die => return Err(interp.die_msg(format!("couldn't wrap '{}'", input.to_string_lossy()))),
+					Huge::Other => return Err(interp.die_msg("This shouldn't happen")),
 				}
 			};
 			let chunk = &input.bytes[at..end];
