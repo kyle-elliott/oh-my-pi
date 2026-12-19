@@ -174,11 +174,11 @@ fn command() -> Command {
 /// Formats the OS description for an errno number without std's
 /// ` (os error N)` suffix.
 fn description(number: i32) -> String {
-	let text = std::io::Error::from_raw_os_error(number).to_string();
-	match text.rfind(" (os error ") {
-		Some(index) => text[..index].to_string(),
-		None => text,
+	let mut text = std::io::Error::from_raw_os_error(number).to_string();
+	if let Some(index) = text.rfind(" (os error ") {
+		text.truncate(index);
 	}
+	text
 }
 
 fn print_entry(host: &mut Host, name: &str, number: i32) {
