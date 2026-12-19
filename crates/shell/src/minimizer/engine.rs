@@ -150,7 +150,7 @@ pub fn apply(
 /// passthrough so callers can rollback without recompile.
 fn apply_chain(
 	command: &str,
-	segments: &[plan::ChainSegment],
+	segments: &[plan::ChainSegment<'_>],
 	captured: &str,
 	_exit_code: i32,
 	_config: &MinimizerConfig,
@@ -169,11 +169,13 @@ fn identity_has_filter(identity: &detect::CommandIdentity, config: &MinimizerCon
 		|| resolve_pipeline(config, &identity.program, subcommand).is_some()
 }
 
-fn chain_has_eligible_segment(segments: &[plan::ChainSegment], config: &MinimizerConfig) -> bool {
+fn chain_has_eligible_segment(
+	segments: &[plan::ChainSegment<'_>],
+	config: &MinimizerConfig,
+) -> bool {
 	segments.iter().any(|segment| {
-		detect::detect(&segment.command)
-			.is_some_and(|identity| identity_has_filter(&identity, config))
-			|| is_common_chain_utility(&segment.program)
+		detect::detect(segment.command).is_some_and(|identity| identity_has_filter(&identity, config))
+			|| is_common_chain_utility(segment.program)
 	})
 }
 
@@ -185,7 +187,7 @@ fn chain_has_eligible_segment(segments: &[plan::ChainSegment], config: &Minimize
 /// and returned to the caller. When such a segment is present we refuse to
 /// segment and leave the chain opaque (passthrough), preserving the original
 /// redirection semantics.
-fn chain_mutates_shell_fds(segments: &[plan::ChainSegment]) -> bool {
+fn chain_mutates_shell_fds(segments: &[plan::ChainSegment<'_>]) -> bool {
 	segments.iter().any(is_shell_fd_mutating_segment)
 }
 
@@ -197,13 +199,11 @@ fn chain_mutates_shell_fds(segments: &[plan::ChainSegment]) -> bool {
 /// are expanded. Resolves the simple direct case from the parsed program word
 /// first so quoted assignments such as `FOO="a b" exec >out` cannot fool the
 /// fallback whitespace scan.
-fn is_shell_fd_mutating_segment(segment: &plan::ChainSegment) -> bool {
-	if is_shell_state_mutating_program(&segment.program) {
+fn is_shell_fd_mutating_segment(segment: &plan::ChainSegment<'_>) -> bool {
+	if is_shell_state_mutating_program(segment.program) {
 		return true;
 	}
-	if matches!(segment.program.as_str(), "command" | "builtin")
-		&& command_wrapper_invokes_mutator(segment)
-	{
+	if matches!(segment.program, "command" | "builtin") && command_wrapper_invokes_mutator(segment) {
 		return true;
 	}
 	false
@@ -213,7 +213,7 @@ fn is_shell_state_mutating_program(program: &str) -> bool {
 	matches!(program, "exec" | "eval" | "source" | "." | "alias" | "unalias")
 }
 
-fn command_wrapper_invokes_mutator(segment: &plan::ChainSegment) -> bool {
+fn command_wrapper_invokes_mutator(segment: &plan::ChainSegment<'_>) -> bool {
 	for word in segment.command.split_whitespace() {
 		if is_shell_state_mutating_program(word) {
 			return true;

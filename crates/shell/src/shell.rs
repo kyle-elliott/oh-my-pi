@@ -1737,9 +1737,9 @@ async fn run_shell_command_segmented_chain(
 			CommandCaptureMode::Streaming
 		};
 		let source = if segment.suppress_errexit {
-			errexit_suppressed(&segment.command)
+			errexit_suppressed(segment.command)
 		} else {
-			segment.command.clone()
+			segment.command.to_owned()
 		};
 
 		// Only the first segment moves the shell; later ones start wherever
@@ -1780,7 +1780,7 @@ async fn run_shell_command_segmented_chain(
 					let minimized = if command_run.reported_error {
 						minimizer::MinimizerOutput::passthrough(&buffered.text)
 					} else {
-						minimizer::apply(&segment.command, &buffered.text, exit, config)
+						minimizer::apply(segment.command, &buffered.text, exit, config)
 					};
 					capture.push(
 						&buffered.text,
