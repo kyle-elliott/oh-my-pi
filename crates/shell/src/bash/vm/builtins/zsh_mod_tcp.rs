@@ -12,7 +12,7 @@ use std::{
 	net::{IpAddr, Ipv4Addr, SocketAddr},
 };
 
-use bstr::{BStr, BString, ByteSlice};
+use bstr::{BStr, BString, ByteSlice, ByteVec};
 
 use super::{
 	Ctx, R, done,
@@ -219,11 +219,11 @@ pub fn ztcp(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 		return done(0);
 	}
 	if ops.isset(b'l') {
-		let Some(arg) = args.first().cloned() else {
+		let Some(arg) = args.first() else {
 			ctx.usage("-l requires an argument");
 			return done(1);
 		};
-		let port = port_of(ctx, &arg);
+		let port = port_of(ctx, arg);
 		if port == 0 {
 			ctx.usage("bad service name or port number");
 			return done(1);
@@ -317,10 +317,7 @@ pub fn ztcp(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	};
 	let port = match args.get(1) {
 		None => 23,
-		Some(p) => {
-			let p = p.clone();
-			port_of(ctx, &p)
-		},
+		Some(p) => port_of(ctx, p),
 	};
 	let addrs = match fd_probe(ctx, FdProbe::Resolve { host: host.clone(), family: IpFamily::V4 })? {
 		FdAnswer::Addrs(a) if !a.is_empty() => a,
@@ -405,7 +402,7 @@ fn list(ctx: &mut Ctx<'_, '_>, machine: bool) -> R {
 /// zsh's `gethostbyaddr(…)->h_name`, else `inet_ntoa`.
 fn name_of(ctx: &Ctx<'_, '_>, ip: IpAddr) -> Result<String, super::Need> {
 	Ok(match fd_probe(ctx, FdProbe::HostName { addr: ip })? {
-		FdAnswer::Name(Some(n)) => n.to_str_lossy().into_owned(),
+		FdAnswer::Name(Some(n)) => Vec::from(n).into_string_lossy(),
 		_ => ip.to_string(),
 	})
 }
