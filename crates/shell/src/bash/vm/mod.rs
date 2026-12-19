@@ -35,6 +35,7 @@ mod zle;
 mod zsh;
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet, VecDeque},
 	sync::Arc,
 	task::Waker,
@@ -147,7 +148,7 @@ pub struct ShellInit {
 	/// Interactive shell semantics.
 	pub interactive: bool,
 	/// `set -o` / `shopt` names to set.
-	pub options:     Vec<(BString, bool)>,
+	pub options:     Vec<(Cow<'static, str>, bool)>,
 	/// `$$` (persisted across restores); zero selects [`Host::shell_pid`].
 	pub shell_pid:   u32,
 	/// Startup files (`path`, contents) the shell sources, in order, before
@@ -1687,13 +1688,13 @@ impl Shell {
 		let mut zsh_options = Vec::new();
 		for (name, on) in &init.options {
 			if zsh {
-				let (opt, inverted) = crate::bash::zshopt::ZshOpt::lookup(name)
-					.ok_or_else(|| ShellError::UnknownOption { name: name.clone() })?;
+				let (opt, inverted) = crate::bash::zshopt::ZshOpt::lookup(name.as_bytes())
+					.ok_or_else(|| ShellError::UnknownOption { name: name.as_bytes().into() })?;
 				zsh_options.push((opt, *on != inverted));
 				continue;
 			}
-			let opt = OptId::from_name(name)
-				.ok_or_else(|| ShellError::UnknownOption { name: name.clone() })?;
+			let opt = OptId::from_name(name.as_bytes())
+				.ok_or_else(|| ShellError::UnknownOption { name: name.as_bytes().into() })?;
 			k.root.set_option(cx.store, opt, *on);
 			if opt == OptId::Posix {
 				posix = *on;
