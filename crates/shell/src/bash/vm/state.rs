@@ -3003,11 +3003,23 @@ fn decode_getopts(words: &[BString]) -> GetoptsState {
 
 /// `ulimit` values as [`MiscKey::Rlimits`] stores them.
 fn encode_rlimits(limits: &[(Rlimit, Option<u64>, Option<u64>)]) -> Vec<BString> {
-	let n = |v: Option<u64>| v.map_or_else(|| String::from("-"), |v| v.to_string());
 	limits
 		.iter()
 		.map(|(r, soft, hard)| {
-			BString::from(format!("{}:{}:{}", <&'static str>::from(*r), n(*soft), n(*hard)))
+			let name = <&'static str>::from(*r);
+			// The name, two `:` and two u64s at most.
+			let mut s = Vec::with_capacity(name.len() + 42);
+			s.extend_from_slice(name.as_bytes());
+			for v in [soft, hard] {
+				s.push(b':');
+				match v {
+					Some(v) => {
+						s.extend_from_slice(v.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
+					},
+					None => s.push(b'-'),
+				}
+			}
+			BString::from(s)
 		})
 		.collect()
 }
