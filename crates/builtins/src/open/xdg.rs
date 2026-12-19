@@ -219,15 +219,15 @@ impl Dirs {
 	/// The MIME type of the file at `path`: `inode/directory`, else the best
 	/// glob of the shared MIME database for its name, else what its first
 	/// bytes look like.
-	pub(super) fn mime_type(&self, path: &Path) -> String {
+	pub(super) fn mime_type(&self, path: &Path) -> Cow<'static, str> {
 		if path.is_dir() {
-			return "inode/directory".to_owned();
+			return Cow::Borrowed("inode/directory");
 		}
 		path
 			.file_name()
 			.and_then(|name| name.to_str())
 			.and_then(|name| self.glob_type(name))
-			.unwrap_or_else(|| sniffed(path).to_owned())
+			.map_or_else(|| Cow::Borrowed(sniffed(path)), Cow::Owned)
 	}
 
 	/// The type of the heaviest, then longest, glob in `mime/globs2` matching

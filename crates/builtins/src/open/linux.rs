@@ -493,7 +493,7 @@ impl<'a> Desktop<'a> {
 				let scheme = url.split_once(':').map_or(url.as_str(), |(scheme, _)| scheme);
 				let mut mime = format!("x-scheme-handler/{scheme}");
 				mime["x-scheme-handler/".len()..].make_ascii_lowercase();
-				mime
+				mime.into()
 			},
 		};
 		if !self.sandboxed
