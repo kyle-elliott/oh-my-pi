@@ -27,7 +27,7 @@ pub mod command {
 // For the full copyright and license information, please view the LICENSE
 // file that was distributed with this source code.
 
-use std::path::PathBuf; // For file descriptors and equivalent
+use std::path::{Path, PathBuf}; // For file descriptors and equivalent
 use std::{
 	cell::RefCell,
 	collections::HashMap,
@@ -132,7 +132,7 @@ impl ProcessingContext {
 /// Elements that shall be appended at the end of each command processing cycle
 pub enum AppendElement {
 	Text(Rc<str>), // The specified text string
-	Path(PathBuf), // The contents of the specified file path
+	Path(Rc<Path>), // The contents of the specified file path
 	Line(Vec<u8>), // A line read by `R`, written exactly as read
 }
 
@@ -550,7 +550,7 @@ pub enum CommandData {
 	None,
 	BranchTarget(Option<Rc<RefCell<Command>>>), // Commands for 'b', 't', '{'
 	Label(Option<String>),                      // Label name for 'b', 't', ':'
-	Path(PathBuf),                              // File path for 'r'
+	Path(Rc<Path>),                             // File path for 'r'
 	LineSource(Rc<RefCell<LineSource>>),        // Line-at-a-time input for 'R' (GNU)
 	NamedWriter(Rc<RefCell<NamedWriter>>),      // File output for 'w'
 	Number(usize),                              // Number for 'l', 'q', 'Q' (GNU)
@@ -1861,7 +1861,7 @@ fn compile_read_file_command(
 	if context.sandbox {
 		return compilation_error(lines, line, ERR_SANDBOX);
 	}
-	cmd.data = CommandData::Path(read_file_path(lines, line)?);
+	cmd.data = CommandData::Path(read_file_path(lines, line)?.into());
 	Ok(CommandHandling::Continue)
 }
 
@@ -9025,7 +9025,7 @@ fn process_file(
 					let path = extract_variant!(command, Path);
 					context
 						.append_elements
-						.push(AppendElement::Path(path.clone()));
+						.push(AppendElement::Path(Rc::clone(path)));
 				},
 				'R' => {
 					// Queue the file's next line, if any, for output at the end of the cycle.
