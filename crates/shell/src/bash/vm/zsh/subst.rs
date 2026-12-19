@@ -622,16 +622,14 @@ fn stringsubstquote(w: &mut Vec<u8>, pos: usize, posix: bool, narrow: bool) -> X
 		return Err(zerr("character not in range"));
 	}
 	let len = k.consumed + 2;
-	let rest = tail(w, pos + len).to_vec();
+	let end = (pos + len).min(w.len());
 	let mut sub = k.text;
-	if pos == 0 && rest.is_empty() && sub.is_empty() {
+	if pos == 0 && end == w.len() && sub.is_empty() {
 		// A `$''` is not elided.
 		sub = vec![NULARG];
 	}
 	let after = pos + sub.len();
-	w.truncate(pos);
-	w.extend_from_slice(&sub);
-	w.extend_from_slice(&rest);
+	w.splice(pos..end, sub);
 	Ok(after)
 }
 
