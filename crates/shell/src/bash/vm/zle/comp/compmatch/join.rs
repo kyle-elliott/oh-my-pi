@@ -405,9 +405,10 @@ fn cmp_anchors(c: &mut Comp, o: Cl, n: Cl, join: bool) -> i32 {
 	if join
 		&& oc.flags & clf::JOIN == 0
 		&& let (Some(a), Some(b)) = (&oc.word, &nc.word)
-		&& let Some(j) = join_strs(c.core.bmatchers.as_deref(), oc.wlen, a, nc.wlen, b)
+		&& let Some(mut j) = join_strs(c.core.bmatchers.as_deref(), oc.wlen, a, nc.wlen, b)
 	{
-		let j = BString::from(&j[..strlen(&j)]);
+		j.truncate(strlen(&j));
+		let j = BString::from(j);
 		let y = c.clines.get_mut(o);
 		y.flags |= clf::JOIN;
 		y.wlen = j.len() as i32;
