@@ -987,12 +987,12 @@ fn reduce_blanks(chline: &mut Vec<u8>, words: &mut [u32], ignorespace: bool) {
 		}
 		pos += wlen + needblank;
 	}
-	let tail = chline[lastptr..].to_vec();
-	if tail.iter().all(|&c| super::model::inblank(c)) {
+	if chline[lastptr..].iter().all(|&c| super::model::inblank(c)) {
 		chline.truncate(pos);
 	} else if pos < lastptr {
-		chline.truncate(pos);
-		chline.extend_from_slice(&tail);
+		let end = chline.len();
+		chline.copy_within(lastptr..end, pos);
+		chline.truncate(pos + (end - lastptr));
 	}
 }
 
