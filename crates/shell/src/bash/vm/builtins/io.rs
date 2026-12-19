@@ -1029,7 +1029,7 @@ fn zsh_select_list(items: &[BString], start: u32, columns: usize, lines: usize) 
 		loop {
 			let n = ap + 1;
 			let before = out.len();
-			out.extend_from_slice(n.to_string().as_bytes());
+			out.extend_from_slice(n.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 			out.extend_from_slice(b") ");
 			out.extend_from_slice(&items[ap]);
 			let shown = out.len() - before;
