@@ -2649,7 +2649,7 @@ fn declare_functions(
 					)
 					.map_or(0, |u| crate::bash::vm::callstack::definition_line(&u));
 					out.push(b' ');
-					out.extend_from_slice(line.to_string().as_bytes());
+					out.extend_from_slice(line.format_into(&mut std::fmt::NumBuffer::new()).as_bytes());
 					out.push(b' ');
 					out.extend_from_slice(&file);
 				}
