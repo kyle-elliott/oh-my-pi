@@ -9,6 +9,7 @@ use super::{
 	error::{CoreResult, DesktopError},
 	types::DesktopWindow,
 };
+use crate::fd::lowercase_into;
 
 #[cfg(target_os = "linux")]
 #[path = "linux/applications.rs"]
@@ -91,12 +92,13 @@ pub(crate) fn list(options: ApplicationQuery) -> CoreResult<Vec<Application>> {
 		"installed application discovery is unsupported on this operating system",
 	));
 	let query = options.query.as_deref().unwrap_or_default().to_lowercase();
+	let mut lower = String::new();
 	apps.retain(|app| {
 		(!options.running_only.unwrap_or(false) || app.running)
 			&& (query.is_empty()
-				|| app.name.to_lowercase().contains(&query)
-				|| app.id.to_lowercase().contains(&query)
-				|| app.path.to_lowercase().contains(&query))
+				|| lowercase_into(&mut lower, &app.name).contains(&query)
+				|| lowercase_into(&mut lower, &app.id).contains(&query)
+				|| lowercase_into(&mut lower, &app.path).contains(&query))
 	});
 	apps.sort_by(|a, b| {
 		a.name
