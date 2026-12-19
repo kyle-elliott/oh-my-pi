@@ -535,28 +535,28 @@ fn generic_columns(rows: &[Map<String, Value>]) -> Vec<String> {
 	let mut columns = Vec::new();
 	for row in rows {
 		for key in row.keys() {
-			let lower = key.to_ascii_lowercase();
-			if (matches!(
-				lower.as_str(),
-				"id"
-					| "name"
-					| "arn"
-					| "status"
-					| "state"
-					| "created"
-					| "modified"
-					| "type"
-					| "engine"
-					| "version"
-			) || lower.ends_with("id")
-				|| lower.ends_with("name")
-				|| lower.ends_with("arn")
-				|| lower.ends_with("status")
-				|| lower.ends_with("state")
-				|| lower.contains("created")
-				|| lower.contains("modified"))
-				&& !columns.contains(key)
-			{
+			let is_column = primitives::with_ascii_lowercase(key, |lower| {
+				matches!(
+					lower,
+					"id"
+						| "name"
+						| "arn"
+						| "status"
+						| "state"
+						| "created"
+						| "modified"
+						| "type"
+						| "engine"
+						| "version"
+				) || lower.ends_with("id")
+					|| lower.ends_with("name")
+					|| lower.ends_with("arn")
+					|| lower.ends_with("status")
+					|| lower.ends_with("state")
+					|| lower.contains("created")
+					|| lower.contains("modified")
+			});
+			if is_column && !columns.contains(key) {
 				columns.push(key.clone());
 			}
 			if columns.len() >= 6 {
