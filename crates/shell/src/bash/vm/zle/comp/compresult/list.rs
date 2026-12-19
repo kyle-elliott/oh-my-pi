@@ -535,27 +535,30 @@ pub fn calclist_env(c: &mut Comp, showall: bool, e: &ListEnv) -> bool {
 			}
 		} else if onlyexpl == 0 {
 			for i in 0..c.groups.get(g).matches.len() {
-				let m = c.groups.get(g).matches[i].clone();
-				if m.flags & cmf::FILE != 0 {
+				if c.groups.get(g).matches[i].flags & cmf::FILE != 0 {
 					hasf = true;
 				}
-				if c.core.menuacc != 0
-					&& !hasbrpsfx(
+				if c.core.menuacc != 0 {
+					// hasbrpsfx() needs the whole state: the match is copied.
+					let m = c.groups.get(g).matches[i].clone();
+					if !hasbrpsfx(
 						c,
 						&m,
 						prebr.as_ref().map(|s| s.as_slice()),
 						postbr.as_ref().map(|s| s.as_slice()),
 					) {
-					c.groups.get_mut(g).matches[i].flags |= cmf::HIDE;
-					continue;
-				}
-				c.groups.get_mut(g).matches[i].flags &= !cmf::HIDE;
-				if showall || m.flags & (cmf::NOLIST | cmf::MULT) == 0 {
-					if m.flags & (cmf::NOLIST | cmf::MULT) != 0 && m.str.is_empty() {
 						c.groups.get_mut(g).matches[i].flags |= cmf::HIDE;
 						continue;
 					}
-					let gr = c.groups.get_mut(g);
+				}
+				let gr = c.groups.get_mut(g);
+				let m = &mut gr.matches[i];
+				m.flags &= !cmf::HIDE;
+				if showall || m.flags & (cmf::NOLIST | cmf::MULT) == 0 {
+					if m.flags & (cmf::NOLIST | cmf::MULT) != 0 && m.str.is_empty() {
+						m.flags |= cmf::HIDE;
+						continue;
+					}
 					if let Some(disp) = &m.disp
 						&& m.flags & cmf::DISPLINE != 0
 					{
