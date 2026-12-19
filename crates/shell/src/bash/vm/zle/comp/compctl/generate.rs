@@ -1592,6 +1592,148 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 			.unwrap_or_default()
 	}
 
+	/// Whether the `-x` conditions `conds` (alternatives of conjunctions)
+	/// hold, and the length the matching one strips (`compadd`); a range
+	/// condition sets the word range.
+	#[allow(clippy::too_many_lines, reason = "one loop of zsh's makecomplistext")]
+	fn ext_conds(&mut self, conds: &[Vec<Cond>], os: &[u8], ins: u8) -> G<(bool, i32)> {
+		let mut compadd = 0;
+		let mut t = false;
+		for ands in conds {
+			if t {
+				break;
+			}
+			t = true;
+			for cond in ands {
+				if !t {
+					break;
+				}
+				t = false;
+				for arg in &cond.args {
+					if t {
+						break;
+					}
+					self.brange = 0;
+					self.erange = self.c.tricky.clwnum - 1;
+					let (clwpos, clwnum) = (self.c.tricky.clwpos, self.c.tricky.clwnum);
+					match (cond.ty, arg) {
+						(cct::QUOTE, Arg::Str(s)) => {
+							t = (at(s, 0) == b's' && ins == qt::SINGLE)
+								|| (at(s, 0) == b'd' && ins == qt::DOUBLE)
+								|| (at(s, 0) == b'b' && ins == qt::BACKTICK);
+						},
+						(cct::POS | cct::NUMWORDS, Arg::Range(a, b)) => {
+							let tt = if cond.ty == cct::POS { clwpos } else { clwnum };
+							let a = if *a < 0 { a + clwnum } else { *a };
+							let b = if *b < 0 { b + clwnum } else { *b };
+							if cond.ty == cct::POS {
+								self.brange = a;
+								self.erange = b;
+							}
+							t = tt >= a && tt <= b;
+						},
+						(cct::CURSUF | cct::CURPRE, Arg::Str(sv)) => {
+							let s = if clwpos < clwnum {
+								self.cond_word(os)?
+							} else {
+								Vec::new()
+							};
+							let sc = rembslash(sv);
+							if s.starts_with(&sc) {
+								compadd = if cond.ty == cct::CURSUF {
+									i32::try_from(sc.len()).unwrap_or(0)
+								} else {
+									0
+								};
+								t = true;
+							}
+						},
+						(cct::CURSUB | cct::CURSUBC, Arg::Num(p, sv)) => {
+							if clwpos < 0 || clwpos >= clwnum {
+								t = false;
+							} else {
+								let s = self.cond_word(os)?;
+								let a = getcpat(&s, *p, sv, cond.ty == cct::CURSUBC);
+								if a != -1 {
+									compadd = a;
+									t = true;
+								}
+							}
+						},
+						(cct::CURPAT | cct::CURSTR | cct::WORDPAT | cct::WORDSTR, Arg::Num(p, sv)) => {
+							let tt = if matches!(cond.ty, cct::CURPAT | cct::CURSTR) {
+								clwpos
+							} else {
+								0
+							};
+							let mut a = tt + p;
+							if a < 0 {
+								a += clwnum;
+							}
+							let mut s = if a < 0 || a >= clwnum {
+								Vec::new()
+							} else {
+								self.clword(a).to_vec()
+							};
+							untokenize(&mut s);
+							if matches!(cond.ty, cct::CURPAT | cct::WORDPAT) {
+								let mut ss = sv.to_vec();
+								tokenize(&mut ss);
+								t = match self.patcompile(&ss)? {
+									Some(pp) => self.pattry(&pp, &s)?,
+									None => false,
+								};
+							} else {
+								t = s.as_slice() == rembslash(sv).as_slice();
+							}
+						},
+						(cct::RANGESTR | cct::RANGEPAT, Arg::Pair(la, lb)) => {
+							let pat_of = |g: &mut Self, x: &[u8]| -> G<Option<Pat>> {
+								let mut sc = x.to_vec();
+								tokenize(&mut sc);
+								g.patcompile(&sc)
+							};
+							let hit = |g: &mut Self, x: &[u8], j: i32| -> G<bool> {
+								let mut s = g.clword(j).to_vec();
+								untokenize(&mut s);
+								if cond.ty == cct::RANGESTR {
+									Ok(s.starts_with(&rembslash(x)))
+								} else {
+									match pat_of(g, x)? {
+										Some(p) => g.pattry(&p, &s),
+										None => Ok(false),
+									}
+								}
+							};
+							let mut j = clwpos - 1;
+							while j > 0 {
+								if hit(self, la, j)? {
+									self.brange = j + 1;
+									t = true;
+									break;
+								}
+								j -= 1;
+							}
+							if t && let Some(lb) = lb {
+								j += 1;
+								while j < clwnum {
+									if hit(self, lb, j)? {
+										self.erange = j - 1;
+										t = clwpos <= self.erange;
+										break;
+									}
+									j += 1;
+								}
+							}
+						},
+						_ => {},
+					}
+				}
+			}
+		}
+		Ok((t, compadd))
+	}
+
 	/// zsh `makecomplistext`: the `-x` patterns of `occ`.
 	#[allow(clippy::too_many_lines, reason = "one function, as zsh's")]
 	fn makecomplistext(&mut self, occ: Id, os: &[u8], incmd: i32) -> G<()> {
@@ -1606,143 +1748,13 @@ impl<'r, 'a, 'c> Gen<'r, 'a, 'c> {
 		let mut m = false;
 		let mut d = false;
 		for compc in self.ar.nodes[occ].ext.clone() {
-			let mut compadd = 0;
-			let mut t = false;
 			self.brange = 0;
 			self.erange = self.c.tricky.clwnum - 1;
-			let conds = self.ar.nodes[compc].cond.clone();
-			for ands in &conds {
-				if t {
-					break;
-				}
-				t = true;
-				for cond in ands {
-					if !t {
-						break;
-					}
-					t = false;
-					for arg in &cond.args {
-						if t {
-							break;
-						}
-						self.brange = 0;
-						self.erange = self.c.tricky.clwnum - 1;
-						let (clwpos, clwnum) = (self.c.tricky.clwpos, self.c.tricky.clwnum);
-						match (cond.ty, arg) {
-							(cct::QUOTE, Arg::Str(s)) => {
-								t = (at(s, 0) == b's' && ins == qt::SINGLE)
-									|| (at(s, 0) == b'd' && ins == qt::DOUBLE)
-									|| (at(s, 0) == b'b' && ins == qt::BACKTICK);
-							},
-							(cct::POS | cct::NUMWORDS, Arg::Range(a, b)) => {
-								let tt = if cond.ty == cct::POS { clwpos } else { clwnum };
-								let a = if *a < 0 { a + clwnum } else { *a };
-								let b = if *b < 0 { b + clwnum } else { *b };
-								if cond.ty == cct::POS {
-									self.brange = a;
-									self.erange = b;
-								}
-								t = tt >= a && tt <= b;
-							},
-							(cct::CURSUF | cct::CURPRE, Arg::Str(sv)) => {
-								let s = if clwpos < clwnum {
-									self.cond_word(os)?
-								} else {
-									Vec::new()
-								};
-								let sc = rembslash(sv);
-								if s.starts_with(&sc) {
-									compadd = if cond.ty == cct::CURSUF {
-										i32::try_from(sc.len()).unwrap_or(0)
-									} else {
-										0
-									};
-									t = true;
-								}
-							},
-							(cct::CURSUB | cct::CURSUBC, Arg::Num(p, sv)) => {
-								if clwpos < 0 || clwpos >= clwnum {
-									t = false;
-								} else {
-									let s = self.cond_word(os)?;
-									let a = getcpat(&s, *p, sv, cond.ty == cct::CURSUBC);
-									if a != -1 {
-										compadd = a;
-										t = true;
-									}
-								}
-							},
-							(cct::CURPAT | cct::CURSTR | cct::WORDPAT | cct::WORDSTR, Arg::Num(p, sv)) => {
-								let tt = if matches!(cond.ty, cct::CURPAT | cct::CURSTR) {
-									clwpos
-								} else {
-									0
-								};
-								let mut a = tt + p;
-								if a < 0 {
-									a += clwnum;
-								}
-								let mut s = if a < 0 || a >= clwnum {
-									Vec::new()
-								} else {
-									self.clword(a).to_vec()
-								};
-								untokenize(&mut s);
-								if matches!(cond.ty, cct::CURPAT | cct::WORDPAT) {
-									let mut ss = sv.to_vec();
-									tokenize(&mut ss);
-									t = match self.patcompile(&ss)? {
-										Some(pp) => self.pattry(&pp, &s)?,
-										None => false,
-									};
-								} else {
-									t = s.as_slice() == rembslash(sv).as_slice();
-								}
-							},
-							(cct::RANGESTR | cct::RANGEPAT, Arg::Pair(la, lb)) => {
-								let pat_of = |g: &mut Self, x: &[u8]| -> G<Option<Pat>> {
-									let mut sc = x.to_vec();
-									tokenize(&mut sc);
-									g.patcompile(&sc)
-								};
-								let hit = |g: &mut Self, x: &[u8], j: i32| -> G<bool> {
-									let mut s = g.clword(j).to_vec();
-									untokenize(&mut s);
-									if cond.ty == cct::RANGESTR {
-										Ok(s.starts_with(&rembslash(x)))
-									} else {
-										match pat_of(g, x)? {
-											Some(p) => g.pattry(&p, &s),
-											None => Ok(false),
-										}
-									}
-								};
-								let mut j = clwpos - 1;
-								while j > 0 {
-									if hit(self, la, j)? {
-										self.brange = j + 1;
-										t = true;
-										break;
-									}
-									j -= 1;
-								}
-								if t && let Some(lb) = lb {
-									j += 1;
-									while j < clwnum {
-										if hit(self, lb, j)? {
-											self.erange = j - 1;
-											t = clwpos <= self.erange;
-											break;
-										}
-										j += 1;
-									}
-								}
-							},
-							_ => {},
-						}
-					}
-				}
-			}
+			// The conditions leave the node while they are tested.
+			let conds = std::mem::take(&mut self.ar.nodes[compc].cond);
+			let r = self.ext_conds(&conds, os, ins);
+			self.ar.nodes[compc].cond = conds;
+			let (t, compadd) = r?;
 			if t {
 				m = true;
 				self.ccont &= !(cc2::PATCONT | cc2::DEFCONT);
