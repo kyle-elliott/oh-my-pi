@@ -247,10 +247,10 @@ impl SettingsFile {
 			cfg.enabled = v;
 		}
 		if let Some(list) = self.only {
-			cfg.only = list.into_iter().map(|s| s.to_lowercase()).collect();
+			cfg.only = list.into_iter().map(into_lowercase).collect();
 		}
 		if let Some(list) = self.except {
-			cfg.except = list.into_iter().map(|s| s.to_lowercase()).collect();
+			cfg.except = list.into_iter().map(into_lowercase).collect();
 		}
 		if let Some(n) = self.max_capture_bytes {
 			cfg.max_capture_bytes = n.max(1024);
@@ -265,7 +265,7 @@ impl SettingsFile {
 		}
 		for (k, v) in self.tables {
 			if v.is_table() && k != "filters" && k != "tests" {
-				cfg.per_command.insert(k.to_lowercase(), v);
+				cfg.per_command.insert(into_lowercase(k), v);
 			}
 		}
 	}
@@ -297,6 +297,16 @@ fn lowercase_key(program: &str) -> Cow<'_, str> {
 		Cow::Owned(program.to_lowercase())
 	} else {
 		Cow::Borrowed(program)
+	}
+}
+
+/// `s.to_lowercase()`, lowering ASCII text in place.
+fn into_lowercase(mut s: String) -> String {
+	if s.is_ascii() {
+		s.make_ascii_lowercase();
+		s
+	} else {
+		s.to_lowercase()
 	}
 }
 
