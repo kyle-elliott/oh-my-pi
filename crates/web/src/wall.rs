@@ -167,15 +167,23 @@ pub fn page(nodes: &[Node], facts: &Facts, rendered: &str) -> Verdict {
 	}
 	let text = rendered.trim();
 	if chars_at_most(text, BLOCK_PAGE_MAX_CHARS) {
-		let lower = text.to_lowercase();
+		let lower;
+		let folded = if crate::lowercases_into_ascii(text) {
+			lower = text.to_lowercase();
+			lower.as_str()
+		} else {
+			text
+		};
 		if let Some((_, name)) = BLOCK_PAGE_PHRASES
 			.iter()
-			.find(|(phrase, _)| lower.contains(phrase))
+			.find(|(phrase, _)| crate::contains_ignore_ascii_case(folded, phrase))
 		{
 			return Verdict::Wall((*name).to_owned());
 		}
 		if chars_at_most(text, JS_GATE_MAX_CHARS - 1)
-			&& JS_GATE_PHRASES.iter().any(|phrase| lower.contains(phrase))
+			&& JS_GATE_PHRASES
+				.iter()
+				.any(|phrase| crate::contains_ignore_ascii_case(folded, phrase))
 		{
 			return Verdict::JsShell;
 		}
