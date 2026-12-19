@@ -890,7 +890,7 @@ pub fn select_next(
 	if items.is_empty() {
 		return Ok(None);
 	}
-	let (var, mut items, mut print_menu, mut more) = (var.clone(), items.clone(), *first, *more);
+	let (var, items, mut print_menu, mut more) = (var.clone(), items.clone(), *first, *more);
 	let zsh = vp.mode.dialect() == crate::bash::ids::Dialect::Zsh;
 	let mut sc = vp
 		.frames
@@ -991,7 +991,7 @@ pub fn select_next(
 			number(&reply).and_then(|n| usize::try_from(n).ok())
 		};
 		let choice = choice.filter(|&n| n >= 1 && n <= items.len());
-		break Some((var, choice.map_or_else(BString::default, |n| items.swap_remove(n - 1))));
+		break Some((var, choice.map_or_else(BString::default, |n| items[n - 1].clone())));
 	};
 	if let Some(rec) = vp.frames.last_mut().and_then(|f| f.loops.last_mut())
 		&& let LoopKind::Select { first, more: m, .. } = &mut rec.kind

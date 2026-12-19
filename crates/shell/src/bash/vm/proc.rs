@@ -1145,7 +1145,7 @@ pub enum LoopKind {
 	},
 	Select {
 		var:   Arc<[u8]>,
-		items: Vec<BString>,
+		items: Arc<[BString]>,
 		first: bool,
 		/// zsh `selectlist`'s `more`: the row the next menu page starts
 		/// at (0 for the first page).
