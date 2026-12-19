@@ -187,7 +187,15 @@ impl Env {
 	/// [`FaultError::Env`] for a malformed value.
 	pub fn from_env() -> Result<Self, FaultError> {
 		let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-		let text = |name: &'static str| var(name).map(|v| (name, v.to_string_lossy().into_owned()));
+		let text = |name: &'static str| {
+			var(name).map(|v| {
+				(
+					name,
+					v.into_string()
+						.unwrap_or_else(|v| v.to_string_lossy().into_owned()),
+				)
+			})
+		};
 		let bad = |name: &'static str, value: String| FaultError::Env { name, value };
 		let fault = match text("PI_SHELL_FAULT") {
 			Some((name, v)) => Some(parse_fault(&v).map_err(|_| bad(name, v))?),

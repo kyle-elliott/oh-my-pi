@@ -477,7 +477,11 @@ impl<'s> Parser<'s> {
 		let hi = self.off();
 		// A word that is one literal keeps its text for the lexer's checks.
 		let plain = if !quoted && acc.len(&self.t) == 0 && !acc.lit.is_empty() {
-			Plain::Owned(acc.lit.clone())
+			// The literal becomes the word's one part here, so the token can
+			// keep the bytes rather than a copy.
+			let n = self.t.text_part(TextPk::Lit, &acc.lit);
+			self.t.kid(acc.mark, n);
+			Plain::Owned(std::mem::take(&mut acc.lit))
 		} else {
 			Plain::None
 		};

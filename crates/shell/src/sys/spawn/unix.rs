@@ -579,15 +579,15 @@ struct Program<'a> {
 /// decides whether the file is executable and whether fallback is needed.
 fn may_need_script_fallback(path: &[u8], cwd: &[u8]) -> bool {
 	let path = Path::new(OsStr::from_bytes(path));
-	let path = if path.is_absolute() {
-		path.to_path_buf()
+	let path: std::borrow::Cow<'_, Path> = if path.is_absolute() {
+		path.into()
 	} else {
-		Path::new(OsStr::from_bytes(cwd)).join(path)
+		Path::new(OsStr::from_bytes(cwd)).join(path).into()
 	};
 	let Ok(mut file) = fs::OpenOptions::new()
 		.read(true)
 		.custom_flags(libc::O_NONBLOCK)
-		.open(path)
+		.open(&*path)
 	else {
 		return false;
 	};
@@ -1071,8 +1071,8 @@ static ERRNO_TEXT: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
 	(0..256)
 		.map(|n| {
 			crate::bash::diag::strerror(&io::Error::from_raw_os_error(n))
-				.as_bytes()
-				.to_vec()
+				.into_owned()
+				.into_bytes()
 		})
 		.collect()
 });
@@ -1159,7 +1159,7 @@ fn fork_redirs(
 		.iter()
 		.map(ChildStep::new)
 		.collect::<io::Result<Vec<_>>>()?;
-	let exec_diag = redirs.exec_diag.to_vec();
+	let exec_diag: &[u8] = &redirs.exec_diag;
 	let texts: &[Vec<u8>] = &ERRNO_TEXT;
 	let ignore = ignored(prog.ign);
 	let mask = prog.umask as libc::mode_t;

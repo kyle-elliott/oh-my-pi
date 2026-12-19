@@ -404,7 +404,7 @@ fn script(mut command: ShellCommand, program: &Program, env_names: &[BString]) -
 		Program::Path(path) => {
 			let argv0 = command
 				.presented_argv0()
-				.map_or_else(|| args[0].clone(), os_bytes);
+				.map_or_else(|| std::mem::take(&mut args[0]), os_bytes);
 			source.extend_from_slice(b"exec -a ");
 			quote(&mut source, &argv0);
 			source.extend_from_slice(b" -- \"$@\"");
