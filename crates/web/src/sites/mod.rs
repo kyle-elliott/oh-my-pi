@@ -598,9 +598,9 @@ impl Fetched {
 
 	/// The decoded body of a 2xx reply.
 	pub fn body_text(&self) -> Option<String> {
-		self
-			.ok()
-			.then(|| decode::decode(&self.body, header(&self.headers, "content-type"), false))
+		self.ok().then(|| {
+			decode::decode(&self.body, header(&self.headers, "content-type"), false).into_owned()
+		})
 	}
 
 	/// The parsed JSON body of a 2xx reply.

@@ -15,7 +15,7 @@
 //! candidates and its first linked document, then the browser for a JS shell,
 //! then the remote readers.
 
-use std::{collections::VecDeque, mem};
+use std::{borrow::Cow, collections::VecDeque, mem};
 
 use url::Url;
 
@@ -684,7 +684,7 @@ impl Reader {
 		let kind = sniff::classify(content_type_opt, &page_url, prefix);
 		let is_html = kind == Kind::Html;
 		let text = if kind == Kind::Blob {
-			String::new()
+			Cow::Borrowed("")
 		} else {
 			decode::decode(&response.body, content_type_opt, is_html)
 		};
@@ -714,7 +714,7 @@ impl Reader {
 					status,
 					url,
 					wall: blocked,
-					text,
+					text: text.into_owned(),
 					content_type,
 					truncated: response.truncated,
 				});
@@ -741,7 +741,7 @@ impl Reader {
 				status,
 				url,
 				wall: blocked,
-				text,
+				text: text.into_owned(),
 				content_type,
 				truncated: response.truncated,
 			});
@@ -809,7 +809,7 @@ impl Reader {
 		}
 		if self.options.raw {
 			return done(Page {
-				content: text,
+				content: text.into_owned(),
 				format: "raw",
 				content_type: mime,
 				title: None,
