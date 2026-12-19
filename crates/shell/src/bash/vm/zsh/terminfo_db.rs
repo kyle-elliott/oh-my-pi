@@ -1680,13 +1680,13 @@ pub fn tgoto_bc(cap: &[u8], col: i32, row: i32, bc: Option<&[u8]>) -> Vec<u8> {
 				_ => {},
 			}
 			if let Some(w) = fmt {
+				use std::io::Write as _;
 				let n = param[v];
-				let text = match w {
-					2 => format!("{n:02}"),
-					3 => format!("{n:03}"),
-					_ => n.to_string(),
+				let _ = match w {
+					2 => write!(out, "{n:02}"),
+					3 => write!(out, "{n:03}"),
+					_ => write!(out, "{n}"),
 				};
-				out.extend_from_slice(text.as_bytes());
 				v += 1;
 			}
 			if v > 2 {
