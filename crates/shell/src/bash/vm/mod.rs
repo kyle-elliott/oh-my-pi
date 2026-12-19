@@ -1986,8 +1986,9 @@ impl Shell {
 		self.k.root.invalidate(cx.store, epoch);
 		match state::root_misc(cx.store, MiscKey::Cwd) {
 			Ok(Some(cwd)) => {
-				let cwd = BString::from(cwd);
-				self.procs[0].cwd = cwd;
+				let own = &mut self.procs[0].cwd;
+				own.clear();
+				own.extend_from_slice(cwd);
 			},
 			Ok(None) => {},
 			Err(err) => self.k.fail(err),
