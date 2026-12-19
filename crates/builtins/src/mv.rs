@@ -478,7 +478,7 @@ fn handle_two_paths(host: &mut Host, source: &Path, target: &Path, opts: &Option
 
 	if target_is_dir {
 		if !opts.no_target_dir {
-			return move_files_into_dir(host, &[source.to_path_buf()], target, opts);
+			return move_files_into_dir(host, &[source], target, opts);
 		}
 		if !filesystem.is_dir(&source_fs) {
 			return Err(MvError::DirectoryToNonDirectory(target.quote().to_string()).into());
@@ -661,7 +661,12 @@ fn mv(host: &mut Host, files: &[OsString], opts: &Options) -> MvResult<()> {
 }
 
 #[allow(clippy::cognitive_complexity)]
-fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, options: &Options) -> MvResult<()> {
+fn move_files_into_dir(
+	host: &mut Host,
+	files: &[impl AsRef<Path>],
+	target_dir: &Path,
+	options: &Options,
+) -> MvResult<()> {
 	// remember the moved destinations for further usage
 	let mut moved_destinations: FxHashSet<PathBuf> =
 		FxHashSet::with_capacity_and_hasher(files.len(), rustc_hash::FxBuildHasher);
@@ -673,6 +678,7 @@ fn move_files_into_dir(host: &mut Host, files: &[PathBuf], target_dir: &Path, op
 	}
 
 	for sourcepath in files {
+		let sourcepath = sourcepath.as_ref();
 		if host.fs().symlink_metadata(host.resolve(sourcepath)).is_err() {
 			show(host, &MvError::NoSuchFile(sourcepath.quote().to_string()));
 			continue;
