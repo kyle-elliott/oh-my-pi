@@ -45,8 +45,8 @@ fn carp(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { carp_warn(i, &a
 fn cluck(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { carp_warn(i, &a, true) }
 fn carp_warn(i: &mut Interp<'_>, a: &[Sv], long: bool) -> PResult<Ret> {
 	let value = message(i, a, long)?;
-	let message = i.stringify(&value)?.to_string_lossy().into_owned();
-	i.warn(message);
+	let message = i.stringify(&value)?;
+	i.warn(message.to_string_lossy());
 	Ok(Ret::empty())
 }
 fn longmess(i: &mut Interp<'_>, a: Vec<Sv>, _: Cx) -> PResult<Ret> { Ok(Ret::One(message(i, &a, true)?)) }

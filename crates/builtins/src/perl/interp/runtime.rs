@@ -612,7 +612,7 @@ impl<'h> Interp<'h> {
 	}
 
 	/// Emit an unconditional warning, as the Perl `warn` builtin does.
-	pub fn warn(&mut self, msg: impl Into<String>) { self.emit_warning(PStr::from_str(&msg.into())); }
+	pub fn warn(&mut self, msg: impl AsRef<str>) { self.emit_warning(PStr::from_str(msg.as_ref())); }
 
 	/// Emit a categorized warning only if enabled; fatal categories throw.
 	pub fn warn_category(&mut self, category: &str, msg: impl Into<String>) {
