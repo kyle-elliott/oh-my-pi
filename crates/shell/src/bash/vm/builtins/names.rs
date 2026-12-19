@@ -470,12 +470,39 @@ pub fn type_(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 		Ok(o) => o,
 		Err(st) => return done(st),
 	};
-	let (all, terse, path) = (o.has(b'a'), o.has(b't'), o.has(b'p') || o.has(b'P'));
+	let t = TypeOpts {
+		all:          o.has(b'a'),
+		terse:        o.has(b't'),
+		path:         o.has(b'p') || o.has(b'P'),
+		force_path:   o.has(b'P'),
+		no_functions: o.has(b'f'),
+	};
+	type_names(ctx, t, o.rest)
+}
+
+/// `type`'s options.
+#[derive(Clone, Copy, Default)]
+struct TypeOpts {
+	/// `-a`: every kind, not only the first.
+	all:          bool,
+	/// `-t`: the kind's word.
+	terse:        bool,
+	/// `-p`/`-P`: file paths only.
+	path:         bool,
+	/// `-P`: search `PATH` even for other kinds.
+	force_path:   bool,
+	/// `-f`: no functions.
+	no_functions: bool,
+}
+
+/// `type` over `names` with options `t`.
+fn type_names(ctx: &mut Ctx<'_, '_>, t: TypeOpts, names: &[BString]) -> R {
+	let TypeOpts { all, terse, path, .. } = t;
 	let mut out = Vec::new();
 	let mut status = 0;
-	for name in o.rest {
-		let mut found = kinds(ctx, name, all, o.has(b'P'), false)?;
-		if o.has(b'f') {
+	for name in names {
+		let mut found = kinds(ctx, name, all, t.force_path, false)?;
+		if t.no_functions {
 			found.retain(|k| !matches!(k, Kind::Function(_)));
 		}
 		if found.is_empty() {
@@ -551,7 +578,7 @@ pub fn command_v(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	if o.has(b'V') {
 		let mut status = i32::from(!o.rest.is_empty());
 		for name in o.rest {
-			if type_(ctx, &[BString::from("--"), name.clone()])?.status == 0 {
+			if type_names(ctx, TypeOpts::default(), std::slice::from_ref(name))?.status == 0 {
 				status = 0;
 			}
 		}
