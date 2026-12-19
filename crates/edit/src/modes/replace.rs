@@ -198,7 +198,7 @@ impl ModeEngine for ReplaceEngine {
 		for entry in entries {
 			let old_string = entry.old_string.unwrap_or_default();
 			let new_string = entry.new_string.unwrap_or_default();
-			let current = after.as_deref().unwrap_or(read.text());
+			let current = after.as_deref().unwrap_or_else(|| read.text());
 			after = Some(
 				self
 					.replace(
