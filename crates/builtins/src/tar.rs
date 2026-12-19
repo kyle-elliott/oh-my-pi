@@ -1369,19 +1369,15 @@ impl Creator<'_> {
 		if prefix > 0 {
 			self.warnings.removed(host, &name[..prefix]);
 		}
-		let member = if prefix == name.len() {
-			b".".to_vec()
-		} else {
-			name[prefix..].to_vec()
-		};
-		self.add(host, &path, member, name)
+		let member: &[u8] = if prefix == name.len() { b"." } else { &name[prefix..] };
+		self.add(host, &path, member, &name)
 	}
 
-	fn add(&mut self, host: &mut Host, path: &Path, member: Vec<u8>, display: Vec<u8>) -> io::Result<()> {
+	fn add(&mut self, host: &mut Host, path: &Path, member: &[u8], display: &[u8]) -> io::Result<()> {
 		if self.cancel.load(Ordering::Relaxed) {
 			return Err(omp_vfs::cancelled());
 		}
-		if self.config.excluded(&member) {
+		if self.config.excluded(member) {
 			return Ok(());
 		}
 		let metadata = if self.config.dereference {
@@ -1392,28 +1388,28 @@ impl Creator<'_> {
 		let metadata = match metadata {
 			Ok(metadata) => metadata,
 			Err(err) => {
-				report(host, &display, "Cannot stat", &err);
+				report(host, display, "Cannot stat", &err);
 				return Ok(());
 			},
 		};
 		let file_type = metadata.file_type();
 		if file_type.is_dir() {
-			self.add_dir(host, path, &member, &display, &metadata)
+			self.add_dir(host, path, member, display, &metadata)
 		} else if file_type.is_file() {
-			self.add_file(host, path, &member, &display, &metadata)
+			self.add_file(host, path, member, display, &metadata)
 		} else if file_type.is_symlink() {
 			let target = match self.fs.read_link(path) {
 				Ok(target) => path_bytes(target.as_os_str()),
 				Err(err) => {
-					report(host, &display, "Cannot readlink", &err);
+					report(host, display, "Cannot readlink", &err);
 					return Ok(());
 				},
 			};
 			let mut header = self.header(&metadata, EntryType::Symlink, 0);
-			self.append(host, &mut header, &member, Some(&target), io::empty(), 0)
+			self.append(host, &mut header, member, Some(&target), io::empty(), 0)
 		} else if file_type.is_fifo() {
 			let mut header = self.header(&metadata, EntryType::Fifo, 0);
-			self.append(host, &mut header, &member, None, io::empty(), 0)
+			self.append(host, &mut header, member, None, io::empty(), 0)
 		} else if file_type.is_char_device() || file_type.is_block_device() {
 			let kind = if file_type.is_char_device() {
 				EntryType::Char
@@ -1424,12 +1420,12 @@ impl Creator<'_> {
 			let (major, minor) = device_numbers(&metadata);
 			let _ = header.set_device_major(major);
 			let _ = header.set_device_minor(minor);
-			self.append(host, &mut header, &member, None, io::empty(), 0)
+			self.append(host, &mut header, member, None, io::empty(), 0)
 		} else if file_type.is_socket() {
-			warn(host, format_args!("{}: socket ignored", quote(&display)));
+			warn(host, format_args!("{}: socket ignored", quote(display)));
 			Ok(())
 		} else {
-			host.error(format_args!("{}: Unknown file type; file ignored", quote(&display)), 2);
+			host.error(format_args!("{}: Unknown file type; file ignored", quote(display)), 2);
 			Ok(())
 		}
 	}
@@ -1461,7 +1457,7 @@ impl Creator<'_> {
 		}
 		children.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 		for (child, child_path) in children {
-			self.add(host, &child_path, join_member(member, &child), join_member(display, &child))?;
+			self.add(host, &child_path, &join_member(member, &child), &join_member(display, &child))?;
 		}
 		Ok(())
 	}
