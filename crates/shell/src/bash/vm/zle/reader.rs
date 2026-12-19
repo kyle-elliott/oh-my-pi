@@ -12,7 +12,7 @@
 //! shell functions run as frames of the root vproc: the reader returns to
 //! the VM and goes on when they have returned.
 
-use std::{collections::VecDeque, io::Write as _};
+use std::{borrow::Cow, collections::VecDeque, io::Write as _};
 
 use bstr::{BString, ByteSlice, ByteVec};
 
@@ -959,7 +959,10 @@ impl Reader {
 		if promptcr && let Some(t) = z.tty.as_mut() {
 			t.put(b"\r");
 		}
-		let read = Task::Read(ReadTask::new(b"zle-line-init", b"zle-line-finish"));
+		let read = Task::Read(ReadTask::new(
+			Cow::Borrowed(b"zle-line-init"),
+			Cow::Borrowed(b"zle-line-finish"),
+		));
 		exec::push_root(&mut ed, read, owner);
 		z.ed = Some(Box::new(ed));
 		if let Ok(tmout) =

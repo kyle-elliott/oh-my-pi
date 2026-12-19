@@ -10,7 +10,7 @@
 //! function (run as a frame of the editing vproc). The task stack runs
 //! nested widgets as zsh's C recursion would, one step at a time.
 
-use std::task::Context as TaskContext;
+use std::{borrow::Cow, task::Context as TaskContext};
 
 use bstr::{BStr, BString};
 
@@ -1739,9 +1739,9 @@ fn redrawhook(zw: &Zw<'_, '_>) -> Option<Task> {
 pub struct ReadTask {
 	/// The hook widget run when the line starts (`zle-line-init`, or
 	/// `vared -i`).
-	pub(crate) init:   BString,
+	pub(crate) init:   Cow<'static, [u8]>,
 	/// The hook widget run when it is accepted.
-	pub(crate) finish: BString,
+	pub(crate) finish: Cow<'static, [u8]>,
 	phase:             ReadPhase,
 }
 
@@ -1756,8 +1756,8 @@ enum ReadPhase {
 
 impl ReadTask {
 	/// A `zleread` with these hooks.
-	pub fn new(init: &[u8], finish: &[u8]) -> Self {
-		Self { init: BString::from(init), finish: BString::from(finish), phase: ReadPhase::Start }
+	pub fn new(init: Cow<'static, [u8]>, finish: Cow<'static, [u8]>) -> Self {
+		Self { init, finish, phase: ReadPhase::Start }
 	}
 }
 

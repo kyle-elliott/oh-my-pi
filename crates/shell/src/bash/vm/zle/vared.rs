@@ -3,6 +3,8 @@
 //! feed the editor's next line (`print -z`, `pushln`, `read -z`,
 //! `getln`).
 
+use std::borrow::Cow;
+
 use bstr::{BString, ByteSlice};
 
 use super::{
@@ -244,7 +246,11 @@ pub fn vared(ctx: &mut Ctx<'_, '_>, ops: &Ops, args: &[BString]) -> R {
 	if let Some(t) = z.tty.as_mut() {
 		t.put(b"\r");
 	}
-	exec::push_root(&mut ed, Task::Read(ReadTask::new(&init, &finish)), owner);
+	exec::push_root(
+		&mut ed,
+		Task::Read(ReadTask::new(Cow::Owned(init.into()), Cow::Owned(finish.into()))),
+		owner,
+	);
 	z.ed = Some(Box::new(ed));
 	for n in missing {
 		ctx.usage(format!("no such keymap: {}", n.as_bstr()));
