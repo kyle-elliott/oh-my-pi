@@ -14,7 +14,7 @@
 //! already shown ([`Penv::skip`]). The printers are deterministic given
 //! that state and the answers, so the second run retraces the first.
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, io::Write as _, sync::Arc};
 
 use bstr::BString;
 use xutf::{Utf8Decoder, Utf8Step};
@@ -997,9 +997,15 @@ impl P<'_> {
 					},
 					'n' => {
 						if !stat {
-							let t = n.to_string();
+							let mut buf = [0u8; 11];
+							let t = {
+								let mut w = &mut buf[..];
+								let _ = write!(w, "{n}");
+								let left = w.len();
+								&buf[..11 - left]
+							};
 							if dopr == 1 {
-								self.e.out.extend_from_slice(t.as_bytes());
+								self.e.out.extend_from_slice(t);
 							}
 							cc += i32::try_from(t.len()).unwrap_or(0);
 						}
