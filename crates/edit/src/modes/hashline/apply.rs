@@ -389,12 +389,12 @@ fn drop_is_noop(group: &ReplacementGroup, lines: &[&str], drop_l: usize, drop_t:
 }
 
 /// `edits` without `group`'s first `drop_l` and last `drop_t` body rows.
-fn without_echo(
-	edits: &[Edit],
+fn without_echo<'a>(
+	edits: &'a [Edit],
 	group: &ReplacementGroup,
 	drop_l: usize,
 	drop_t: usize,
-) -> Vec<Edit> {
+) -> impl Iterator<Item = &'a Edit> {
 	let inserts = &group.insert_indices;
 	let dropped: HashSet<usize> = inserts[..drop_l]
 		.iter()
@@ -404,9 +404,8 @@ fn without_echo(
 	edits
 		.iter()
 		.enumerate()
-		.filter(|(index, _)| !dropped.contains(index))
-		.map(|(_, edit)| edit.clone())
-		.collect()
+		.filter(move |(index, _)| !dropped.contains(index))
+		.map(|(_, edit)| edit)
 }
 
 /// Classifies replacement bodies that restate the lines just outside their
@@ -473,7 +472,7 @@ fn classify_echoes(
 			|| (authored_parses
 				&& !parses_cleanly(
 					path,
-					&materialize(lines, &without_echo(edits, &group, drop_l, drop_t)).0,
+					&materialize(lines, without_echo(edits, &group, drop_l, drop_t)).0,
 				)) {
 			accepted.push(group.start);
 			continue;
@@ -1135,16 +1134,19 @@ enum Slot {
 	Delete,
 }
 
-fn materialize(original: &[&str], edits: &[Edit]) -> (String, Option<u32>) {
+fn materialize<'a>(
+	original: &[&'a str],
+	edits: impl IntoIterator<Item = &'a Edit>,
+) -> (String, Option<u32>) {
 	render(original, edits, None)
 }
 
 /// Applies `edits` to `original`. With `spans`, also collects the 1-indexed
 /// inclusive result line spans the edits wrote; a pure deletion yields the two
 /// lines that now meet at its position.
-fn render(
-	original: &[&str],
-	edits: &[Edit],
+fn render<'a>(
+	original: &[&'a str],
+	edits: impl IntoIterator<Item = &'a Edit>,
 	mut spans: Option<&mut Vec<(u32, u32)>>,
 ) -> (String, Option<u32>) {
 	let touched = |before: usize, after: usize| {
