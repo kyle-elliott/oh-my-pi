@@ -111,7 +111,8 @@ impl Tm {
 
 /// C `sprintf("%0*ld")`-style decimal (`width` 0: as is).
 fn push_num(out: &mut Vec<u8>, v: i64, width: usize, pad: u8) {
-	let s = v.unsigned_abs().to_string();
+	let mut buf = std::fmt::NumBuffer::new();
+	let s = v.unsigned_abs().format_into(&mut buf);
 	let len = s.len() + usize::from(v < 0);
 	if pad == b'0' && v < 0 {
 		out.push(b'-');
@@ -240,7 +241,11 @@ fn bsd_strftime(fmt: &[u8], tm: &Tm, out: &mut Vec<u8>) {
 				b'R' => bsd_strftime(b"%H:%M", tm, out),
 				b'r' => bsd_strftime(b"%I:%M:%S %p", tm, out),
 				b'S' => conv(out, tm.sec, 2, b'0', pad),
-				b's' => out.extend_from_slice(tm.secs.to_string().as_bytes()),
+				b's' => out.extend_from_slice(
+					tm.secs
+						.format_into(&mut std::fmt::NumBuffer::new())
+						.as_bytes(),
+				),
 				b'T' | b'X' => bsd_strftime(b"%H:%M:%S", tm, out),
 				b't' => out.push(b'\t'),
 				b'U' => conv(out, (tm.yday + 7 - tm.wday) / 7, 2, b'0', pad),
@@ -689,7 +694,8 @@ fn reverse(
 			l - i64::from(o2)
 		},
 	};
-	let text = t.to_string();
+	let mut buf = std::fmt::NumBuffer::new();
+	let text = t.format_into(&mut buf);
 	if let Some(name) = scalar {
 		// zsh `setiparam`: a new parameter gets no explicit base.
 		let r =
