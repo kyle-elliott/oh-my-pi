@@ -3,6 +3,7 @@
 //! pipes run through the shell.
 
 use std::{
+	borrow::Cow,
 	cmp::Ordering,
 	ffi::OsString,
 	future::Future,
@@ -243,8 +244,8 @@ fn path_of(bytes: &[u8]) -> PathBuf {
 	PathBuf::from(os_string(bytes))
 }
 
-fn display(bytes: &[u8]) -> String {
-	String::from_utf8_lossy(bytes).into_owned()
+fn display(bytes: &[u8]) -> Cow<'_, str> {
+	String::from_utf8_lossy(bytes)
 }
 
 /// An AWK command string, run by the invoking shell as a command line (as
