@@ -155,7 +155,7 @@ pub fn cd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 				};
 				// bash's `bindpwd`: OLDPWD, then PWD; a readonly one is
 				// reported and fails the command, the directory changes.
-				let old = ctx.scalar(b"PWD")?.unwrap_or_else(|| cwd.clone());
+				let old = ctx.scalar(b"PWD")?.unwrap_or(cwd);
 				for (name, value, default) in
 					[(&b"OLDPWD"[..], old, Attrs::NONE), (&b"PWD"[..], dir.clone(), Attrs::EXPORT)]
 				{
@@ -174,7 +174,7 @@ pub fn cd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 				}
 				ctx.vp.cwd = dir;
 				if show {
-					let mut line = shown.to_vec();
+					let mut line: Vec<u8> = shown.into();
 					line.push(b'\n');
 					ctx.out(&line);
 				}
@@ -204,7 +204,7 @@ pub fn pwd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	} else if let ProbeResult::Path(Some(real)) =
 		ctx.probe(Probe::RealPath { path: ctx.vp.cwd.clone() })?
 	{
-		real.to_vec()
+		real.into()
 	} else {
 		// bash's `getcwd` failure, printed without the shell's prefix.
 		ctx.out_fd(
