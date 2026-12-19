@@ -86,7 +86,7 @@ fn chars_at_most(text: &str, max: usize) -> bool {
 /// count on an error status. Pass an empty body to judge headers alone.
 pub fn http(status: u16, headers: &[(String, String)], body: &str) -> Option<String> {
 	let content_type = header(headers, "content-type")?;
-	if !content_type.to_ascii_lowercase().contains("html") {
+	if !crate::contains_ignore_ascii_case(content_type, "html") {
 		return None;
 	}
 	if header(headers, "cf-mitigated").is_some_and(|v| v.trim().eq_ignore_ascii_case("challenge")) {
