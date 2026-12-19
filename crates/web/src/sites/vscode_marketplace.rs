@@ -175,14 +175,28 @@ fn repo_link(props: &[Value]) -> Option<&str> {
 		})
 		.collect::<Vec<_>>();
 	for (key, value) in pairs.iter().copied() {
-		let lower = key.to_lowercase();
-		if lower.contains("links.source") || lower.contains("repository") {
+		let lower;
+		let key = if crate::lowercases_into_ascii(key) {
+			lower = key.to_lowercase();
+			lower.as_str()
+		} else {
+			key
+		};
+		if crate::contains_ignore_ascii_case(key, "links.source")
+			|| crate::contains_ignore_ascii_case(key, "repository")
+		{
 			return Some(value);
 		}
 	}
+	// No non-ASCII character lowercases into a match of "source".
 	for (key, value) in pairs.iter().copied() {
-		let lower = key.to_lowercase();
-		if lower == "source" || lower.ends_with(".source") {
+		let suffix = key
+			.len()
+			.checked_sub(".source".len())
+			.map(|start| &key.as_bytes()[start..]);
+		if key.eq_ignore_ascii_case("source")
+			|| suffix.is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".source"))
+		{
 			return Some(value);
 		}
 	}
