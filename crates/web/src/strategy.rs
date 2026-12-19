@@ -414,8 +414,7 @@ fn extname(name: &str) -> String {
 /// one, else the URL path.
 pub fn extension_hint(url: &Url, content_disposition: Option<&str>) -> String {
 	if let Some(disposition) = content_disposition {
-		let lower = disposition.to_ascii_lowercase();
-		if let Some(at) = lower.find("filename") {
+		if let Some(at) = crate::find_ignore_ascii_case(disposition, "filename") {
 			let rest = disposition[at + "filename".len()..]
 				.trim_start_matches('*')
 				.trim_start();
