@@ -957,9 +957,8 @@ impl Curses {
 			let ch = char::from_u32(ch).unwrap_or(' ');
 			ch.encode_utf8(&mut bytes).as_bytes()
 		};
-		let text = text.to_vec();
 		self.vid(caps, out, attrs, c.pair);
-		out.extend_from_slice(&text);
+		out.extend_from_slice(text);
 		let w = char::from_u32(c.ch).map_or(1, width);
 		self.cur.x += w;
 		if self.cur.x >= self.cols {

@@ -606,7 +606,7 @@ fn refresh(ctx: &mut Ctx<'_, '_>, c: &mut Curses, args: &[BString]) -> R {
 			let Some(w) = window(ctx, c, a) else {
 				return done(1);
 			};
-			if let Some(p) = c.wins[w].parent.clone().and_then(|p| c.find(&p)) {
+			if let Some(p) = c.wins[w].parent.as_ref().and_then(|p| c.find(p)) {
 				// "This is what the manual says you have to do."
 				c.touchwin(p);
 			}
@@ -683,8 +683,8 @@ fn position(ctx: &mut Ctx<'_, '_>, c: &Curses, args: &[BString]) -> R {
 		.iter()
 		.map(|n| BString::from(n.to_string()))
 		.collect();
-	let name = args[1].clone();
-	match zx(ctx, |ex| params::assignaparam(ex, &name, vals, 0))? {
+	let name = &args[1];
+	match zx(ctx, |ex| params::assignaparam(ex, name, vals, 0))? {
 		Ok(()) => done(0),
 		Err(d) => super::zsh_args::zerr(ctx, d),
 	}
@@ -855,11 +855,8 @@ fn querychar(ctx: &mut Ctx<'_, '_>, c: &Curses, args: &[BString]) -> R {
 			list.push(BString::from(n));
 		}
 	}
-	let name = args
-		.get(1)
-		.cloned()
-		.unwrap_or_else(|| BString::from("reply"));
-	match zx(ctx, |ex| params::assignaparam(ex, &name, list, 0))? {
+	let name: &[u8] = args.get(1).map_or(b"reply", |a| a.as_slice());
+	match zx(ctx, |ex| params::assignaparam(ex, name, list, 0))? {
 		Ok(()) => done(0),
 		Err(d) => super::zsh_args::zerr(ctx, d),
 	}
@@ -1374,11 +1371,8 @@ fn input(ctx: &mut Ctx<'_, '_>, c: &mut Curses, args: &[BString]) -> R {
 		Got::Char(b) => (BString::from(b), BString::default()),
 		Got::Key(k) => (BString::default(), BString::from(k)),
 	};
-	let var = args
-		.get(1)
-		.cloned()
-		.unwrap_or_else(|| BString::from("REPLY"));
-	if let Err(d) = zx(ctx, |ex| params::assignsparam(ex, &var, &text, 0))? {
+	let var: &[u8] = args.get(1).map_or(b"REPLY", |a| a.as_slice());
+	if let Err(d) = zx(ctx, |ex| params::assignsparam(ex, var, &text, 0))? {
 		return super::zsh_args::zerr(ctx, d);
 	}
 	if let Some(kparam) = args.get(2)
