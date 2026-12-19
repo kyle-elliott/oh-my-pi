@@ -984,7 +984,7 @@ fn trim_sgr0(
 		return None;
 	}
 	let mut found = false;
-	let mut result = off.clone();
+	let mut result = off;
 	if let Some(rmacs) = rmacs {
 		let (j, k) = (result.len(), rmacs.len());
 		if j > k {

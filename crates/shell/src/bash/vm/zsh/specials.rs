@@ -1652,8 +1652,8 @@ pub fn set(ex: &mut Expander<'_, '_>, sp: Special, name: &[u8], value: PValue) -
 		PValue::Scalar(s) => vec![s],
 		PValue::Hash(h) => h.into_iter().flat_map(|(k, v)| [k, v]).collect(),
 	};
-	let as_scalar = |v: &PValue| match v {
-		PValue::Scalar(s) => s.clone(),
+	let as_scalar = |v: PValue| match v {
+		PValue::Scalar(s) => s,
 		PValue::Array(a) => BString::from(a.join(&b" "[..])),
 		PValue::Hash(_) => BString::default(),
 	};
@@ -1673,12 +1673,12 @@ pub fn set(ex: &mut Expander<'_, '_>, sp: Special, name: &[u8], value: PValue) -
 				.collect();
 		},
 		Special::TryBlockError => {
-			let v = super::params::parse_int(&as_scalar(&value));
+			let v = super::params::parse_int(&as_scalar(value));
 			crate::bash::vm::exec::set_try_block_error(ex.vp, v);
 		},
 		Special::TryBlockInterrupt => {},
 		Special::Histsize | Special::Savehist => {
-			let v = super::params::parse_int(&as_scalar(&value));
+			let v = super::params::parse_int(&as_scalar(value));
 			let save = sp == Special::Savehist;
 			crate::bash::vm::builtins::history::zsh::set_size_param(
 				&mut ex.k.root,
@@ -1689,7 +1689,7 @@ pub fn set(ex: &mut Expander<'_, '_>, sp: Special, name: &[u8], value: PValue) -
 			)?;
 		},
 		Special::Histchars => {
-			let v = as_scalar(&value);
+			let v = as_scalar(value);
 			let res = crate::bash::vm::builtins::history::zsh::set_histchars_param(
 				&mut ex.k.root,
 				ex.cx.store,
@@ -1701,12 +1701,12 @@ pub fn set(ex: &mut Expander<'_, '_>, sp: Special, name: &[u8], value: PValue) -
 			}
 		},
 		Special::Random => {
-			let seed = super::params::parse_int(&as_scalar(&value));
+			let seed = super::params::parse_int(&as_scalar(value));
 			ex.k.seed_random(ex.cx.store, seed);
 		},
 		Special::Seconds => {
 			// zsh `intsecondssetfn` / `floatsecondssetfn`.
-			let text = as_scalar(&value);
+			let text = as_scalar(value);
 			let ns = if seconds_type(ex)?.0 == PmFlags::INTEGER {
 				super::params::parse_int(&text).saturating_mul(1_000_000_000)
 			} else {
@@ -1806,7 +1806,7 @@ pub fn set(ex: &mut Expander<'_, '_>, sp: Special, name: &[u8], value: PValue) -
 		},
 		Special::Zero | Special::Underscore => {},
 		Special::Uid | Special::Euid | Special::Gid | Special::Egid => {
-			return set_id(ex, sp, super::params::parse_int(&as_scalar(&value)));
+			return set_id(ex, sp, super::params::parse_int(&as_scalar(value)));
 		},
 		Special::Mapfile => return crate::bash::vm::builtins::zsh_mod_mapfile::set_all(ex, value),
 		// zsh/langinfo has no set function for the whole association: an

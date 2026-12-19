@@ -608,7 +608,7 @@ fn getarg(
 	let mut beg = f.beg;
 	if v.isarr != 0 {
 		let ta = if ishash {
-			v.scan = Some(Scan { prog: pprog.clone(), text: s.clone() });
+			v.scan = Some(Scan { prog: pprog.clone(), text: std::mem::take(&mut s) });
 			if f.keymatch {
 				v.isarr |= SCANPM_KEYMATCH;
 			} else {
@@ -624,11 +624,9 @@ fn getarg(
 			if down {
 				v.isarr |= SCANPM_MATCHMANY;
 			}
-			let mut probe = v.clone();
-			probe.start = 0;
-			probe.end = -1;
-			let ta = probe.getarrvalue(ex)?;
-			*v = probe;
+			v.start = 0;
+			v.end = -1;
+			let ta = v.getarrvalue(ex)?;
 			if !ta.is_empty()
 				|| (v.isarr & SCANPM_MATCHMANY != 0
 					&& v.isarr & (SCANPM_MATCHKEY | SCANPM_MATCHVAL | SCANPM_KEYMATCH) != 0)
