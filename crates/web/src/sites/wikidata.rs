@@ -114,10 +114,9 @@ fn finish(qid: &str, entity: &Value, labels: &HashMap<String, String>) -> Option
 
 /// The `Q…` id of a `/wiki/…` or `/entity/…` path, uppercased.
 fn qid(path: &str) -> Option<String> {
-	let lower = path.to_ascii_lowercase();
 	let (at, len) = ["/wiki/", "/entity/"]
 		.iter()
-		.filter_map(|marker| lower.find(marker).map(|at| (at, marker.len())))
+		.filter_map(|marker| crate::find_ignore_ascii_case(path, marker).map(|at| (at, marker.len())))
 		.min_by_key(|(at, _)| *at)?;
 	let rest = &path[at + len..];
 	if !matches!(rest.as_bytes().first(), Some(b'Q' | b'q')) {
