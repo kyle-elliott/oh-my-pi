@@ -3784,9 +3784,7 @@ fn display_item_long(
 			state.display_buf.push(b' ');
 		}
 
-		state
-			.display_buf
-			.extend_pad_left(&display_symlink_count(md), padding.link_count);
+		let _ = write!(state.display_buf, "{:>width$}", display_symlink_count(md), width = padding.link_count);
 
 		if config.long.owner {
 			state.display_buf.push(b' ');
@@ -4153,18 +4151,28 @@ fn update_dired_for_item(
 	dired::calculate_and_update_positions(dired, output_display_len, dired_name_len, line_len);
 }
 
+/// A count the backend may not report, printed as `?` when unknown.
 #[cfg(unix)]
-fn display_symlink_count(metadata: &Metadata) -> String {
-	metadata
-		.nlink()
-		.map_or_else(|| "?".to_string(), |nlink| nlink.to_string())
+struct Known(Option<u64>);
+
+#[cfg(unix)]
+impl Display for Known {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			Some(count) => Display::fmt(&count, f),
+			None => f.pad("?"),
+		}
+	}
+}
+
+#[cfg(unix)]
+fn display_symlink_count(metadata: &Metadata) -> impl Display {
+	Known(metadata.nlink())
 }
 
 #[cfg(unix)]
 fn display_inode(metadata: &Metadata) -> impl Display {
-	metadata
-		.ino()
-		.map_or_else(|| "?".to_string(), |ino| ino.to_string())
+	Known(metadata.ino())
 }
 
 #[cfg(unix)]
