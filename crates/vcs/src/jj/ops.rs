@@ -2,6 +2,7 @@
 //! working-copy label, status summary, and git-format diffs.
 
 use std::{
+	borrow::Cow,
 	collections::{BTreeMap, BTreeSet, BinaryHeap},
 	future::Future,
 	path::PathBuf,
@@ -106,8 +107,9 @@ impl JjWorkspace {
 					.await
 					.map_err(|err| Error::backend("jj log", err))?
 					.max(8);
-				let change_id = wc_commit.change_id().reverse_hex();
-				Ok(Some(change_id[..prefix_len.min(change_id.len())].to_owned()))
+				let mut change_id = wc_commit.change_id().reverse_hex();
+				change_id.truncate(prefix_len.min(change_id.len()));
+				Ok(Some(change_id))
 			})
 		})
 	}
@@ -195,7 +197,7 @@ impl JjWorkspace {
 				Ok(collect_changes(&before, &after, &copies, &files, "jj diff")
 					.await?
 					.into_iter()
-					.map(|change| change.after_path.as_internal_file_string().to_owned())
+					.map(|change| change.after_path.into_internal_string())
 					.collect())
 			})
 		})
@@ -498,12 +500,12 @@ async fn snapshot_working_copy(
 	repo: Arc<ReadonlyRepo>,
 ) -> Result<Arc<ReadonlyRepo>> {
 	let workspace_name = workspace.workspace_name().to_owned();
-	let Some(initial_wc_id) = repo.view().get_wc_commit_id(&workspace_name).cloned() else {
+	let Some(initial_wc_id) = repo.view().get_wc_commit_id(&workspace_name) else {
 		return Ok(repo);
 	};
 	let initial_wc_commit = repo
 		.store()
-		.get_commit_async(&initial_wc_id)
+		.get_commit_async(initial_wc_id)
 		.await
 		.map_err(|err| Error::backend("jj snapshot", err))?;
 	let mut locked_workspace = workspace
@@ -824,7 +826,7 @@ async fn render_numstat(
 			(Some(added), Some(removed))
 		};
 		entries.push(NumstatEntry {
-			path: change.after_path.as_internal_file_string().to_owned(),
+			path: change.after_path.into_internal_string(),
 			added,
 			removed,
 			skipped: false,
@@ -934,15 +936,15 @@ async fn render_git_diff(
 		if before_part.content.contents == after_part.content.contents {
 			continue;
 		}
-		let before_header = if before_part.mode.is_some() {
-			format!("a/{before_path}")
+		let before_header: Cow<'_, str> = if before_part.mode.is_some() {
+			Cow::Owned(format!("a/{before_path}"))
 		} else {
-			"/dev/null".to_owned()
+			Cow::Borrowed("/dev/null")
 		};
-		let after_header = if after_part.mode.is_some() {
-			format!("b/{after_path}")
+		let after_header: Cow<'_, str> = if after_part.mode.is_some() {
+			Cow::Owned(format!("b/{after_path}"))
 		} else {
-			"/dev/null".to_owned()
+			Cow::Borrowed("/dev/null")
 		};
 		if before_part.content.is_binary || after_part.content.is_binary {
 			output.extend_from_slice(
